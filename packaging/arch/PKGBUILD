@@ -1,0 +1,50 @@
+# Maintainer: SRS Vanguard <https://github.com/helperxpl-prog/bt-7274>
+pkgname=bt-7274
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Cross-platform Vanguard-class desktop AI assistant (Wayland/X11/KDE & Windows parity)"
+arch=('x86_64')
+url="https://github.com/helperxpl-prog/bt-7274"
+license=('MIT')
+depends=('python' 'qt6-base' 'portaudio')
+makedepends=('python-pip' 'pyinstaller')
+optdepends=(
+    'wl-clipboard: clipboard & selection capture on Wayland'
+    'xclip: clipboard & selection capture on X11'
+    'spectacle: KDE Plasma Wayland screenshots'
+    'grim: wlroots/Hyprland screenshots'
+    'playerctl: MPRIS media status & controls'
+    'espeak-ng: offline native TTS fallback'
+    'kdotool: KDE Wayland window management'
+    'xdotool: X11 window context & global hotkeys'
+)
+source=()
+sha256sums=()
+
+build() {
+    cd "${startdir}/../.."
+    ./build_linux.sh
+}
+
+package() {
+    cd "${startdir}/../.."
+    local bundle="dist/bt-7274-linux-x86_64"
+
+    install -d "${pkgdir}/opt/bt-7274"
+    cp -a "${bundle}/." "${pkgdir}/opt/bt-7274/"
+    rm -f "${pkgdir}/opt/bt-7274/install.sh"
+
+    install -d "${pkgdir}/usr/bin"
+    cat > "${pkgdir}/usr/bin/bt-7274" <<'EOF'
+#!/usr/bin/env bash
+exec /opt/bt-7274/bt-7274 "$@"
+EOF
+    chmod 755 "${pkgdir}/usr/bin/bt-7274"
+
+    install -Dm644 packaging/linux/bt-7274.desktop \
+        "${pkgdir}/usr/share/applications/bt-7274.desktop"
+    if [[ -f config/bt-7274.png ]]; then
+        install -Dm644 config/bt-7274.png \
+            "${pkgdir}/usr/share/icons/hicolor/256x256/apps/bt-7274.png"
+    fi
+}
