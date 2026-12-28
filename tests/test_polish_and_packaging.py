@@ -72,13 +72,24 @@ class TestPolishAndPackaging(unittest.TestCase):
         espeak_specs = {_TITAN_ESPEAK_SPECS[tid] for tid in TITAN_ORDER}
         self.assertEqual(len(gemini_voices), 8)
         self.assertEqual(len(espeak_specs), 8)
-        # create_tts_player with os_tts propagates distinct titan_id/rate/pitch
+        # apply_titan_voice_to_config + NativeOSTTSEngine propagate distinct titan_id/rate/pitch
+        # even on headless CI runners without espeak-ng installed
+        from core.tts import NativeOSTTSEngine
+        cfg_sc = apply_titan_voice_to_config({"tts_engine": "os_tts", "titan_id": "scorch", "use_titan_voice": True})
+        cfg_ro = apply_titan_voice_to_config({"tts_engine": "os_tts", "titan_id": "ronin", "use_titan_voice": True})
+        self.assertEqual(cfg_sc["titan_id"], "scorch")
+        self.assertEqual(cfg_ro["titan_id"], "ronin")
+        self.assertNotEqual(cfg_sc["tts_pitch_hz"], cfg_ro["tts_pitch_hz"])
+        self.assertNotEqual(cfg_sc["tts_speed"], cfg_ro["tts_speed"])
+        eng_sc = NativeOSTTSEngine(titan_id=cfg_sc["titan_id"], rate=cfg_sc["tts_speed"], pitch_hz=cfg_sc["tts_pitch_hz"])
+        eng_ro = NativeOSTTSEngine(titan_id=cfg_ro["titan_id"], rate=cfg_ro["tts_speed"], pitch_hz=cfg_ro["tts_pitch_hz"])
+        self.assertEqual(eng_sc._titan_id, "scorch")
+        self.assertEqual(eng_ro._titan_id, "ronin")
+        self.assertNotEqual(eng_sc._pitch_hz, eng_ro._pitch_hz)
+        self.assertNotEqual(eng_sc._rate, eng_ro._rate)
         p_sc = create_tts_player({"tts_engine": "os_tts", "titan_id": "scorch", "use_titan_voice": True})
-        p_ro = create_tts_player({"tts_engine": "os_tts", "titan_id": "ronin", "use_titan_voice": True})
-        self.assertEqual(p_sc._engine._titan_id, "scorch")
-        self.assertEqual(p_ro._engine._titan_id, "ronin")
-        self.assertNotEqual(p_sc._engine._pitch_hz, p_ro._engine._pitch_hz)
-        self.assertNotEqual(p_sc._engine._rate, p_ro._engine._rate)
+        if isinstance(p_sc._engine, NativeOSTTSEngine):
+            self.assertEqual(p_sc._engine._titan_id, "scorch")
 
     def test_audio_loopback_mocked_linux(self) -> None:
         from core.audio_loopback import discover_loopback_devices

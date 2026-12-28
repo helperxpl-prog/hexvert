@@ -28,7 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libportaudio2 \
-            libglib2.0-0 libfuse2 file curl
+            libglib2.0-0 libfuse2 file curl xvfb xauth espeak-ng
           curl -fsSL -o /tmp/appimagetool \
             "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x /tmp/appimagetool
@@ -47,7 +47,7 @@ jobs:
           QT_QPA_PLATFORM: "offscreen"
           BT_DISABLE_BG_METRICS: "1"
         run: |
-          python -u -m unittest discover -s tests -v
+          xvfb-run -a python -u -m unittest discover -s tests -v
 
       - name: Build Linux Executable & AppImage
         env:
