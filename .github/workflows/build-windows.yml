@@ -140,6 +140,7 @@ jobs:
         with:
           name: BT-7274-Windows-Setup
           path: Output/BT-7274-Setup.exe
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload Windows Portable Artifact
@@ -147,4 +148,5 @@ jobs:
         with:
           name: BT-7274-Windows-Portable
           path: Output/BT-7274-Portable-Windows.zip
+          if-no-files-found: error
           retention-days: 14

@@ -23,12 +23,16 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
 
-      - name: Install System Libraries
+      - name: Install System Libraries & appimagetool
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libportaudio2 \
-            libglib2.0-0 libfuse2 file
+            libglib2.0-0 libfuse2 file curl
+          curl -fsSL -o /tmp/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x /tmp/appimagetool
+          sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
 
       - name: Install Python Dependencies
         run: |
@@ -46,17 +50,28 @@ jobs:
           python -u -m unittest discover -s tests -v
 
       - name: Build Linux Executable & AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          ARCH: "x86_64"
         run: |
           chmod +x build_linux.sh scripts/build_appimage.sh
           ./build_linux.sh
           ./scripts/build_appimage.sh
 
-      - name: Upload Linux Artifacts
+      - name: Upload Linux AppImage Artifact
         uses: actions/upload-artifact@v4
         with:
           name: BT-7274-Linux-AppImage
+          path: dist/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux Portable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BT-7274-Linux-Portable
           path: |
-            dist/*.AppImage
-            release/*.AppImage
-          if-no-files-found: warn
+            dist/bt-7274-linux-x86_64.tar.gz
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
           retention-days: 14

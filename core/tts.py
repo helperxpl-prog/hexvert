@@ -545,11 +545,27 @@ class PiperTTSEngine:
             self._proc = None
 
 
-class NativeOSTTSEngine:
-    """Zero-dependency offline OS speech synthesis fallback (Windows SAPI5, Linux espeak-ng/spd-say, macOS say)."""
+_TITAN_ESPEAK_SPECS: dict[str, tuple[str, int, int]] = {
+    # (espeak_voice, pitch 0-99, wpm speed)
+    "vanguard":  ("en-us", 44, 165),
+    "ion":       ("en-gb+f2", 58, 168),
+    "scorch":    ("en-us+m1", 24, 145),
+    "northstar": ("en-us+f3", 62, 158),
+    "ronin":     ("en-us+m3", 54, 198),
+    "tone":      ("en-gb", 46, 172),
+    "legion":    ("en-us+m2", 18, 138),
+    "monarch":   ("en-us+f4", 54, 168),
+}
 
-    def __init__(self) -> None:
+
+class NativeOSTTSEngine:
+    """Zero-dependency offline OS speech synthesis fallback with per-Titan pitch/speed/voice."""
+
+    def __init__(self, *, titan_id: str = "vanguard", rate: float = 1.0, pitch_hz: int = 0) -> None:
         self._proc: Optional[subprocess.Popen] = None
+        self._titan_id = str(titan_id or "vanguard").strip().lower()
+        self._rate = float(rate or 1.0)
+        self._pitch_hz = int(pitch_hz or 0)
         self._linux_bin = (
             shutil.which("spd-say")
             or shutil.which("espeak-ng")
@@ -568,10 +584,13 @@ class NativeOSTTSEngine:
         clean = (text or "").strip()
         if not clean:
             return
+        es_voice, es_pitch, es_speed = _TITAN_ESPEAK_SPECS.get(self._titan_id, _TITAN_ESPEAK_SPECS["vanguard"])
         if sys.platform == "win32":
+            sapi_rate = max(-5, min(5, int(round((self._rate - 1.0) * 18))))
             try:
                 import win32com.client  # type: ignore
                 sp = win32com.client.Dispatch("SAPI.SpVoice")
+                sp.Rate = sapi_rate
                 sp.Speak(clean)
                 return
             except Exception:
@@ -579,6 +598,7 @@ class NativeOSTTSEngine:
             try:
                 import comtypes.client  # type: ignore
                 sp = comtypes.client.CreateObject("SAPI.SpVoice")
+                sp.Rate = sapi_rate
                 sp.Speak(clean)
                 return
             except Exception:
@@ -587,6 +607,7 @@ class NativeOSTTSEngine:
             ps = (
                 "Add-Type -AssemblyName System.Speech; "
                 "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                f"$s.Rate = {sapi_rate}; "
                 f"$s.Speak('{safe}')"
             )
             subprocess.run(
@@ -599,7 +620,13 @@ class NativeOSTTSEngine:
             return
 
         if sys.platform == "darwin":
-            self._proc = subprocess.Popen(["say", clean], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            mac_voice = {
+                "vanguard": "Daniel", "ion": "Samantha", "scorch": "Ralph",
+                "northstar": "Tessa", "ronin": "Alex", "tone": "Oliver",
+                "legion": "Fred", "monarch": "Karen",
+            }.get(self._titan_id, "Daniel")
+            mac_rate = str(max(120, min(260, int(round(175 * self._rate)))))
+            self._proc = subprocess.Popen(["say", "-v", mac_voice, "-r", mac_rate, clean], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self._proc.wait(timeout=30)
             self._proc = None
             return
@@ -607,9 +634,11 @@ class NativeOSTTSEngine:
         if self._linux_bin:
             cmd = [self._linux_bin]
             if os.path.basename(self._linux_bin) == "spd-say":
-                cmd += ["-w", clean]
+                spd_r = str(max(-50, min(50, int(round((self._rate - 1.0) * 100)))))
+                spd_p = str(max(-50, min(50, int(round(self._pitch_hz * 1.5)))))
+                cmd += ["-w", "-r", spd_r, "-p", spd_p, clean]
             else:
-                cmd += ["-s", "165", clean]
+                cmd += ["-v", es_voice, "-p", str(es_pitch), "-s", str(es_speed), clean]
             self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self._proc.wait(timeout=30)
             self._proc = None
@@ -633,11 +662,11 @@ class SilentTextOnlyTTSEngine:
 
 
 class AutoLocalTTSEngine:
-    """Tries Piper TTS -> Native OS TTS -> silent text-only degradation."""
+    """Tries Piper TTS -> Native OS TTS (per-Titan pitch/speed/voice) -> silent text-only."""
 
-    def __init__(self, piper_model_path: str = ""):
+    def __init__(self, piper_model_path: str = "", *, titan_id: str = "vanguard", rate: float = 1.0, pitch_hz: int = 0):
         self._piper = PiperTTSEngine(model_path=piper_model_path)
-        self._os_tts = NativeOSTTSEngine()
+        self._os_tts = NativeOSTTSEngine(titan_id=titan_id, rate=rate, pitch_hz=pitch_hz)
         if self._piper.available:
             self._active = self._piper
             self.backend_name = "piper"
@@ -769,6 +798,10 @@ def apply_titan_voice_to_config(config: dict, titan_id: Optional[str] = None) ->
         elif eng == "piper":
             cfg["tts_speed"] = prof.rate
             cfg.setdefault("piper_voice_hint", prof.piper_hint)
+        else:
+            cfg["tts_speed"] = prof.rate
+            cfg["tts_pitch_hz"] = prof.pitch_hz
+        cfg["titan_id"] = prof.titan_id
         cfg["titan_voice_profile"] = prof.titan_id
     except Exception:
         pass
@@ -778,13 +811,21 @@ def apply_titan_voice_to_config(config: dict, titan_id: Optional[str] = None) ->
 def create_tts_player(config: dict) -> TTSPlayer:
     config = apply_titan_voice_to_config(config)
     engine_name = (config.get("tts_engine", "local_auto") or "local_auto").strip().lower()
+    t_id = str(config.get("titan_id") or "vanguard")
+    t_rate = float(config.get("tts_speed", 1.0) or 1.0)
+    t_pitch = int(config.get("tts_pitch_hz", 0) or 0)
     if engine_name in ("local_auto", "auto", "gemini_live"):
-        engine = AutoLocalTTSEngine(piper_model_path=str(config.get("piper_model_path", "")))
+        engine = AutoLocalTTSEngine(
+            piper_model_path=str(config.get("piper_model_path", "")),
+            titan_id=t_id,
+            rate=t_rate,
+            pitch_hz=t_pitch,
+        )
     elif engine_name == "piper":
         p = PiperTTSEngine(model_path=str(config.get("piper_model_path", "")))
-        engine = p if p.available else AutoLocalTTSEngine()
+        engine = p if p.available else AutoLocalTTSEngine(titan_id=t_id, rate=t_rate, pitch_hz=t_pitch)
     elif engine_name == "os_tts":
-        o = NativeOSTTSEngine()
+        o = NativeOSTTSEngine(titan_id=t_id, rate=t_rate, pitch_hz=t_pitch)
         engine = o if o.available else SilentTextOnlyTTSEngine()
     elif engine_name in ("mac_say", "say"):
         voice = config.get("tts_voice", "Daniel")

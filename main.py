@@ -1277,9 +1277,27 @@ class BTLive:
                     play_titan_chime(ch.titan_id)
             except Exception:
                 pass
+            # Invalidate cached local TTS player so next fallback utterance uses the new Titan voice
+            with self._local_tts_lock:
+                self._local_tts_player = None
             try:
                 from core.titan_voices import get_titan_voice
-                self._titan_voice_profile = get_titan_voice(ch.titan_id)
+                _prev_voice = (
+                    getattr(getattr(self, "_titan_voice_profile", None), "gemini_voice", None)
+                    or getattr(self, "_last_live_voice_name", None)
+                )
+                _new_prof = get_titan_voice(ch.titan_id)
+                self._titan_voice_profile = _new_prof
+                # Reconnect Gemini Live with the new Titan's distinct prebuilt voice
+                _use_tv = True
+                try:
+                    from core.bt_suite_tab import load_bt_suite_prefs
+                    _use_tv = bool(load_bt_suite_prefs().get("titan_voice_identity", True))
+                except Exception:
+                    pass
+                if _use_tv and _prev_voice != _new_prof.gemini_voice and self.session is not None:
+                    self._last_live_voice_name = _new_prof.gemini_voice
+                    self.request_reconnect(keep_context=False, reason=f"Titan voice: {ch.hud_name} ({_new_prof.gemini_voice})")
             except Exception:
                 pass
             try:
@@ -1326,6 +1344,24 @@ class BTLive:
         self._reconnect_reason = reason
         if loop and ev is not None:
             loop.call_soon_threadsafe(ev.set)
+
+    def _active_live_voice_name(self) -> str:
+        """Return active Titan's Gemini Live voice when Titan Voice Identity is enabled."""
+        chosen = ""
+        try:
+            from core.bt_suite_tab import load_bt_suite_prefs
+            if load_bt_suite_prefs().get("titan_voice_identity", True):
+                from core.titan_modes import get_titan_manager
+                from core.titan_voices import get_titan_voice
+                prof = get_titan_voice(get_titan_manager().active_id)
+                self._titan_voice_profile = prof
+                chosen = prof.gemini_voice
+        except Exception:
+            pass
+        if not chosen:
+            chosen = get_voice()
+        self._last_live_voice_name = chosen
+        return chosen
 
     def _on_voice_change(self):
         """Voice picker applied.
@@ -2314,7 +2350,7 @@ class BTLive:
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name=get_voice()
+                        voice_name=self._active_live_voice_name()
                     )
                 )
             ),

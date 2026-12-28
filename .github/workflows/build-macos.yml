@@ -11,6 +11,7 @@ jobs:
   build-macos:
     name: Build Standalone macOS .app & .dmg
     runs-on: macos-latest
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +27,7 @@ jobs:
           pip install pyinstaller
 
       - name: Run Cross-Platform Unit Tests
+        timeout-minutes: 5
         env:
           PYTHONUNBUFFERED: "1"
           QT_QPA_PLATFORM: "offscreen"
@@ -38,9 +40,10 @@ jobs:
           chmod +x build_macos.sh
           ./build_macos.sh
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload macOS DMG Artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: BT-7274-macOS-App
-          path: |
-            dist/BT-7274-macOS.dmg
+          name: BT-7274-macOS-DMG
+          path: dist/BT-7274-macOS.dmg
+          if-no-files-found: error
           retention-days: 14

@@ -42,23 +42,43 @@ class TestPolishAndPackaging(unittest.TestCase):
             self.assertGreater(feats.spectral_centroid_hz, 0.0)
 
     def test_eight_distinct_titan_chimes(self) -> None:
-        from core.titan_chimes import synthesize_titan_chime
+        from core.titan_chimes import synthesize_titan_chime, synthesize_titan_chime_wav
         from core.titan_modes import TITAN_ORDER
-        hashes = set()
+        pcm_hashes = set()
+        wav_hashes = set()
         for tid in TITAN_ORDER:
             pcm = synthesize_titan_chime(tid, sample_rate=24000, volume=0.14)
             self.assertGreater(len(pcm), 1000)
-            hashes.add(hashlib.sha1(pcm).hexdigest())
-        self.assertEqual(len(hashes), 8)
+            pcm_hashes.add(hashlib.sha1(pcm).hexdigest())
+            wav = synthesize_titan_chime_wav(tid, sample_rate=44100, volume=0.34)
+            self.assertTrue(wav.startswith(b"RIFF"), f"Missing RIFF header for {tid}")
+            self.assertEqual(wav[8:12], b"WAVE", f"Missing WAVE marker for {tid}")
+            wav_hashes.add(hashlib.sha1(wav).hexdigest())
+        self.assertEqual(len(pcm_hashes), 8)
+        self.assertEqual(len(wav_hashes), 8)
 
     def test_tts_apply_titan_voice_config(self) -> None:
-        from core.tts import apply_titan_voice_to_config
+        from core.titan_modes import TITAN_ORDER
+        from core.titan_voices import get_titan_voice
+        from core.tts import _TITAN_ESPEAK_SPECS, apply_titan_voice_to_config, create_tts_player
         edge_sc = apply_titan_voice_to_config({"tts_engine": "edgetts"}, titan_id="scorch")
         edge_ns = apply_titan_voice_to_config({"tts_engine": "edgetts"}, titan_id="northstar")
         self.assertNotEqual(edge_sc["tts_voice"], edge_ns["tts_voice"])
         kok_ro = apply_titan_voice_to_config({"tts_engine": "kokoro"}, titan_id="ronin")
         kok_le = apply_titan_voice_to_config({"tts_engine": "kokoro"}, titan_id="legion")
         self.assertGreater(kok_ro["tts_speed"], kok_le["tts_speed"])
+        # All 8 Titans must have distinct Gemini Live and espeak-ng voice specs
+        gemini_voices = {get_titan_voice(tid).gemini_voice for tid in TITAN_ORDER}
+        espeak_specs = {_TITAN_ESPEAK_SPECS[tid] for tid in TITAN_ORDER}
+        self.assertEqual(len(gemini_voices), 8)
+        self.assertEqual(len(espeak_specs), 8)
+        # create_tts_player with os_tts propagates distinct titan_id/rate/pitch
+        p_sc = create_tts_player({"tts_engine": "os_tts", "titan_id": "scorch", "use_titan_voice": True})
+        p_ro = create_tts_player({"tts_engine": "os_tts", "titan_id": "ronin", "use_titan_voice": True})
+        self.assertEqual(p_sc._engine._titan_id, "scorch")
+        self.assertEqual(p_ro._engine._titan_id, "ronin")
+        self.assertNotEqual(p_sc._engine._pitch_hz, p_ro._engine._pitch_hz)
+        self.assertNotEqual(p_sc._engine._rate, p_ro._engine._rate)
 
     def test_audio_loopback_mocked_linux(self) -> None:
         from core.audio_loopback import discover_loopback_devices
