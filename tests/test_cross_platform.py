@@ -37,11 +37,15 @@ class TestPackageAndPathHygiene(unittest.TestCase):
             if sys.platform == "win32":
                 env_key = "APPDATA"
                 expected_cfg = Path(tmp) / "BT-7274"
+            elif sys.platform == "darwin":
+                env_key = "HOME"
+                expected_cfg = Path(tmp) / "Library" / "Application Support" / "BT-7274"
             else:
                 env_key = "XDG_CONFIG_HOME"
                 expected_cfg = Path(tmp) / "bt-7274"
 
-            with mock.patch.dict(os.environ, {env_key: tmp}, clear=False):
+            with mock.patch.dict(os.environ, {env_key: tmp}, clear=False), \
+                 mock.patch.object(Path, "home", return_value=Path(tmp)):
                 cfg_dir = paths.get_user_config_dir()
                 self.assertEqual(cfg_dir, expected_cfg)
                 self.assertEqual(paths.get_api_keys_path(), expected_cfg / "api_keys.json")
