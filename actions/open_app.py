@@ -124,6 +124,29 @@ def open_app(
         except Exception as exc:
             print(f"[open_app] Dedicated handler error: {exc}")
 
+    # 1b. Direct KRunner routing (Linux KDE Plasma) — never waste time focusing a non-window
+    low_name = app_name.lower()
+    if low_name == "krunner" or low_name.startswith(("krunner:", "krunner ")):
+        q = app_name.split(":", 1)[1].strip() if ":" in app_name else app_name[len("krunner"):].strip()
+        ql = q.lower()
+        # Safety net: never type "boost on/off" into KRunner — execute the real OS command
+        if "boost" in ql and ("cpu" in ql or "turbo" in ql or "on" in ql or "off" in ql or "toggle" in ql):
+            from core.qol.cpu_boost import toggle_cpu_boost
+            state = "off" if ("off" in ql or "disable" in ql) else ("on" if ("on" in ql or "enable" in ql) else "toggle")
+            res = toggle_cpu_boost(state)
+            msg = str(res.get("message") or "CPU Boost updated.")
+            if player:
+                player.write_log(f"[cpu_boost] {msg}")
+            return msg
+        try:
+            from core.os_launcher import open_krunner
+            k_out = open_krunner(q)
+            if player:
+                player.write_log(f"[open_app] {k_out.message}")
+            return k_out.message
+        except Exception as exc:
+            return f"Failed to open KRunner: {exc}"
+
     # 2. Focus existing window if already running
     already_open_msg = focus_existing_app(app_name)
     if already_open_msg:
@@ -132,7 +155,7 @@ def open_app(
         return already_open_msg
 
     # 3. Launch natively via unified cross-OS launcher (core/os_launcher.py),
-    #    with fallback to core.platform adapter if needed.
+    #    which verifies whether the window/process actually started.
     if player:
         player.write_log(f"[open_app] Launching {app_name}")
 
@@ -140,6 +163,8 @@ def open_app(
         from core.os_launcher import launch_application
         outcome = launch_application(app_name)
         if outcome.ok:
+            if player:
+                player.write_log(f"[open_app] {outcome.message}")
             return outcome.message
     except Exception:
         pass
@@ -151,9 +176,11 @@ def open_app(
 TOOL = {
     "name": "open_app",
     "description": (
-        "Opens or focuses any native application or program on the computer across Linux and Windows. "
+        "Opens, focuses, or verifies any native application or program on the computer across Linux, Windows, and macOS. "
         "Uses native OS application discovery (Start Menu / Registry / UWP on Windows; XDG .desktop / "
-        "Flatpak / KRunner on Linux). Use this whenever the user asks to open, launch, or start any app. "
+        "Flatpak / PATH / KRunner via qdbus6 on Linux). To open or query KDE KRunner, pass 'krunner' or "
+        "'krunner: <query>'. Returns verified status (window open / process running / still launching / failed) — "
+        "never claim an app opened if the tool reports failure. "
         "NEVER open browser URLs when asked to open a desktop application."
     ),
     "parameters": {

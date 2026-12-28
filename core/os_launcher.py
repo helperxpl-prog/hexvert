@@ -27,6 +27,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -66,6 +67,128 @@ class LaunchOutcome:
     message: str
     method: str = ""
     target: str = ""
+    verified: bool = False
+    verify_source: str = ""
+
+
+def _snapshot_pids() -> set[int]:
+    try:
+        import psutil
+        return {int(p.pid) for p in psutil.process_iter(["pid"])}
+    except Exception:
+        return set()
+
+
+def _proc_matches_candidates(candidates: list[str], *, before_pids: Optional[set[int]] = None) -> bool:
+    """Return True if a running process (preferring newly spawned ones) matches any candidate."""
+    needles = [c.lower().strip() for c in candidates if len(c.strip()) >= 3]
+    if not needles:
+        return False
+    try:
+        import psutil
+    except Exception:
+        return False
+    for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            pid = int(proc.info.get("pid") or 0)
+            if pid == os.getpid():
+                continue
+            if before_pids and pid in before_pids:
+                continue
+            pname = str(proc.info.get("name") or "").lower()
+            cmd_txt = " ".join(str(x) for x in (proc.info.get("cmdline") or [])).lower()
+            for n in needles:
+                if n in pname or (len(n) >= 4 and n in Path(cmd_txt.split()[0]).name if cmd_txt.split() else False):
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def _linux_window_matches_candidates(candidates: list[str]) -> bool:
+    """Check if a visible window matches any candidate on KDE Plasma Wayland (`kdotool`) or X11 (`wmctrl`)."""
+    needles = [c.strip() for c in candidates if len(c.strip()) >= 3]
+    if not needles:
+        return False
+    env = _linux_env()
+    kdotool = shutil.which("kdotool")
+    if kdotool:
+        for n in needles[:4]:
+            try:
+                cp = subprocess.run(
+                    [kdotool, "search", "--name", n],
+                    capture_output=True,
+                    text=True,
+                    timeout=0.8,
+                    env=env,
+                    check=False,
+                )
+                if cp.returncode == 0 and (cp.stdout or "").strip():
+                    return True
+            except Exception:
+                continue
+    wmctrl = shutil.which("wmctrl")
+    if wmctrl:
+        try:
+            cp = subprocess.run(
+                [wmctrl, "-l"],
+                capture_output=True,
+                text=True,
+                timeout=0.8,
+                env=env,
+                check=False,
+            )
+            if cp.returncode == 0:
+                out_low = (cp.stdout or "").lower()
+                if any(n.lower() in out_low for n in needles):
+                    return True
+        except Exception:
+            pass
+    return False
+
+
+def verify_app_opened(
+    candidates: list[str],
+    *,
+    proc: Optional[subprocess.Popen] = None,
+    before_pids: Optional[set[int]] = None,
+    timeout: float = 1.5,
+) -> tuple[bool, str]:
+    """
+    Verify whether a launched application actually started.
+
+    Returns `(verified, source)` where `source` is one of:
+      - `"window"`     : matching visible window detected
+      - `"process"`    : matching process detected
+      - `"exited"`     : launcher process exited immediately with non-zero code
+      - `"unverified"` : launcher did not error, but no window/process appeared within timeout
+    """
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    # First quick check catches immediate failures (e.g. gtk-launch missing desktop id)
+    if proc is not None:
+        try:
+            rc = proc.poll()
+            if isinstance(rc, int) and rc != 0:
+                return False, "exited"
+        except Exception:
+            pass
+
+    while True:
+        if proc is not None:
+            try:
+                rc = proc.poll()
+                if isinstance(rc, int) and rc != 0:
+                    return False, "exited"
+            except Exception:
+                pass
+        if platform.system() == "Linux" and _linux_window_matches_candidates(candidates):
+            return True, "window"
+        if _proc_matches_candidates(candidates, before_pids=before_pids):
+            return True, "process"
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.15)
+    return False, "unverified"
 
 
 def _expand_candidates(app_name: str) -> list[str]:
@@ -191,7 +314,7 @@ def _find_linux_desktop_entry(candidates: list[str]) -> Optional[tuple[Path, dic
 
 
 def open_krunner(query: str = "") -> LaunchOutcome:
-    """Explicitly open KDE KRunner (or query it) across Plasma 6 and Plasma 5."""
+    """Explicitly open KDE KRunner (or query it) across Plasma 6 and Plasma 5, verifying exit code."""
     if platform.system() != "Linux":
         return LaunchOutcome(False, "KRunner is only available on Linux KDE Plasma.", method="krunner")
     q = (query or "").strip()
@@ -206,7 +329,7 @@ def open_krunner(query: str = "") -> LaunchOutcome:
             else [qdbus_bin, "org.kde.krunner", "/App", "org.kde.krunner.App.display"]
         )
         try:
-            subprocess.Popen(
+            proc = subprocess.Popen(
                 cmd,
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
@@ -214,12 +337,23 @@ def open_krunner(query: str = "") -> LaunchOutcome:
                 stderr=subprocess.DEVNULL,
                 env=env,
             )
-            log.debug("Launched krunner via %s query=%r", qdbus_name, q)
+            rc = None
+            try:
+                rc = proc.wait(timeout=2.0)
+            except Exception:
+                rc = proc.poll()
+            if isinstance(rc, int) and rc != 0:
+                log.debug("krunner via %s exited with rc=%s", qdbus_name, rc)
+                continue
+            verified = isinstance(rc, int) and rc == 0
+            log.debug("Launched krunner via %s query=%r verified=%s", qdbus_name, q, verified)
             return LaunchOutcome(
                 True,
                 f"Opened KRunner for '{q}'." if q else "Opened KRunner.",
                 method=qdbus_name,
                 target=q or "krunner",
+                verified=verified,
+                verify_source="dbus" if verified else "spawned",
             )
         except Exception as exc:
             log.debug("krunner via %s failed: %s", qdbus_name, exc)
@@ -228,7 +362,7 @@ def open_krunner(query: str = "") -> LaunchOutcome:
     if krunner_bin:
         cmd = [krunner_bin, q] if q else [krunner_bin]
         try:
-            subprocess.Popen(
+            proc = subprocess.Popen(
                 cmd,
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
@@ -236,15 +370,32 @@ def open_krunner(query: str = "") -> LaunchOutcome:
                 stderr=subprocess.DEVNULL,
                 env=env,
             )
-            return LaunchOutcome(
-                True,
-                f"Opened KRunner for '{q}'." if q else "Opened KRunner.",
-                method="krunner_cli",
-                target=q or "krunner",
-            )
+            time.sleep(0.15)
+            rc = proc.poll()
+            if isinstance(rc, int) and rc != 0:
+                log.debug("krunner CLI exited with rc=%s", rc)
+            else:
+                return LaunchOutcome(
+                    True,
+                    f"Opened KRunner for '{q}'." if q else "Opened KRunner.",
+                    method="krunner_cli",
+                    target=q or "krunner",
+                    verified=_linux_window_matches_candidates(["krunner"]),
+                    verify_source="window" if _linux_window_matches_candidates(["krunner"]) else "spawned",
+                )
         except Exception as exc:
             log.debug("krunner CLI failed: %s", exc)
-    return LaunchOutcome(False, "KRunner is not available on this system.", method="krunner")
+    return LaunchOutcome(False, "KRunner is not available or failed to respond.", method="krunner")
+
+
+def _format_launch_outcome(label: str, method: str, target: str, verified: bool, source: str) -> LaunchOutcome:
+    if verified and source == "window":
+        msg = f"Opened and verified {label} (window is open)."
+    elif verified and source == "process":
+        msg = f"Opened {label} (process running)."
+    else:
+        msg = f"Started {label}, still launching (window not yet detected)."
+    return LaunchOutcome(True, msg, method=method, target=target, verified=verified, verify_source=source)
 
 
 def _launch_linux(app_name: str) -> LaunchOutcome:
@@ -252,15 +403,15 @@ def _launch_linux(app_name: str) -> LaunchOutcome:
     low = raw.lower()
     env = _linux_env()
 
-    if low == "krunner" or low.startswith("krunner:"):
-        q = raw.split(":", 1)[1].strip() if ":" in raw else ""
+    if low == "krunner" or low.startswith(("krunner:", "krunner ")):
+        q = raw.split(":", 1)[1].strip() if ":" in raw else raw[len("krunner"):].strip()
         return open_krunner(q)
 
     if _is_url(raw) or _is_path(raw):
         xdg = shutil.which("xdg-open")
         if xdg:
             target = f"https://{raw}" if low.startswith("www.") else os.path.expanduser(raw)
-            subprocess.Popen(
+            proc = subprocess.Popen(
                 [xdg, target],
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
@@ -268,9 +419,16 @@ def _launch_linux(app_name: str) -> LaunchOutcome:
                 stderr=subprocess.DEVNULL,
                 env=env,
             )
-            return LaunchOutcome(True, f"Opened {raw}.", method="xdg-open", target=target)
+            try:
+                rc = proc.wait(timeout=1.5)
+            except Exception:
+                rc = proc.poll()
+            if isinstance(rc, int) and rc != 0:
+                return LaunchOutcome(False, f"Failed to open {raw} (xdg-open exit {rc}).", method="xdg-open", target=target)
+            return LaunchOutcome(True, f"Opened {raw}.", method="xdg-open", target=target, verified=(rc == 0), verify_source="xdg-open")
 
     candidates = _expand_candidates(raw)
+    before_pids = _snapshot_pids()
 
     # 1. Universal .desktop scanner (system, local, Flatpak, Snap)
     found = _find_linux_desktop_entry(candidates)
@@ -281,7 +439,7 @@ def _launch_linux(app_name: str) -> LaunchOutcome:
         gtk_launch = shutil.which("gtk-launch")
         if gtk_launch:
             try:
-                subprocess.Popen(
+                proc = subprocess.Popen(
                     [gtk_launch, desktop_id],
                     start_new_session=True,
                     stdin=subprocess.DEVNULL,
@@ -289,15 +447,18 @@ def _launch_linux(app_name: str) -> LaunchOutcome:
                     stderr=subprocess.DEVNULL,
                     env=env,
                 )
-                log.debug("Launched '%s' via gtk-launch %s", raw, desktop_id)
-                return LaunchOutcome(True, f"Opened {label}.", method="gtk-launch", target=desktop_id)
+                verified, source = verify_app_opened(candidates + [desktop_id.lower()], proc=proc, before_pids=before_pids, timeout=1.4)
+                if source != "exited":
+                    log.debug("Launched '%s' via gtk-launch %s verified=%s (%s)", raw, desktop_id, verified, source)
+                    return _format_launch_outcome(label, "gtk-launch", desktop_id, verified, source)
+                log.debug("gtk-launch exited non-zero for %s; falling back to desktop Exec=", desktop_id)
             except Exception as exc:
                 log.debug("gtk-launch failed for %s: %s", desktop_id, exc)
 
         argv = _strip_desktop_exec(info.get("Exec", ""))
         if argv:
             try:
-                subprocess.Popen(
+                proc = subprocess.Popen(
                     argv,
                     start_new_session=True,
                     stdin=subprocess.DEVNULL,
@@ -305,8 +466,11 @@ def _launch_linux(app_name: str) -> LaunchOutcome:
                     stderr=subprocess.DEVNULL,
                     env=env,
                 )
-                log.debug("Launched '%s' via .desktop Exec=%r", raw, argv)
-                return LaunchOutcome(True, f"Opened {label}.", method="desktop_exec", target=str(desk_path))
+                verified, source = verify_app_opened(candidates + [Path(argv[0]).name.lower()], proc=proc, before_pids=before_pids, timeout=1.5)
+                if source != "exited":
+                    log.debug("Launched '%s' via .desktop Exec=%r verified=%s (%s)", raw, argv, verified, source)
+                    return _format_launch_outcome(label, "desktop_exec", str(desk_path), verified, source)
+                log.debug(".desktop Exec exited non-zero for %s", desk_path)
             except Exception as exc:
                 log.debug(".desktop Exec failed for %s: %s", desk_path, exc)
 
@@ -315,7 +479,7 @@ def _launch_linux(app_name: str) -> LaunchOutcome:
         binary = shutil.which(cand)
         if binary:
             try:
-                subprocess.Popen(
+                proc = subprocess.Popen(
                     [binary],
                     start_new_session=True,
                     stdin=subprocess.DEVNULL,
@@ -323,12 +487,15 @@ def _launch_linux(app_name: str) -> LaunchOutcome:
                     stderr=subprocess.DEVNULL,
                     env=env,
                 )
-                log.debug("Launched '%s' via PATH binary %s", raw, binary)
-                return LaunchOutcome(True, f"Opened {raw}.", method="path_binary", target=binary)
+                verified, source = verify_app_opened(candidates + [Path(binary).name.lower()], proc=proc, before_pids=before_pids, timeout=1.5)
+                if source != "exited":
+                    log.debug("Launched '%s' via PATH binary %s verified=%s (%s)", raw, binary, verified, source)
+                    return _format_launch_outcome(raw, "path_binary", binary, verified, source)
+                log.debug("Binary launch exited non-zero for %s", binary)
             except Exception as exc:
                 log.debug("Binary launch failed for %s: %s", binary, exc)
 
-    return LaunchOutcome(False, f"Could not find or launch '{raw}' on Linux.", method="linux_miss")
+    return LaunchOutcome(False, f"Could not find or verify launching '{raw}' on Linux.", method="linux_miss")
 
 
 def _windows_search_dirs() -> list[Path]:
@@ -535,4 +702,5 @@ __all__ = [
     "LaunchOutcome",
     "launch_application",
     "open_krunner",
+    "verify_app_opened",
 ]

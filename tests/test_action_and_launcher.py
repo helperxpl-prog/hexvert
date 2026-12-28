@@ -157,6 +157,47 @@ class TestCrossOSLauncher(unittest.TestCase):
         self.assertIn("vesktop", cands)
         self.assertIn("discord", cands)
 
+    def test_linux_gtk_launch_failure_falls_back_and_verifies(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            apps_dir = Path(td)
+            desk = apps_dir / "broken.app.desktop"
+            desk.write_text(
+                "[Desktop Entry]\nType=Application\nName=TestApp\nExec=/usr/bin/testapp\n",
+                encoding="utf-8",
+            )
+            p_fail = mock.Mock()
+            p_fail.poll.return_value = 1
+            p_ok = mock.Mock()
+            p_ok.poll.return_value = None
+            with mock.patch("core.os_launcher.platform.system", return_value="Linux"), \
+                 mock.patch("core.os_launcher._linux_desktop_dirs", return_value=[apps_dir]), \
+                 mock.patch("core.os_launcher.shutil.which", side_effect=lambda n: f"/usr/bin/{n}" if n == "gtk-launch" else None), \
+                 mock.patch("core.os_launcher.subprocess.Popen", side_effect=[p_fail, p_ok]) as mock_popen, \
+                 mock.patch("core.os_launcher._linux_window_matches_candidates", return_value=True):
+                out = os_launcher.launch_application("testapp")
+                self.assertTrue(out.ok)
+                self.assertTrue(out.verified)
+                self.assertEqual(out.method, "desktop_exec")
+                self.assertEqual(out.verify_source, "window")
+                self.assertIn("verified", out.message.lower())
+                self.assertEqual(mock_popen.call_count, 2)
+
+    def test_krunner_qdbus_failure_falls_back_to_cli(self) -> None:
+        p_fail = mock.Mock()
+        p_fail.wait.return_value = 2
+        p_fail.poll.return_value = 2
+        p_cli = mock.Mock()
+        p_cli.poll.return_value = None
+        with mock.patch("core.os_launcher.platform.system", return_value="Linux"), \
+             mock.patch("core.os_launcher.shutil.which", side_effect=lambda n: f"/usr/bin/{n}" if n in ("qdbus6", "krunner") else None), \
+             mock.patch("core.os_launcher.subprocess.Popen", side_effect=[p_fail, p_cli]), \
+             mock.patch("core.os_launcher._linux_window_matches_candidates", return_value=True), \
+             mock.patch("core.os_launcher.time.sleep"):
+            out = os_launcher.open_krunner("firefox")
+            self.assertTrue(out.ok)
+            self.assertEqual(out.method, "krunner_cli")
+            self.assertTrue(out.verified)
+
 
 if __name__ == "__main__":
     unittest.main()
