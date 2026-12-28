@@ -128,7 +128,7 @@ class VaultSync:
                 txt = p.read_text(encoding="utf-8", errors="replace")
                 links = {lk.lower() for lk in self.extract_wikilinks(txt)}
                 if needle in links:
-                    hits.append(str(p.relative_to(self._root)))
+                    hits.append(p.relative_to(self._root).as_posix())
             except Exception:
                 continue
         return hits
@@ -151,7 +151,7 @@ class VaultSync:
                 continue
             results.append(
                 {
-                    "path": str(p.relative_to(self._root)),
+                    "path": p.relative_to(self._root).as_posix(),
                     "stem": p.stem,
                     "tags": tags,
                     "links": self.extract_wikilinks(txt),
