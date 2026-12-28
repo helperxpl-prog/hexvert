@@ -106,6 +106,61 @@ class TestTrueTitanSwitching(unittest.TestCase):
         self.assertIn("self.max_btn = QPushButton", init_body)
         self.assertIn("self.close_btn = QPushButton", init_body)
 
+    def test_btui_on_titan_changed_forwards_to_window(self) -> None:
+        from types import SimpleNamespace
+
+        import ui
+
+        wrapper = ui.BTUI.__new__(ui.BTUI)
+        wrapper._win = SimpleNamespace()
+        calls: list[str] = []
+
+        def cb(titan_id: str) -> None:
+            calls.append(titan_id)
+
+        wrapper.on_titan_changed = cb
+        self.assertIs(wrapper._win.on_titan_changed, cb)
+        for titan_id in ("scorch", "northstar", "vanguard"):
+            wrapper.on_titan_changed(titan_id)
+        self.assertEqual(calls, ["scorch", "northstar", "vanguard"])
+
+    def test_retheme_all_widgets_cycles_all_titans_without_stuck_color(self) -> None:
+        import os
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+        from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+
+        import ui
+
+        app = QApplication.instance() or QApplication([])
+        label = QLabel("SYS MONITOR")
+        label.setStyleSheet("color: #00e5ff;")
+        button = QPushButton("»")
+        button.setStyleSheet("background: #00e5ff;")
+
+        try:
+            for titan_id in ("legion", "scorch", "ronin", "northstar", "ion", "tone", "monarch", "vanguard"):
+                old = ui.current_palette()
+                self.assertTrue(ui.apply_ui_accent(get_titan(titan_id).palette.primary))
+                new = ui.current_palette()
+                ui.retheme_all_widgets(old, new)
+                app.processEvents()
+
+                expected = new["PRI"].lower()
+                label_ss = label.styleSheet().lower()
+                button_ss = button.styleSheet().lower()
+                self.assertIn(expected, label_ss)
+                self.assertIn(expected, button_ss)
+                if titan_id == "vanguard":
+                    self.assertNotEqual(expected, "#ef4444")
+                    self.assertNotIn("#ef4444", label_ss)
+                    self.assertNotIn("#ef4444", button_ss)
+        finally:
+            label.deleteLater()
+            button.deleteLater()
+            app.processEvents()
+
     def test_auto_switch_titan_and_northstar_latest_books_silent_search(self) -> None:
         from core.search import SearchResult, should_silent_search, silent_web_context
         from core.titan_modes import get_titan, recommend_titan_for_task

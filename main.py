@@ -1288,16 +1288,24 @@ class BTLive:
                 )
                 _new_prof = get_titan_voice(ch.titan_id)
                 self._titan_voice_profile = _new_prof
-                # Reconnect Gemini Live with the new Titan's distinct prebuilt voice
+                # Reconnect Gemini Live whenever the live session's actual connected voice differs
                 _use_tv = True
                 try:
                     from core.bt_suite_tab import load_bt_suite_prefs
                     _use_tv = bool(load_bt_suite_prefs().get("titan_voice_identity", True))
                 except Exception:
                     pass
-                if _use_tv and _prev_voice != _new_prof.gemini_voice and self.session is not None:
+                _connected_voice = getattr(self, "_connected_live_voice_name", None)
+                if _use_tv and (_connected_voice != _new_prof.gemini_voice or _prev_voice != _new_prof.gemini_voice):
+                    # Drop any saved resumption handle so Gemini Live cannot restore the old voice
+                    self._resume_handle = None
                     self._last_live_voice_name = _new_prof.gemini_voice
-                    self.request_reconnect(keep_context=False, reason=f"Titan voice: {ch.hud_name} ({_new_prof.gemini_voice})")
+                    if self.session is not None or self._reconnect_event is not None:
+                        self.request_reconnect(keep_context=False, reason=f"Titan voice: {ch.hud_name} ({_new_prof.gemini_voice})")
+                    logging.getLogger("bt7274.titan_modes").info(
+                        "Titan Gemini Live voice switched: %s -> %s (%s)",
+                        _connected_voice or _prev_voice, _new_prof.gemini_voice, ch.hud_name,
+                    )
             except Exception:
                 pass
             try:
@@ -3540,6 +3548,8 @@ class BTLive:
                 self.ui.set_state("THINKING")
                 self._router_active = False
                 _resumed_with = self._resume_handle is not None
+                _conn_voice = self._active_live_voice_name()
+                self._connected_live_voice_name = _conn_voice
                 config = self._build_config()
 
                 # Fresh client on every reconnect — avoids stale HTTP session state
@@ -3567,7 +3577,12 @@ class BTLive:
                     self._vision_last_time     = 0.0
                     self._interrupted          = False
 
-                    print("[BT-7274] Connected.")
+                    try:
+                        from core.titan_modes import get_titan_manager
+                        _conn_titan = get_titan_manager().active.hud_name
+                    except Exception:
+                        _conn_titan = "BT-7274"
+                    print(f"[BT-7274] Connected ({_conn_titan} / voice={getattr(self, '_connected_live_voice_name', '')}).")
                     self._health.set_status("ai_backend", "online", "Gemini Live Voice")
                     if _resumed_with:
                         # Say it plainly: the difference between "it reconnected"
@@ -3593,7 +3608,13 @@ class BTLive:
                                 "Gemini Live session ready (listening)."
                             )
 
-                    self._reconnect_event.clear()  # ignore requests from before this session
+                    # If the Titan/voice changed while we were connecting, do NOT swallow it — reconnect right away
+                    if getattr(self, "_connected_live_voice_name", None) != self._active_live_voice_name():
+                        self._resume_handle = None
+                        self._reconnect_keep = False
+                        self._reconnect_event.set()
+                    else:
+                        self._reconnect_event.clear()  # ignore stale requests from before this session
                     tg.create_task(self._watch_reconnect())
                     tg.create_task(self._send_realtime())
                     tg.create_task(self._listen_audio())

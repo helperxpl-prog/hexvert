@@ -164,15 +164,46 @@ def current_palette() -> dict[str, str]:
 
 def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
     """
-    LIVE full theme change. Replaces the old palette colours with the new ones
-    in EVERY widget's stylesheet across the app and repaints them. This way the
-    colour change applies INSTANTLY across the whole interface — panels, buttons,
-    borders included — not just the painted elements. No restart needed.
+    LIVE full theme change. Replaces the base palette colours with the new ones
+    in EVERY widget's stylesheet across the app in a SINGLE case-insensitive regex
+    pass so swaps never collide or revert back to a previous Titan's colour.
+    Each widget's original template stylesheet is cached once on first touch so
+    switching between all 8 Titans never drifts hue or gets stuck on one colour.
     """
-    mapping = {old[k].lower(): new[k].lower()
-               for k in old if old[k].lower() != new.get(k, old[k]).lower()}
+    import re as _re
+
+    # Build a collision-free single-pass map from original defaults -> new palette
+    mapping: dict[str, str] = {}
+    for k in _HUE_LINKED:
+        base_hex = _PALETTE_DEFAULTS[k].lower()
+        new_hex = new.get(k, base_hex).lower()
+        if base_hex != new_hex:
+            mapping[base_hex] = new_hex
+    # Also map any shifted keys from `old` in case a widget was created dynamically
+    # after a previous theme switch (without overwriting canonical default keys).
+    for k, old_hex in old.items():
+        if k in _HUE_LINKED and k in new:
+            ol = old_hex.lower()
+            nl = new[k].lower()
+            if ol != nl and ol not in mapping:
+                mapping[ol] = nl
+
     if not mapping:
+        # Still restore cached original stylesheets when switching back to default cyan
+        app = QApplication.instance()
+        if app is None:
+            return
+        for w in app.allWidgets():
+            try:
+                orig = w.property("_bt_orig_ss")
+                if isinstance(orig, str) and orig and w.styleSheet() != orig:
+                    w.setStyleSheet(orig)
+                w.update()
+            except Exception:
+                pass
         return
+
+    pattern = _re.compile("|".join(_re.escape(k) for k in sorted(mapping, key=len, reverse=True)), _re.IGNORECASE)
     app = QApplication.instance()
     if app is None:
         return
@@ -180,10 +211,11 @@ def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
         try:
             ss = w.styleSheet()
             if ss:
-                s2 = ss
-                for o, n in mapping.items():
-                    if o in s2:
-                        s2 = s2.replace(o, n)
+                orig = w.property("_bt_orig_ss")
+                if not isinstance(orig, str) or not orig:
+                    orig = ss
+                    w.setProperty("_bt_orig_ss", orig)
+                s2 = pattern.sub(lambda m: mapping[m.group(0).lower()], orig)
                 if s2 != ss:
                     w.setStyleSheet(s2)
             w.update()
@@ -12141,13 +12173,9 @@ class MainWindow(QMainWindow):
             from core.titan_modes import get_titan
             ch = get_titan(titan_id)
             old = current_palette()
-            # Ensure literal cyan defaults in stylesheets also shift on first switch
-            extra_old = dict(old)
-            extra_old.setdefault("_LEGACY_CYAN", "#00e5ff")
             if apply_ui_accent(ch.palette.primary):
                 new = current_palette()
-                new["_LEGACY_CYAN"] = ch.palette.primary
-                retheme_all_widgets(extra_old, new)
+                retheme_all_widgets(old, new)
             # 1. Central HudCanvas optic geometry, backdrop watermark, badge, directives & emblem
             if hasattr(self, "hud") and self.hud is not None:
                 if hasattr(self.hud, "set_titan"):
@@ -13514,6 +13542,14 @@ class BTUI:
     @on_audio_device_change.setter
     def on_audio_device_change(self, cb):
         self._win.on_audio_device_change = cb
+
+    @property
+    def on_titan_changed(self):
+        return getattr(self._win, "on_titan_changed", None)
+
+    @on_titan_changed.setter
+    def on_titan_changed(self, cb):
+        self._win.on_titan_changed = cb
 
     def show_confirm(self, title: str, detail: str) -> None:
         """Thread-safe: raise the irreversible-action gate. Called from action
