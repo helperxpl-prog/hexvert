@@ -120,15 +120,21 @@ class GlobalHotkeyManager:
 
     - Windows: native Win32 `RegisterHotKey` message loop on a daemon thread.
     - Linux X11: native `python3-xlib` `XGrabKey` on the root window.
-    - Linux Wayland: best-effort XWayland grab + honest `'wayland_fallback'` scope
-      so the Qt window shortcut & system tray carry invocation cleanly.
+    - Linux Wayland: the desktop's GlobalShortcuts portal (see
+      `core/portal_shortcuts.py`). It answers later, through `on_status`; until
+      then, or if the user declines, the scope is an honest `'wayland_fallback'`
+      and the Qt window shortcut & system tray carry invocation.
     """
 
     def __init__(self, on_trigger: Callable[[], None], chord: str = DEFAULT_GLOBAL_HOTKEY,
-                 hotkey_id: int = 0xB774):
+                 hotkey_id: int = 0xB774, name: str = "", description: str = "",
+                 on_status: Callable[[str, str], None] | None = None):
         self._on_trigger = on_trigger
         self._chord = normalize_qt_hotkey(chord)
         self._hotkey_id = int(hotkey_id)
+        self._name = name               # only named chords go to the portal
+        self._description = description or name
+        self._on_status = on_status
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._win_tid: int = 0
@@ -176,6 +182,8 @@ class GlobalHotkeyManager:
                 or bool(os.environ.get("WAYLAND_DISPLAY"))
             )
             has_display = bool(os.environ.get("DISPLAY"))
+            if is_wayland and self._name:
+                self._start_portal()
             if has_display:
                 ok, msg = self._start_x11()
                 if ok:
@@ -207,6 +215,24 @@ class GlobalHotkeyManager:
         self._scope = "window"
         self._status_msg = f"{self._chord}: In-app shortcut active"
         return self._scope, self._status_msg
+
+    def _start_portal(self) -> None:
+        try:
+            from core.portal_shortcuts import get_portal
+            get_portal().want(self._name, self._description, self._chord,
+                              self._fire, self._on_portal_status)
+        except Exception:
+            pass
+
+    def _on_portal_status(self, ok: bool, detail: str) -> None:
+        if ok:
+            self._scope = "global"
+            self._status_msg = f"{detail or self._chord}: works everywhere on this desktop"
+        else:
+            self._scope = "wayland_fallback"
+            self._status_msg = f"{self._chord}: works only inside the app ({detail})"
+        if self._on_status:
+            self._on_status(self._scope, self._status_msg)
 
     def stop(self) -> None:
         self._stop.set()
