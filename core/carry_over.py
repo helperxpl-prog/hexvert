@@ -48,6 +48,15 @@ _SEEDED = {
     "User is the Pilot. Mutual trust and tactical synergy.": ("relationships", "user"),
 }
 
+# Names that were shown in the old app, for text the user can still read, such as saved chats.
+_SPOKEN = (
+    (re.compile(r"\bBT[- ]?7274\b(?!-)", re.I), "Hexvert"),
+    (re.compile(r"(?<![\w/.\\-])BT(?![\w/.\\-])"), "Hexvert"),
+    (re.compile(r"\bPilot\b"), "Operator"),
+    (re.compile(r"\b(VANGUARD|SCORCH|NORTHSTAR|RONIN|LEGION|MONARCH|Vanguard|Scorch|Northstar|Ronin|Legion|Monarch)\b"),
+     lambda m: _unit(m[1]).upper() if m[1].isupper() else _unit(m[1]).capitalize()),
+)
+
 _lock = threading.RLock()
 _checked: set[str] = set()
 
@@ -164,6 +173,13 @@ def _unit(name: Any) -> str:
     return FORMER_IDS.get(text, text)
 
 
+def _spoken(text: Any) -> Any:
+    if isinstance(text, str):
+        for pattern, new in _SPOKEN:
+            text = pattern.sub(new, text)
+    return text
+
+
 def _config(data: Any) -> Any:
     if not isinstance(data, dict):
         return data
@@ -176,6 +192,10 @@ def _config(data: Any) -> Any:
         data["assistant_name"] = "Hexvert"
     if data.get("user_name") == "Pilot":
         data["user_name"] = "Operator"
+    # New documents go to a folder with the new name. The old folder stays where it is.
+    folder = str(data.get("workspace_output_dir") or "")
+    if Path(folder).name in ("BT-7274", "bt-7274"):
+        data["workspace_output_dir"] = str(Path(folder).with_name("Hexvert"))
     return data
 
 
@@ -195,6 +215,8 @@ def _long_term(data: Any) -> Any:
                 section[name] = {**entry, "value": fresh[part][name]["value"]}
             elif key == "callsign" and value == "Pilot":
                 entry["value"] = "Operator"
+            elif isinstance(entry, dict):
+                entry["value"] = _spoken(value)
     return data
 
 
@@ -236,6 +258,14 @@ def _rename_in_database(db: sqlite3.Connection) -> None:
             for old, new in FORMER_IDS.items():
                 db.execute(f'UPDATE "{table}" SET {column}=? WHERE lower({column})=?', (new, old))
                 db.execute(f'UPDATE "{table}" SET {column}=? WHERE lower({column})=?', (f"unit:{new}", f"titan:{old}"))
+    if "messages" in tables:               # saved chats
+        columns = {r[1] for r in db.execute('PRAGMA table_info("messages")')}
+        if {"id", "role", "name", "text"} <= columns:
+            for ident, name, text in db.execute("SELECT id, name, text FROM messages WHERE role='ai'").fetchall():
+                unit = _unit(name)
+                name = unit.upper() if unit != str(name or "").strip().lower() else str(_spoken(name) or "").upper()
+                db.execute("UPDATE messages SET name=?, text=? WHERE id=?",
+                           (name, _spoken(text), ident))
     if "adaptive_memories" in tables:
         db.execute("UPDATE adaptive_memories SET content='Operator' "
                    "WHERE key='user.preferred_address' AND content='Pilot'")

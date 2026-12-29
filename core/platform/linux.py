@@ -1278,7 +1278,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
                 return ActionResult(True, f"Sent keys via xdotool: {'+'.join(flat)}")
 
         try:
-            import pyautogui
+            from core import desktop_input as pyautogui
             if len(flat) == 1:
                 pyautogui.press(flat[0])
             else:
@@ -1301,7 +1301,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
             if ok:
                 return ActionResult(True, f"Typed {len(text)} chars.")
         try:
-            import pyautogui
+            from core import desktop_input as pyautogui
             pyautogui.write(text, interval=0.002)
             return ActionResult(True, f"Typed {len(text)} chars.")
         except Exception as exc:

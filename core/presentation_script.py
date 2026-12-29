@@ -110,7 +110,7 @@ PRESENTATION_CHAPTERS: tuple[PresentationChapter, ...] = (
         transition="Next is desktop context and automation plugins.",
         beats=(
             "Active-window awareness caches window titles quickly with sub-150-millisecond OS lookups and attaches compressed JPEG screenshots only for visual questions.",
-            "Automation plugins run via pyautogui, pygetwindow, pyperclip, and Playwright covering window control, browser tab control, media control, Vesktop messaging, and the tactical suite.",
+            "Automation plugins run via my own input layer, pygetwindow, pyperclip, and Playwright covering window control, browser tab control, media control, Vesktop messaging, and the tactical suite.",
             "Live OS media sync uses jeepney over D-Bus for MPRIS2 on Linux with playerctl fallback, and WinRT SMTC APIs on Windows.",
             "Modular skills load progressively from YAML frontmatter using PyYAML, so idle prompts stay fast and focused.",
         ),

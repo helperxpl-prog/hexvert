@@ -21,7 +21,6 @@ beautifulsoup4>=4.12,<5
 playwright>=1.40,<2
 
 # ── Automation / input control ────────────────────────────────────────────────
-pyautogui
 pyperclip
 pygetwindow
 

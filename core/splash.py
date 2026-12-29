@@ -33,7 +33,7 @@ _FADE_S = 0.22
 _MAX_PRELOAD_S = 20.0
 
 # Slow imports that create no Qt objects, so a worker thread can run them.
-_PRELOAD = ("numpy", "core.gesture_tracker", "core.avatar", "core.ai_router")
+_PRELOAD = ("numpy", "core.gesture_tracker", "core.ai_router")
 
 
 # ── App identity ─────────────────────────────────────────────────────────────

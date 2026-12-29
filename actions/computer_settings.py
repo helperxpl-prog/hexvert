@@ -9,7 +9,7 @@ import platform
 from pathlib import Path
 
 try:
-    import pyautogui
+    from core import desktop_input as pyautogui
     pyautogui.FAILSAFE = True
     pyautogui.PAUSE    = 0.005
     _PYAUTOGUI = True

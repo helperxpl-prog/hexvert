@@ -55,6 +55,20 @@ class CarryOverTest(unittest.TestCase):
     def write(path, data):
         path.write_text(json.dumps(data), encoding="utf-8")
 
+    def test_old_chats_read_like_the_new_app(self):
+        with sqlite3.connect(self.old_data / "data/bt_chats.db") as db:
+            db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session TEXT, role TEXT, name TEXT, text TEXT, at TEXT)")
+            db.executemany("INSERT INTO messages (role, name, text) VALUES (?, ?, ?)", [
+                ("ai", "SCORCH", "Pilot, BT-7274 is ready."), ("ai", "BT-7274", "BT here."),
+                ("you", "You", "tell Pilot Joe about BT")])
+        db.close()
+        data = paths.get_user_data_dir()
+        with sqlite3.connect(data / "data/hexvert_chats.db") as db:
+            rows = db.execute("SELECT name, text FROM messages ORDER BY id").fetchall()
+        db.close()
+        self.assertEqual(rows, [("KILN", "Operator, Hexvert is ready."), ("HEXVERT", "Hexvert here."),
+                                ("You", "tell Pilot Joe about BT")])
+
     def test_everything_arrives_under_the_new_names(self):
         before = {p: p.read_bytes() for p in self.old_cfg.parent.parent.rglob("*") if p.is_file()}
         cfg, data = paths.get_user_config_dir(), paths.get_user_data_dir()

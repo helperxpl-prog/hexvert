@@ -147,7 +147,6 @@ asset_files = [
     ("config/face_detection_yunet_2023mar.onnx", "config"),
     ("config/face_recognition_sface_2021dec.onnx", "config"),
     ("core/prompt.txt", "core"),
-    ("core/face_model.obj", "core"),
     ("face.png", "."),
     ("memory/long_term.base.json", "memory"),
 ]
@@ -196,7 +195,7 @@ for pkg in ("actions", "core", "plugins", "memory", "google.genai", "httpx"):
     except Exception:
         hiddenimports += collect_submodules(pkg)
 
-_EXCLUDED_PKGS = ["winreg", "winsound", "pycaw", "comtypes", "wmi", "win10toast", "Xlib", "tests"]
+_EXCLUDED_PKGS = ["winreg", "winsound", "pycaw", "comtypes", "wmi", "win10toast", "Xlib", "tests", "readline", "pyautogui", "mouseinfo", "pymsgbox"]
 try:
     import aiohttp as _aio_chk
     if hasattr(_aio_chk, "ClientConnectorError"):

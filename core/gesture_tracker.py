@@ -135,7 +135,7 @@ import cv2
 import numpy as np
 
 try:
-    import pyautogui
+    from core import desktop_input as pyautogui
     pyautogui.PAUSE = 0
     pyautogui.FAILSAFE = False
     _HAVE_PYAUTOGUI = True
