@@ -538,6 +538,15 @@ class WhatsAppWindowController:
 _COMM_LINK_INSTANCE: Optional[WhatsAppCommLink] = None
 
 
+def _said(outcome: Tuple[bool, str]) -> str:
+    """The message, or ToolError so that a failure is never taken for a sent message."""
+    ok, status = outcome
+    if not ok:
+        from core.tool_host import ToolError
+        raise ToolError(status)
+    return status
+
+
 class WhatsAppCommLink:
     """Hexvert Native WhatsApp Comm-Link Subsystem."""
 
@@ -545,28 +554,23 @@ class WhatsAppCommLink:
         self.window = WhatsAppWindowController()
 
     def open_whatsapp(self) -> str:
-        ok, status = self.window.open_whatsapp_web()
-        return status
+        return _said(self.window.open_whatsapp_web())
 
     def locate_whatsapp(self) -> str:
-        ok, status = self.window.locate_whatsapp()
-        return status
+        return _said(self.window.locate_whatsapp())
 
     def read_messages(self, contact: Optional[str] = None, limit: int = 5) -> str:
         """Chat reading is disabled per user directives."""
         return "WhatsApp chat reading is disabled for privacy and operational security. I am only authorized to send transmissions or reply."
 
     def send_message(self, contact: str, message: str, search_shortcut: str = "ctrl+alt+slash") -> str:
-        ok, status = self.window.send_message(contact, message, search_shortcut=search_shortcut, search_only=False)
-        return status
+        return _said(self.window.send_message(contact, message, search_shortcut=search_shortcut, search_only=False))
 
     def search_contact(self, contact: str, search_shortcut: str = "ctrl+alt+slash") -> str:
-        ok, status = self.window.send_message(contact, "", search_shortcut=search_shortcut, search_only=True)
-        return status
+        return _said(self.window.send_message(contact, "", search_shortcut=search_shortcut, search_only=True))
 
     def reply_message(self, message: str) -> str:
-        ok, status = self.window.reply_to_active(message)
-        return status
+        return _said(self.window.reply_to_active(message))
 
 
 def get_whatsapp_comms() -> WhatsAppCommLink:

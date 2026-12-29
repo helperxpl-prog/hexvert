@@ -3,6 +3,7 @@ hand_gestures.py - Real-Time Webcam Hand Gesture & Camera preview Controller plu
 Triggered when the user asks to enable, disable, or toggle webcam hand gestures or the PIP video feed.
 """
 from __future__ import annotations
+from core.tool_host import ToolError
 
 PLUGIN = {
     "name": "hand_gestures",
@@ -65,4 +66,4 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         state_str = "ACTIVE" if final_state else "OFFLINE"
         return f"Webcam gesture tracking is now {state_str}."
 
-    return "Gesture tracking interface unavailable."
+    raise ToolError("Gesture tracking interface unavailable.")

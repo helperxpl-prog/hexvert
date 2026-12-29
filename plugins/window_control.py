@@ -4,6 +4,7 @@ plugins/window_control.py — Cross-platform desktop window management for Hexve
 from __future__ import annotations
 
 from core.platform import get_platform_adapter
+from core.tool_host import worked
 
 PLUGIN = {
     "name": "window_control",
@@ -41,4 +42,4 @@ def run(parameters: dict, **kwargs) -> str:
     params = parameters or {}
     action = str(params.get("action", "focus")).strip().lower()
     target = str(params.get("target", "")).strip()
-    return get_platform_adapter().window_action(action, target=target).message
+    return worked(get_platform_adapter().window_action(action, target=target))

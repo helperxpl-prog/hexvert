@@ -6,6 +6,7 @@ from __future__ import annotations
 import time
 
 from core.platform import get_platform_adapter
+from core.tool_host import ToolError, worked
 
 PLUGIN = {
     "name": "browser_tab_control",
@@ -79,12 +80,12 @@ def _paste_and_enter(adapter, text: str, enter: bool = True) -> None:
     try:
         if adapter.set_clipboard_text(text):
             time.sleep(0.10)
-            adapter.send_keys("ctrl", "v")
+            worked(adapter.send_keys("ctrl", "v"))
         else:
-            adapter.type_text(text)
+            worked(adapter.type_text(text))
         if enter:
             time.sleep(0.10)
-            adapter.send_keys("enter")
+            worked(adapter.send_keys("enter"))
     finally:
         if prior:
             time.sleep(0.08)
@@ -95,7 +96,7 @@ def _find_open_tab(adapter, query: str) -> tuple[bool, str]:
     q = query.lower().strip()
     initial_title = adapter.get_active_window().title
     for step in range(25):
-        adapter.send_keys("ctrl", "pagedown")
+        worked(adapter.send_keys("ctrl", "pagedown"))
         time.sleep(0.25)
         current_title = adapter.get_active_window().title
         if q in current_title.lower():
@@ -116,7 +117,7 @@ def run(parameters: dict, **kwargs) -> str:
     adapter = get_platform_adapter()
     browser, _ = _focus_browser(adapter)
     if not browser:
-        return "No open browser window detected on the desktop."
+        raise ToolError("No open browser window detected on the desktop.")
 
     is_gecko = browser in ("zen", "firefox", "floorp")
 
@@ -125,69 +126,73 @@ def run(parameters: dict, **kwargs) -> str:
         if action == "tab_number" or val_clean in NUM_KEYS:
             key = NUM_KEYS.get(val_clean)
             if not key:
-                return "Specify a tab number from 1 to 9 (or 'first' / 'last')."
+                raise ToolError("Specify a tab number from 1 to 9 (or 'first' / 'last').")
             mod = "alt" if (is_gecko and adapter.os_name != "windows") else "ctrl"
-            adapter.send_keys(mod, key)
+            worked(adapter.send_keys(mod, key))
             time.sleep(0.18)
             return f"Switched to tab {val_clean}: '{adapter.get_active_window().title}'."
 
         if action in ("find_tab", "search_tab"):
             if not value:
-                return "Specify which open tab you want to switch to."
-            _, msg = _find_open_tab(adapter, value)
+                raise ToolError("Specify which open tab you want to switch to.")
+            found, msg = _find_open_tab(adapter, value)
+            if not found:
+                raise ToolError(msg)
             return msg
 
         if action == "next_tab":
-            adapter.send_keys("ctrl", "pagedown")
+            worked(adapter.send_keys("ctrl", "pagedown"))
             time.sleep(0.18)
             return f"Switched to next tab: '{adapter.get_active_window().title}'."
 
         if action == "prev_tab":
-            adapter.send_keys("ctrl", "pageup")
+            worked(adapter.send_keys("ctrl", "pageup"))
             time.sleep(0.18)
             return f"Switched to previous tab: '{adapter.get_active_window().title}'."
 
         if action == "new_tab":
-            adapter.send_keys("ctrl", "t")
+            worked(adapter.send_keys("ctrl", "t"))
             if value:
                 time.sleep(0.18)
                 _paste_and_enter(adapter, value, enter=press_enter)
             return f"SUCCESS: New tab opened in {browser}{f' ({value})' if value else ''}."
 
         if action == "close_tab":
-            adapter.send_keys("ctrl", "w")
+            worked(adapter.send_keys("ctrl", "w"))
             return "Closed current tab."
 
         if action == "reopen_tab":
-            adapter.send_keys("ctrl", "shift", "t")
+            worked(adapter.send_keys("ctrl", "shift", "t"))
             return "Reopened last closed tab."
 
         if action == "navigate":
             if not value:
-                return "Provide a URL or search query to navigate to."
-            adapter.send_keys("ctrl", "l")
+                raise ToolError("Provide a URL or search query to navigate to.")
+            worked(adapter.send_keys("ctrl", "l"))
             time.sleep(0.15)
             _paste_and_enter(adapter, value, enter=press_enter)
             return f"SUCCESS: Navigated to '{value}'."
 
         if action == "type_text":
             if not value:
-                return "No text provided to type."
+                raise ToolError("No text provided to type.")
             _paste_and_enter(adapter, value, enter=press_enter)
             return f"Typed '{value}' into browser."
 
         if action == "refresh":
-            adapter.send_keys("ctrl", "r")
+            worked(adapter.send_keys("ctrl", "r"))
             return "Refreshed page."
 
         if action == "back":
-            adapter.send_keys("alt", "left")
+            worked(adapter.send_keys("alt", "left"))
             return "Went back one page."
 
         if action == "forward":
-            adapter.send_keys("alt", "right")
+            worked(adapter.send_keys("alt", "right"))
             return "Went forward one page."
 
-        return f"Unsupported browser action: {action}"
+        raise ToolError(f"Unsupported browser action: {action}")
+    except ToolError:
+        raise
     except Exception as exc:
-        return f"Browser control error: {exc}"
+        raise ToolError(f"Browser control error: {exc}") from exc

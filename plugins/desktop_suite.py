@@ -17,6 +17,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from core.paths import get_user_data_dir
+from core.tool_host import ToolError, worked
 from core.platform import get_platform_adapter
 
 
@@ -107,7 +108,7 @@ PLUGIN = {
 def _find_files(query: str) -> str:
     q = (query or "").strip()
     if not q:
-        return "Provide a file search query."
+        raise ToolError("Provide a file search query.")
     home = Path.home()
     matches: list[str] = []
     q_low = q.lower()
@@ -141,9 +142,9 @@ def run(*args, **kwargs) -> str:
         adapter = get_platform_adapter()
 
         if act == "launch_app":
-            return adapter.launch_app(val).message
+            return worked(adapter.launch_app(val))
         if act == "close_app":
-            return adapter.close_app(val).message
+            return worked(adapter.close_app(val))
         if act == "preset":
             m = val.lower()
             if m == "study":
@@ -157,58 +158,59 @@ def run(*args, **kwargs) -> str:
                 ).start()
                 return "Study protocol engaged: CK-12 opened and 25-minute timer active."
             if m == "gaming":
-                adapter.power_profile("performance")
-                adapter.launch_app("steam")
-                return "Gaming protocol engaged: Performance mode active, Steam launching."
+                fast = adapter.power_profile("performance").ok
+                worked(adapter.launch_app("steam"))
+                return f"Gaming protocol engaged: {'Performance mode active, ' if fast else ''}Steam launching."
             if m == "coding":
-                adapter.launch_app("code")
-                adapter.launch_app("terminal")
-                return "Engineering protocol engaged: VS Code and terminal online."
-            return "Valid presets: study, gaming, coding."
+                opened = [name for name, app in (("VS Code", "code"), ("terminal", "terminal")) if adapter.launch_app(app).ok]
+                if not opened:
+                    raise ToolError("Neither VS Code nor a terminal could be opened.")
+                return f"Engineering protocol engaged: {' and '.join(opened)} online."
+            raise ToolError("Valid presets: study, gaming, coding.")
         if act == "volume":
             v = val.strip().lower().replace("%", "")
             if v in {"mute", "unmute", "toggle"}:
-                return adapter.volume_control(v).message
+                return worked(adapter.volume_control(v))
             if v.startswith("+"):
-                return adapter.volume_control("up", v[1:]).message
+                return worked(adapter.volume_control("up", v[1:]))
             if v.startswith("-"):
-                return adapter.volume_control("down", v[1:]).message
+                return worked(adapter.volume_control("down", v[1:]))
             if v.isdigit():
-                return adapter.volume_control("set", v).message
-            return "Specify a volume percentage (0-100), +10/-10, or mute/unmute."
+                return worked(adapter.volume_control("set", v))
+            raise ToolError("Specify a volume percentage (0-100), +10/-10, or mute/unmute.")
         if act == "mic":
-            return adapter.mic_mute(val or "toggle").message
+            return worked(adapter.mic_mute(val or "toggle"))
         if act == "media":
-            return adapter.media_control(val or "toggle").message
+            return worked(adapter.media_control(val or "toggle"))
         if act == "telemetry":
             return _telemetry()
         if act == "brightness":
             pct = max(5, min(100, int(re.sub(r"\D", "", val) or 50)))
-            return adapter.brightness_control("set", pct).message
+            return worked(adapter.brightness_control("set", pct))
         if act == "power_profile":
-            return adapter.power_profile(val or "balanced").message
+            return worked(adapter.power_profile(val or "balanced"))
         if act == "wifi":
-            return adapter.wifi_toggle(val.lower() in {"on", "enable", "true", "1"}).message
+            return worked(adapter.wifi_toggle(val.lower() in {"on", "enable", "true", "1"}))
         if act == "bluetooth":
-            return adapter.bluetooth_toggle(val.lower() in {"on", "enable", "true", "1"}).message
+            return worked(adapter.bluetooth_toggle(val.lower() in {"on", "enable", "true", "1"}))
         if act == "dnd":
-            return adapter.set_dnd(val.lower() in {"on", "enable", "true", "1"}).message
+            return worked(adapter.set_dnd(val.lower() in {"on", "enable", "true", "1"}))
         if act == "lock":
-            return adapter.lock_screen().message
+            return worked(adapter.lock_screen())
         if act == "sleep":
-            return adapter.sleep_system().message
+            return worked(adapter.sleep_system())
         if act == "kde":
             a = val.strip().lower()
             if a == "lock":
-                return adapter.lock_screen().message
+                return worked(adapter.lock_screen())
             if a == "sleep":
-                return adapter.sleep_system().message
+                return worked(adapter.sleep_system())
             if a == "dnd":
                 cur = adapter.get_dnd()
-                return adapter.set_dnd(not bool(cur)).message
+                return worked(adapter.set_dnd(not bool(cur)))
             if a == "overview":
-                return adapter.window_action("alt_tab").message
-            return "Supported desktop actions: lock, sleep, dnd, overview."
+                return worked(adapter.window_action("alt_tab"))
+            raise ToolError("Supported desktop actions: lock, sleep, dnd, overview.")
         if act == "screenshot":
             out_dir = Path.home() / "Pictures" / "Hexvert_Captures"
             out_dir.mkdir(parents=True, exist_ok=True)
@@ -221,7 +223,9 @@ def run(*args, **kwargs) -> str:
             return txt if txt else "Clipboard is empty."
         if act == "clipboard_set":
             ok = adapter.set_clipboard_text(val)
-            return "Copied to clipboard." if ok else "Failed to set clipboard."
+            if not ok:
+                raise ToolError("The clipboard cannot be used right now.")
+            return "Copied to clipboard."
         if act == "find_file":
             return _find_files(val)
         if act == "note_add":
@@ -251,6 +255,8 @@ def run(*args, **kwargs) -> str:
         if act == "workout_log":
             return _workout_tracker("log", val)
 
-        return f"Unknown action '{act}'."
+        raise ToolError(f"desktop_suite has no action '{act}'.")
+    except ToolError:
+        raise
     except Exception as exc:
-        return f"Desktop suite error: {exc}"
+        raise ToolError(f"That did not work: {exc}") from exc
