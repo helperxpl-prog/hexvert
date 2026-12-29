@@ -264,7 +264,7 @@ def desktop_control(parameters: dict, player=None) -> str:
 TOOL = {
     "name": "desktop_control",
     "description": "The desktop: change the wallpaper, sort its files into folders (organize), put them all into one archive "
-                   "folder (clean), list them, or do a small job of several steps on it (task).",
+                   "folder (clean), list them, or do a small job of several steps on it (task). To look for a file, use file_controller.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
