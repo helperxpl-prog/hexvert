@@ -366,11 +366,12 @@ class HexvertLive:
             self.ui.write_log(f"SYS: Awake — {reason}.")
 
     def sleep(self, reason: str = "timeout") -> None:
-        if self._awake:
-            self._awake = False
-            self.set_speaking(False)
-            self.ui.set_state("SLEEPING")
-            self.ui.write_log(f"SYS: Sleeping — {reason}. Say '{wake_phrase()}' or tap the eye to wake me.")
+        if not self._awake:
+            return
+        self._awake = False
+        self.set_speaking(False)
+        self.ui.write_log(f"SYS: Sleeping — {reason}. Say '{wake_phrase()}' or tap the eye to wake me.")
+        self.ui.set_state("SLEEPING")
 
     def _show_ready(self) -> None:
         if not self.ui.muted and not self._sleep_mode:
@@ -1930,9 +1931,9 @@ class HexvertLive:
             lasted = time.monotonic() - connected_at if connected_at else 0.0
             wait = await self._after_failure(exc, continued, lasted)
         finally:
-            self.session = None
             self.set_speaking(False)
-            if len(self._session_log) >= 3:
+            self.session = None
+            if len(self._session_log) > 2:
                 summing_up = asyncio.create_task(self._save_session_summary())
                 summing_up.add_done_callback(lambda task: task.cancelled() or task.exception())
         if wait and not self._sleep_mode:
@@ -1972,8 +1973,8 @@ class HexvertLive:
             return 1.0
         if continued and continued == self._resume_handle and about(
                 "resum", "handle", "invalid_argument", "not_found", "1008", "1011", "internal error", "aborted"):
-            self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
             self._resume_handle = None
+            self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
             return 0.0
         given_up = self._extras.give_up_one(text)
         if given_up:

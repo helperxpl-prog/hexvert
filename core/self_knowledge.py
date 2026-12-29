@@ -112,7 +112,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
         label="Active-Window Awareness and Plugins",
         libraries=(
             "core/screen_context.py with 0.75 s TTL cache and < 150 ms OS subprocess timeouts",
-            "core/desktop_input.py, pyperclip, pygetwindow, and Playwright for desktop and browser automation",
+            "core/desktop_input.py, pyperclip, and Playwright for desktop and browser automation",
             "requests and beautifulsoup4 for lightweight HTTP and HTML parsing",
             "ddgs (DuckDuckGo search), youtube-transcript-api, python-docx, python-pptx, openpyxl, pypdf, pdfplumber",
             "core/os_launcher.py unified cross-OS launcher (Linux .desktop/Flatpak/Snap/gtk-launch/krunner qdbus6, Windows Start Menu/WindowsApps/os.startfile/PowerShell UWP, macOS .app/open -a)",
@@ -131,7 +131,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "plugin", "plugins", "window", "active window", "screen context",
             "launch", "launcher", "open_app", "apps", "krunner", "gtk-launch", "os_launcher",
             "browser", "tab", "tabs", "vesktop", "discord", "suite",
-            "automation", "playwright", "mouse", "keyboard", "pygetwindow", "pyperclip",
+            "automation", "playwright", "mouse", "keyboard", "pyperclip",
             "kdotool", "skills", "skill", "yaml", "pyyaml", "documents", "docx",
             "pptx", "xlsx", "pdf",
         ),
