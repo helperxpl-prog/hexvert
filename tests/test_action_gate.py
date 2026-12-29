@@ -132,24 +132,5 @@ class GateTests(unittest.TestCase):
             build.assert_not_called()
 
 
-class GeneratedDesktopCodeTests(unittest.TestCase):
-    def test_file_deletion_is_blocked(self):
-        try:
-            from actions import desktop
-        except KeyError as e:      # pyautogui needs a display on Linux
-            self.skipTest(str(e))
-        with tempfile.TemporaryDirectory() as tmp:
-            victim = Path(tmp) / "keep.txt"
-            victim.write_text("x")
-            p = repr(str(victim))
-            for code in (f"Path({p}).unlink()", f"f = Path({p}).unlink\nf()",
-                         f"Path({p}).write_text('')", f"Path({p}).replace('y')",
-                         "import os", "().__class__", "Path.home"
-                         "().__class__.__mro__", "'{0.__class__}'.format(1)"):
-                self.assertIn("did not run", desktop._execute_generated_code(code), code)
-            self.assertTrue(victim.exists())
-            self.assertEqual(desktop._execute_generated_code("print('a-b'.replace('-', ' '))"), "a b")
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -350,8 +350,18 @@ def _copy(p: dict) -> str:
     return f"Copied {source.name} to {goal}."
 
 
-def organize_desktop(_p: Optional[dict] = None) -> str:
-    """Sort the loose files on the desktop into folders by kind."""
+def organize_desktop(p: Optional[dict] = None) -> str:
+    """Sort the loose files on the desktop into folders: by kind, by month, or all into one archive folder."""
+    mode = str((p or {}).get("mode") or "by_type")
+    today = f"Desktop Archive {datetime.now():%Y-%m-%d}"
+
+    def home_of(file: Path) -> str:
+        if mode == "archive":
+            return today
+        if mode == "by_date":
+            return f"{datetime.fromtimestamp(file.stat().st_mtime):%Y-%m}"
+        return _FOLDER_FOR.get(file.suffix.lower(), "Others")
+
     desk = folder("desktop")
     if not desk.is_dir():
         raise ToolError(f"There is no desktop folder at {desk}.")
@@ -360,7 +370,7 @@ def organize_desktop(_p: Optional[dict] = None) -> str:
     for file in sorted(desk.iterdir()):
         if not file.is_file() or file.name.startswith(".") or file.suffix.lower() in (".desktop", ".lnk", ".url"):
             continue                    # launchers belong on the desktop
-        goal = desk / _FOLDER_FOR.get(file.suffix.lower(), "Others") / file.name
+        goal = desk / home_of(file) / file.name
         if goal.exists():
             stayed.append(file.name)
             continue
