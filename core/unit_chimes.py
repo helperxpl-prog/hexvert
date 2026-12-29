@@ -158,14 +158,8 @@ def _play_wav_sync(wav_bytes: bytes) -> bool:
 
     # Final fallback: sounddevice float32
     try:
-        import numpy as np
-        import sounddevice as sd  # type: ignore
-
-        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-            sr = wf.getframerate()
-            raw = wf.readframes(wf.getnframes())
-        arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-        sd.play(arr, samplerate=sr, blocking=True)
+        from core.sound_out import play_wav
+        play_wav(wav_bytes)
         return True
     except Exception as exc:
         log.debug("unit chime fallback failed: %s", exc)

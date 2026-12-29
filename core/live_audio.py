@@ -13,11 +13,7 @@ from collections import deque
 from typing import Any, AsyncIterator, Callable, Iterable
 
 from core import audio_devices
-
-try:
-    import sounddevice as sd
-except (ImportError, OSError):
-    sd = None
+from core.sound_out import DOOR, sd
 
 log = logging.getLogger("hexvert.audio")
 
@@ -32,11 +28,13 @@ def _open(kind: str, chosen: str, make: Callable[[Any], Any], tell: Callable[[st
     device = audio_devices.resolve(chosen, "output" if kind == "Speaker" else "input")
     if device is not None:
         try:
-            return make(device)
+            with DOOR:
+                return make(device)
         except Exception as exc:                # PortAudio and its drivers fail in many ways
             log.warning("%s %r cannot be used: %s", kind, chosen, exc)
             tell(f"SYS: {kind} '{chosen}' cannot be used now. The system default is used instead.")
-    return make(None)
+    with DOOR:
+        return make(None)
 
 
 async def microphone(chosen: str, hear: Callable[[Any], Iterable[bytes]], tell: Callable[[str], None]) -> AsyncIterator[bytes]:
@@ -78,7 +76,8 @@ async def microphone(chosen: str, hear: Callable[[Any], Iterable[bytes]], tell: 
                 yield waiting.popleft()
     finally:
         if stream is not None:
-            stream.close()
+            with DOOR:
+                stream.close()
 
 
 class Speaker:
@@ -153,5 +152,5 @@ class Speaker:
         finally:
             self._on_talking(False)
             if stream is not None:
-                with in_use:
+                with in_use, DOOR:
                     stream.close()

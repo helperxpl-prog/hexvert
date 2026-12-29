@@ -45,7 +45,7 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Iterable, Optional
 
 try:
     from core.ai_router import import_google_genai
@@ -70,7 +70,7 @@ from core.subsystem_health import get_health_tracker
 from core.tool_host import DONE, FAILED, Outcome, ToolError
 from core.tool_runner import ToolRunner
 from core.voice_meter import Playback, level as voice_level, levels as voice_levels
-from core.wake_word import WakeWordDetector, install_and_download as wake_install, is_ready as wake_is_ready, wake_phrase
+from core.wake_word import WakeWordDetector, is_ready as wake_is_ready, wake_phrase
 from memory.config_manager import (
     get_ai_config, get_gemini_key, get_input_device, get_output_device, get_piper_model_path, get_push_to_talk_enabled,
     get_tts_engine, get_voice, get_voice_output_enabled, get_wake_word_enabled, is_configured, load_api_keys,
@@ -2113,7 +2113,7 @@ def main():
 
     threading.Thread(target=converse, daemon=True, name="hexvert-conversation").start()
     try:
-        ui.root.mainloop()
+        ui.run()
     finally:
         _hexvert_clean_exit()
         os._exit(0)                 # threads of sound and camera libraries can keep the process alive

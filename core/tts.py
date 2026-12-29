@@ -23,11 +23,7 @@ import numpy as np
 
 from core.paths import get_user_config_dir, get_user_data_dir, get_voices_dir, resource_path
 
-try:
-    import sounddevice as sd
-except (ImportError, OSError) as _missing:      # OSError: the library is there, PortAudio is not
-    sd = None
-    logging.getLogger("hexvert.tts").warning("No sound output: %s", _missing)
+from core import sound_out
 
 log = logging.getLogger("hexvert.tts")
 _NO_WINDOW = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
@@ -45,8 +41,6 @@ class Engine:
 
     def stop(self) -> None:
         self._stopped.set()
-        if sd is not None:
-            sd.stop()
         program = self._program
         if program is not None and program.poll() is None:
             program.terminate()
@@ -54,18 +48,17 @@ class Engine:
     # ── Ways to make sound ───────────────────────────────────────────────────
 
     def _play(self, samples: Any, rate: int) -> None:
-        if sd is None or self._stopped.is_set():
+        if sound_out.sd is None or self._stopped.is_set():
             return
         from core import audio_devices
         from memory.config_manager import get_output_device
         chosen = audio_devices.resolve(get_output_device(), "output")
         try:
-            sd.play(samples, rate, device=chosen)
-        except sd.PortAudioError:               # that device does not take this rate
+            sound_out.play(samples, rate, chosen, self._stopped)
+        except sound_out.sd.PortAudioError:     # that device does not take this rate
             if chosen is None:
                 raise
-            sd.play(samples, rate)
-        sd.wait()
+            sound_out.play(samples, rate, None, self._stopped)
 
     def _play_file(self, data: bytes) -> None:
         """An MP3, WAV or OGG that is already in memory."""
