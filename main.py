@@ -2096,7 +2096,7 @@ def main():
 
     ensure_user_config_initialized()
     check_optional_integrations()
-    ui = HexvertUI("face.png", splash=_SPLASH)
+    ui = HexvertUI(splash=_SPLASH)
 
     def _look_for_update():
         from core.version import newer_release

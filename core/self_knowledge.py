@@ -33,7 +33,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "sounddevice (PortAudio) with 16 kHz 16-bit mono PCM mic input and 24 kHz audio playback",
             "numpy and core/echo.py EchoGuard for band-energy echo tail subtraction and adaptive room floor tracking",
             "core/tts.py local fallback chain using Piper or native OS TTS (spd-say, espeak-ng, SAPI, say)",
-            "optional openwakeword for offline wake-word gating",
+            "Vosk small English model for the offline wake phrase 'Hey Hexvert'",
         ),
         deep_architecture=(
             "Live voice uses Gemini Live with AudioTranscriptionConfig (language_codes en-IN and en-US, "

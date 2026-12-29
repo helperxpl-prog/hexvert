@@ -1,9 +1,13 @@
 """Devices, wake phrase, loudness and undo, without a microphone or speakers."""
+import hashlib
+import json
 import sys
+import tempfile
 import threading
 import time
 import types
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -144,7 +148,7 @@ class WakeWordTests(unittest.TestCase):
         woken = []
         det = wake_word.WakeWordDetector(lambda: woken.append(1), logger=lambda _: None)
         det.feed(np.zeros((8, 1), np.int16))                        # before the start: ignored
-        with mock.patch.object(wake_word, "_load", return_value=lambda block: float(block[0])):
+        with mock.patch.object(wake_word, "_Listener", return_value=lambda block: bool(block[0])):
             self.assertTrue(det.start())
         for value in (0, 1, 0):
             det.feed(np.full((8, 1), value, np.int16))
@@ -152,13 +156,42 @@ class WakeWordTests(unittest.TestCase):
         self.assertEqual(woken, [1])
         det.stop()
         self.assertFalse(det.ready)
-        with mock.patch.object(wake_word, "_load", side_effect=OSError("no file")):
+        with mock.patch.object(wake_word, "_Listener", side_effect=OSError("no file")):
             self.assertFalse(det.start())
 
-    def test_phrase_from_the_file(self):
-        for name, phrase in (("hey_hexvert_v0.1", "Hey Hexvert"), ("computer", "Computer")):
-            with mock.patch.object(wake_word, "_own_model", return_value=Path(f"/x/{name}.onnx")):
-                self.assertEqual(wake_word.wake_phrase(), phrase)
+    def listen(self, *steps):
+        """What the listener says to each step; a step is (final?, the words so far) for a tenth of a second."""
+        ears = mock.Mock()
+        fake = types.SimpleNamespace(SetLogLevel=lambda _: None, Model=lambda _: None, KaldiRecognizer=lambda *_: ears)
+        with mock.patch.dict(sys.modules, vosk=fake), mock.patch.object(wake_word, "is_ready", return_value=True):
+            said = wake_word._Listener()
+        answers = []
+        for final, words in steps:
+            ears.AcceptWaveform.return_value = final
+            ears.Result.return_value, ears.PartialResult.return_value = json.dumps({"text": words}), json.dumps({"partial": words})
+            answers.append(said(np.zeros(1600, np.int16)))
+        return answers
+
+    def test_a_guess_must_stay_a_moment(self):
+        yes, other = (False, "[unk] hey hex vert"), (False, "hey expert")
+        self.assertEqual(self.listen(yes, yes, yes, other), [False, False, True, False])
+        self.assertEqual(self.listen(yes, yes, other, yes, yes), [False] * 5)
+        self.assertEqual(self.listen((True, "he hex vert"), (True, "hex vert"), (True, "hey hex")), [True, False, False])
+
+    def test_only_the_tested_model_is_unpacked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place, archive = Path(folder) / "wakeword" / "the-model", Path(folder) / "model.zip"
+            with zipfile.ZipFile(archive, "w") as packed:
+                packed.writestr("the-model/am/final.mdl", b"x")
+            good = hashlib.sha256(archive.read_bytes()).hexdigest()
+            with (mock.patch.object(wake_word, "_folder", return_value=place), mock.patch.object(wake_word, "_MODEL", "the-model"),
+                  mock.patch.object(wake_word, "is_installed", return_value=True)):
+                self.assertRaises(ValueError, wake_word.unpack, archive)
+                self.assertFalse(wake_word.is_ready())
+                with mock.patch.object(wake_word, "_SHA256", good):
+                    wake_word.unpack(archive)
+                self.assertTrue(wake_word.is_ready())
+                self.assertEqual([p.name for p in place.parent.iterdir()], ["the-model"])
 
 
 class VoiceMeterTests(unittest.TestCase):

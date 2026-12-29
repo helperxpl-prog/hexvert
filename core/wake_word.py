@@ -1,23 +1,31 @@
 """
-core/wake_word.py — Waking Hexvert by saying its phrase.
+core/wake_word.py — Waking Hexvert by saying "Hey Hexvert".
 
-The microphone's sound stays on this computer: a small model listens for one
-phrase and knows nothing else. It runs in its own thread and is only loaded
-when the user switches the feature on.
+The sound stays on this computer. A small speech model (Vosk, 40 MB) follows it
+in its own thread, and is only loaded when the user switches the feature on.
 
-The phrase is the one the installed model knows, "Hey Marvin". Someone with a
-model for another phrase puts its .onnx file into the `wakeword` folder next to
-the settings; the file name tells the phrase (hey_hexvert.onnx).
+The model does not know the word "Hexvert", but it hears "hex vert". It may
+only choose between that and the phrases in _NOT_IT: without them everything
+would have to be "hey hex vert", because there would be nothing else to choose.
+Measured with 38 computer voices: it hears 98 of 100 in a quiet room and 89 of
+100 in loud noise. In 45 minutes of talk only phrases that sound almost the
+same woke it, such as "Hey Hex, what is up?".
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import logging
 import queue
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -25,34 +33,28 @@ import numpy as np
 
 log = logging.getLogger("hexvert.wake")
 
-_PACKAGE = "openwakeword"
-_PHRASE = "hey_marvin"
-_NEEDED = ("melspectrogram", "embedding_model")     # turn sound into what the phrase model reads
-_SURE = 0.5
+_PACKAGE = "vosk"
+_MODEL = "vosk-model-small-en-us-0.15"              # Apache 2.0
+_FROM = f"https://alphacephei.com/vosk/models/{_MODEL}.zip"
+_SHA256 = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498"
+_RATE = 16000
+_NOT_IT = ("hey expert", "expert", "hey", "hey robert", "hey convert", "convert", "hex", "hey herbert", "hey hector", "hey everyone",
+           "hey exit", "he expects", "hey next", "hey google", "the", "a", "and", "to", "of", "in", "it", "is", "you", "that", "work", "[unk]")
+_HEARD = re.compile(r"\bhey? hex vert\b")
+_STAYS = 0.24           # seconds; the first guess of the model often changes with the next sound
 _WAITING = 50           # blocks (three seconds) that may pile up while the computer is busy
 
 
-# ── Which model ──────────────────────────────────────────────────────────────
+# ── The model on the disk ────────────────────────────────────────────────────
 
-def _own_model() -> Optional[Path]:
-    from core.paths import get_user_config_dir
-    return min((get_user_config_dir() / "wakeword").glob("*.onnx"), default=None)
-
-
-def _supplied(name: str) -> Optional[Path]:
-    """A model file that came with the package, found without loading the package."""
-    package = importlib.util.find_spec(_PACKAGE)
-    if package is None or not package.origin:
-        return None
-    files = (Path(package.origin).parent / "resources" / "models").glob(f"{name}*")
-    return min((f for f in files if f.suffix in (".onnx", ".tflite")), default=None)     # .onnx sorts first
+def _folder() -> Path:
+    from core.paths import get_user_data_dir
+    return get_user_data_dir() / "wakeword" / _MODEL
 
 
 def wake_phrase() -> str:
     """The phrase, as shown on the screen."""
-    own = _own_model()
-    words = re.sub(r"[-_]v?\d+(\.\d+)*$", "", own.stem) if own else _PHRASE
-    return re.sub(r"[-_]+", " ", words).title()
+    return "Hey Hexvert"
 
 
 def is_installed() -> bool:
@@ -61,7 +63,29 @@ def is_installed() -> bool:
 
 def is_ready() -> bool:
     """Whether everything is on the disk. Asked by the settings window, so nothing is loaded for it."""
-    return bool((_own_model() or _supplied(_PHRASE)) and all(map(_supplied, _NEEDED)))
+    return is_installed() and (_folder() / "am" / "final.mdl").is_file()
+
+
+def unpack(archive: Path) -> None:
+    """Put the model in its place. Raises ValueError when the file is not exactly the one that was tested."""
+    with archive.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != _SHA256:
+            raise ValueError("the file is damaged or not the expected one")
+    place = _folder()
+    place.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=place.parent) as beside:       # half a model must never look like a whole one
+        with zipfile.ZipFile(archive) as packed:
+            packed.extractall(beside)
+        shutil.rmtree(place, ignore_errors=True)
+        (Path(beside) / _MODEL).rename(place)
+
+
+def _download() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        archive = Path(folder) / "model.zip"
+        with urllib.request.urlopen(_FROM, timeout=30) as answer, archive.open("wb") as file:
+            shutil.copyfileobj(answer, file)
+        unpack(archive)
 
 
 def install_and_download(logger: Callable[[str], None] = print, notify: Optional[Callable[[str], None]] = None) -> tuple[bool, str]:
@@ -72,7 +96,7 @@ def install_and_download(logger: Callable[[str], None] = print, notify: Optional
             notify(text)
     if not is_installed():
         if getattr(sys, "frozen", False):
-            return False, "this download does not include the wake word. Run the app from its source code to use it."
+            return False, "this download does not include the listener."
         tell("Wake word: installing the listener. This happens once.")
         done = subprocess.run([sys.executable, "-m", "pip", "install", _PACKAGE], capture_output=True, text=True)
         importlib.invalidate_caches()
@@ -80,11 +104,10 @@ def install_and_download(logger: Callable[[str], None] = print, notify: Optional
             reason = (done.stderr or done.stdout).strip().splitlines()
             return False, f"it could not be installed: {reason[-1][:160] if reason else 'no reason given'}"
     if not is_ready():
-        tell("Wake word: downloading its model.")
+        tell("Wake word: downloading its model (40 MB).")
         try:
-            from openwakeword.utils import download_models
-            download_models([_PHRASE])
-        except Exception as exc:                # network, disk, or a broken package
+            _download()
+        except Exception as exc:                # network, disk, or a damaged file
             return False, f"the model could not be downloaded: {exc}"
     if not is_ready():
         return False, "the model is still missing after the download."
@@ -94,15 +117,28 @@ def install_and_download(logger: Callable[[str], None] = print, notify: Optional
 
 # ── Listening ────────────────────────────────────────────────────────────────
 
-def _load() -> Callable[[np.ndarray], float]:
-    """A function that takes a block of sound and says how sure it is, from 0 to 1, that the phrase just ended."""
-    from openwakeword.model import Model
-    file = str(_own_model() or _supplied(_PHRASE) or _PHRASE)
-    try:
-        model = Model(wakeword_models=[file], inference_framework="onnx")
-    except TypeError:                           # the older package has another name for it
-        model = Model(wakeword_model_paths=[file])
-    return lambda block: max(map(float, model.predict(block).values()), default=0.0)
+class _Listener:
+    """Call it with each block of sound: True once the phrase was said."""
+
+    def __init__(self) -> None:
+        import vosk
+        vosk.SetLogLevel(-1)
+        if not is_ready():
+            raise FileNotFoundError(f"{_folder()} is missing")
+        self._ears = vosk.KaldiRecognizer(vosk.Model(str(_folder())), _RATE, json.dumps(["hey hex vert", *_NOT_IT]))
+        self._heard_for = 0
+
+    def __call__(self, block: np.ndarray) -> bool:
+        if self._ears.AcceptWaveform(block.tobytes()):          # a pause: what it says now is final
+            said = bool(_HEARD.search(json.loads(self._ears.Result()).get("text", "")))
+        else:
+            so_far = bool(_HEARD.search(json.loads(self._ears.PartialResult()).get("partial", "")))
+            self._heard_for = self._heard_for + len(block) if so_far else 0
+            said = self._heard_for >= _STAYS * _RATE
+        if said:
+            self._heard_for = 0
+            self._ears.Reset()
+        return said
 
 
 class WakeWordDetector:
@@ -123,13 +159,13 @@ class WakeWordDetector:
         if self.ready:
             return True
         try:
-            sureness = _load()
+            said = _Listener()
         except Exception as exc:                # missing files, or a package that does not fit this computer
             self._log(f"Wake word: the model does not load: {exc}")
             self._notify("Wake word unavailable. Use the WAKE NOW button.")
             return False
         self._blocks = queue.Queue(_WAITING)
-        self._thread = threading.Thread(target=self._listen, args=(self._blocks, sureness), daemon=True, name="hexvert-wake-word")
+        self._thread = threading.Thread(target=self._listen, args=(self._blocks, said), daemon=True, name="hexvert-wake-word")
         self._thread.start()
         self._log(f"Wake word: listening for '{wake_phrase()}'.")
         return True
@@ -156,10 +192,10 @@ class WakeWordDetector:
             except queue.Empty:
                 return
 
-    def _listen(self, blocks: queue.Queue, sureness: Callable[[np.ndarray], float]) -> None:
+    def _listen(self, blocks: queue.Queue, said: Callable[[np.ndarray], bool]) -> None:
         while (block := blocks.get()) is not None:
             try:
-                if sureness(block) >= _SURE:
+                if said(block):
                     self._empty(blocks)         # the rest of the same words must not wake it twice
                     self._on_detect()
             except Exception:

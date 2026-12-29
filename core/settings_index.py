@@ -46,7 +46,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("Folder for new documents", 3, "FOLDER FOR", "workspace output"),
     Setting("Camera", 4, "CAMERA", "webcam device"),
     Setting("Hand gestures", 4, "HAND GESTURES", "camera"),
-    Setting("Wake word", 4, "WAKE WORD", "hey marvin wake phrase"),
+    Setting("Wake word", 4, "WAKE WORD", "hey hexvert wake phrase"),
     Setting("Interrupt Hexvert by talking", 4, "INTERRUPT BY TALKING", "barge in headphones stop speaking"),
     Setting("Push to talk", 4, "PUSH TO TALK", "ptt ctrl space"),
     Setting("Morning briefing", 4, "MORNING BRIEFING", "news weather"),
