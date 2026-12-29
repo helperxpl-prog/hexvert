@@ -335,28 +335,6 @@ def check_optional_linux_integrations() -> dict[str, bool]:
     if sys.platform != "linux":
         return status
 
-
-def check_optional_integrations() -> dict[str, bool]:
-    """Cross-platform probe for optional hardware and system utilities."""
-    if sys.platform == "linux":
-        return check_optional_linux_integrations()
-    status: dict[str, bool] = {}
-    if sys.platform == "win32":
-        for mod in ("pycaw", "comtypes", "win32api", "wmi"):
-            try:
-                __import__(mod)
-                status[mod] = True
-            except Exception:
-                status[mod] = False
-        status["piper"] = bool(shutil.which("piper"))
-    try:
-        import sounddevice as sd
-        devs = sd.query_devices()
-        status["microphone"] = any(d.get("max_input_channels", 0) > 0 for d in devs)
-    except Exception:
-        status["microphone"] = False
-    return status
-
     optional_bins = {
         "ydotool": "typing/input plugin disabled",
         "playerctl": "media control plugin disabled",

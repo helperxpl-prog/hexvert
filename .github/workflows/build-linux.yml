@@ -71,7 +71,7 @@ jobs:
         with:
           name: BT-7274-Linux-Portable
           path: |
-            dist/bt-7274-linux-x86_64.tar.gz
+            dist/bt-7274-linux-x86_64.tar.xz
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

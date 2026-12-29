@@ -149,6 +149,8 @@ asset_files = [
     ("config/srs_engraved.png", "config"),
     ("config/srs_emblem.svg", "config"),
     ("config/hand_landmarker.task", "config"),
+    ("config/face_detection_yunet_2023mar.onnx", "config"),
+    ("config/face_recognition_sface_2021dec.onnx", "config"),
     ("core/prompt.txt", "core"),
     ("core/face_model.obj", "core"),
     ("face.png", "."),
@@ -266,6 +268,8 @@ app = BUNDLE(
     icon=str(ROOT / "config" / "bt-7274.icns"),
     bundle_identifier="com.bt.assistant",
     info_plist={
+        "CFBundleShortVersionString": "1.1.0",
+        "CFBundleVersion": "1.1.0",
         "NSMicrophoneUsageDescription": "BT-7274 needs microphone access for voice commands.",
         "NSCameraUsageDescription": "BT-7274 needs camera access for optional vision & hand gestures.",
         "NSHighResolutionCapable": True,

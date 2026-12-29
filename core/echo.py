@@ -10,10 +10,8 @@ during that gap is how an assistant hears its own last sentence and answers
 itself. This module lets the tail drop our own voice while still passing a user
 who replies instantly, instead of blanket-muting.
 
-Interrupting mid-sentence by voice is the other thing it can do, and everything
-needed for it is here and tested — but it depends on the listener's room, so it
-stays switched off until it can be tried on real hardware. See the note in
-`_listen_audio` for how little it takes to turn back on.
+Interrupting mid-sentence by voice (`core/barge_in.py`) is the other. It depends
+on the listener's room, so it is a setting, off by default, meant for headphones.
 
 The problem with a level test
 -----------------------------
@@ -99,7 +97,7 @@ def band_energies(pcm, sr: int) -> np.ndarray:
     Left unnormalised on purpose: the decision below projects one of these onto
     another, and a projection needs real magnitudes.
     """
-    x = np.asarray(pcm, dtype=np.float32)
+    x = np.asarray(pcm, dtype=np.float32).reshape(-1)    # the microphone hands over (n, 1)
     if x.size < 64:
         return np.zeros(len(_BAND_EDGES) - 1, dtype=np.float32)
     x = x - x.mean()
@@ -177,6 +175,11 @@ class EchoGuard:
         """Playback stopped — drop the history, keep what was learned."""
         self._hist.clear()
         self._last_sim = 0.0
+
+    def playing(self, when: float | None = None) -> bool:
+        """True while we know what is coming out of the speakers."""
+        t = time.monotonic() if when is None else when
+        return bool(self._hist) and t - self._hist[-1][0] < 0.6
 
     # ── the two entry points ────────────────────────────────────────────────
 

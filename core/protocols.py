@@ -272,12 +272,13 @@ class ProtocolManager:
 
     # ── Pomodoro Timer ────────────────────────────────────────────────────────
 
-    def start_pomodoro(self) -> str:
+    def start_pomodoro(self, minutes: Optional[int] = None) -> str:
+        """Start or resume. `minutes` sets the first block, once."""
         self.reload_config()
         with self._lock:
             if self._pomodoro.phase == "IDLE":
                 self._pomodoro.phase = "FOCUS"
-                self._pomodoro.remaining_sec = int(self._cfg["pomodoro_work_min"]) * 60
+                self._pomodoro.remaining_sec = int(minutes or self._cfg["pomodoro_work_min"]) * 60
             self._pomodoro.running = True
             self._pomodoro.paused = False
         self._emit_pomo()

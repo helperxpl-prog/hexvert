@@ -110,6 +110,7 @@ from core                      import confirm as confirm_gate
 from core                      import audio_devices
 from core.action_loader        import discover_actions, sanitize_tool_schema
 from core.echo                 import EchoGuard
+from core import barge_in
 from core.viseme               import VisemeStream
 from core.wake_word            import (
     WakeWordDetector, is_ready as wake_is_ready, install_and_download as wake_install,
@@ -125,6 +126,11 @@ import atexit
 _ACTIVE_BT_REF = None
 
 def _bt_clean_exit():
+    try:
+        from core import notif_watch
+        notif_watch.set_enabled(False)
+    except Exception:
+        pass
     try:
         inst = _ACTIVE_BT_REF() if _ACTIVE_BT_REF is not None else None
         if inst is not None:
@@ -253,7 +259,8 @@ def _check_tool_guard(name: str, args: dict) -> str | None:
     """Return a short BLOCKED message if duplicate/runaway call detected, else None."""
     global _LAST_TOOL_SIG, _LAST_TOOL_TS, _TURN_TAB_OPENS
     # Never block read-only or core memory/state queries
-    if name in ("recall_memory", "system_status", "list_available_skills", "load_skill", "save_memory"):
+    if name in ("recall_memory", "system_status", "list_available_skills", "load_skill", "save_memory",
+                "list_tasks", "calendar_list", "search_documents", "notification_digest"):
         return None
     now = time.monotonic()
     key = _tool_dedup_key(name, args)
@@ -777,6 +784,7 @@ class BTLive:
         self._vision_close_pending = False   # True after vision injected; next turn_complete closes camera
         self._vision_last_time     = 0.0     # monotonic time of last screen_process call (cooldown guard)
         self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
+        self._live_turn_over       = True    # the model owes us nothing more for the last turn
         self._interrupted          = False   # True while draining audio after user interrupt
         # Transcript-driven mouth shapes for the avatar. Fed from the receive
         # loop as words arrive, drained by the playback loop against the audio.
@@ -788,6 +796,7 @@ class BTLive:
         self._ptt                  = None    # core.hotkey.PushToTalk
         self._out_level            = 0.0     # level of the audio being played right now
         self._echo                 = EchoGuard()
+        self._barge                = barge_in.BargeIn(self._echo)
         # `stream.write()` returns when the buffer accepts the audio, not when the
         # speaker has finished with it, so sound is still in the room after the
         # speaking flag drops. Streaming the microphone during that gap is how an
@@ -1091,7 +1100,7 @@ class BTLive:
 
         async def _say():
             try:
-                await self.session.send_client_content(
+                await self._ask(
                     turns={"role": "user", "parts": [{"text": instruction}]},
                     turn_complete=True,
                 )
@@ -1211,7 +1220,7 @@ class BTLive:
         if self._loop and self.session and not cancel_event.is_set():
             try:
                 fut = asyncio.run_coroutine_threadsafe(
-                    self.session.send_client_content(
+                    self._ask(
                         turns={"role": "user", "parts": [{"text": (
                             f"[SPEAK_BEAT — say this naturally and concisely with no extra commentary]\n{text}"
                         )}]},
@@ -1672,7 +1681,7 @@ class BTLive:
             else:
                 parts.append({"text": enriched_text})
             asyncio.run_coroutine_threadsafe(
-                self.session.send_client_content(
+                self._ask(
                     turns={"role": "user", "parts": parts},
                     turn_complete=True,
                 ),
@@ -2137,7 +2146,9 @@ class BTLive:
 
     def _stop_active_audio_only(self) -> None:
         """Immediately halt local TTS and drain queued Live audio (zero overlap)."""
-        self._interrupted = True
+        # Audio arrives faster than it plays, so the model has often finished the
+        # turn already. Waiting for its end then would swallow the NEXT answer.
+        self._interrupted = not self._live_turn_over or getattr(self, "_in_tool_call", 0) > 0
         with self._local_tts_lock:
             if self._local_tts_player is not None:
                 try:
@@ -2176,10 +2187,16 @@ class BTLive:
             self._stop_active_audio_only()
         self.ui.write_log("SYS: Interrupted — listening...")
 
+    def _ask(self, **content):
+        """Send a turn to the live model (returns the coroutine to await)."""
+        if content.get("turn_complete", True):
+            self._live_turn_over = False
+        return self.session.send_client_content(**content)
+
     def speak(self, text: str):
         if self._loop and self.session:
             asyncio.run_coroutine_threadsafe(
-                self.session.send_client_content(
+                self._ask(
                     turns={"role": "user", "parts": [{"text": text}]},
                     turn_complete=True
                 ),
@@ -2189,6 +2206,19 @@ class BTLive:
         self.ui.write_log(f"{self._asst_name}: {text}")
         self._speak_router_tts(text)
 
+    def _say_line(self, text: str) -> None:
+        """Have BT say exactly this, in the chat and aloud."""
+        if self._loop and self.session:
+            self.speak(f"[SAY THIS TO THE USER, WORD FOR WORD, AND NOTHING ELSE] {text}")
+        else:
+            self.ui.write_log(f"{self._asst_name}: {text}")
+            self._speak_router_tts(text)
+
+    def _on_task_due(self, item) -> None:
+        """A to-do item's time has come."""
+        self.ui.notify("Reminder", item.title)
+        self._say_line(f"Reminder: {item.title}.")
+
     def speak_error(self, tool_name: str, error: str):
         short = str(error)[:120]
         self.ui.write_log(f"ERR: {tool_name} — {short}")
@@ -2197,9 +2227,9 @@ class BTLive:
     def _all_tool_declarations(self) -> list:
         skill_decls: list = []
         try:
-            from core.tools.schemas import to_gemini_function_declarations
+            from core.tools.schemas import AI_TOOLS, to_gemini_function_declarations
             skill_decls = to_gemini_function_declarations(
-                ["list_available_skills", "load_skill", "create_skill"]
+                AI_TOOLS
             )
         except Exception:
             pass
@@ -2484,7 +2514,7 @@ class BTLive:
         if self._loop and self.session:
             try:
                 asyncio.run_coroutine_threadsafe(
-                    self.session.send_client_content(
+                    self._ask(
                         turns={"role": "user", "parts": [{"text": event.prompt}]},
                         turn_complete=True,
                     ),
@@ -2572,11 +2602,6 @@ class BTLive:
                 threading.Thread(target=_bg_exit, daemon=True).start()
                 return "Shutdown initiated. Goodbye, Pilot."
 
-            if name in ("list_available_skills", "load_skill", "create_skill"):
-                from core.tools.router import build_default_router
-                _res = build_default_router().dispatch(name, args)
-                return _res.stdout if _res.ok else f"ERR: {_res.stderr}"
-
             # Risky calls stop here until the user presses CONFIRM on the HUD.
             if not _confirmed:
                 _held = action_gate.check(
@@ -2585,6 +2610,14 @@ class BTLive:
                 )
                 if _held is not None:
                     return _held
+
+            from core.tools.schemas import AI_TOOLS
+            if name in AI_TOOLS:
+                from core.tools.router import build_default_router
+                _res = build_default_router(player=self.ui, say=self._say_line).dispatch(name, args)
+                if not _res.ok:
+                    return f"ERR: {_res.stderr}"
+                return _res.stdout or json.dumps(_res.data, ensure_ascii=False, default=str)
 
             if self._action_registry.has(name):
                 if name == "file_processor" and not args.get("file_path") and self.ui.current_file:
@@ -2751,6 +2784,17 @@ class BTLive:
         print("[BT-7274] 🎤 Mic started")
         loop = asyncio.get_event_loop()
 
+        def _queue(data: bytes) -> None:
+            item = {"data": data, "mime_type": SEND_PCM_MIME}
+            try:
+                self.out_queue.put_nowait(item)
+            except asyncio.QueueFull:
+                try:
+                    self.out_queue.get_nowait()
+                    self.out_queue.put_nowait(item)
+                except Exception:
+                    pass
+
         def callback(indata, frames, time_info, status):
             # ── Standby / Sleep gate ─────────────────────────────────────────
             if self._sleep_mode:
@@ -2772,24 +2816,23 @@ class BTLive:
                 bt_speaking = self._is_speaking
 
             # ── Barge-in ─────────────────────────────────────────────────────
-            # While BT-7274 talks the mic is not streamed, but it is still worth
-            # listening to locally: if the user starts speaking, cut the answer
-            # short the way a person would stop when interrupted.
-            #
-            # The whole difficulty is echo — on speakers the mic hears BT-7274.
-            # So the test is not "is the mic loud" but "is the mic louder than
-            # the echo of what we are playing right now", sustained long enough
-            # that a cough or a keystroke cannot trigger it.
+            # Nothing is streamed while BT-7274 talks. With "interrupt by
+            # talking" on, the blocks are judged here, on this machine, and a
+            # clear voice over ours stops the answer. A closed microphone
+            # (muted, push-to-talk, phone) stays closed.
             if bt_speaking:
-                # Nothing is streamed while BT-7274 talks.
-                #
-                # Interrupting by voice used to live here: `EchoGuard` can pick a
-                # user out from under our own echo, and `core/echo.py` still does
-                # that for the tail below. Re-enabling is small — classify each
-                # block here and call interrupt() after `required_blocks` of
-                # agreement — but it depends on the listener's room, so it stays
-                # out until it can be tried on real hardware.
+                if (barge_in.enabled() and not self.ui.muted and not self._phone_active
+                        and not self._ptt_enabled
+                        and self._barge.feed(indata, SEND_SAMPLE_RATE, _pcm_level(indata))):
+                    threading.Thread(target=self.interrupt, daemon=True, name="bt-barge-in").start()
                 return
+            said = self._barge.take()
+            if said and not self.ui.muted and not self._phone_active and not self._ptt_enabled:
+                # They are still talking: send how the sentence began, and skip
+                # the echo tail so that the rest follows without a gap.
+                self._tail_until = 0.0
+                for block in said:
+                    loop.call_soon_threadsafe(_queue, block)
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.
@@ -2817,16 +2860,7 @@ class BTLive:
 
             if not self.ui.muted and not self._phone_active:
                 data = indata.tobytes()
-                def _push():
-                    try:
-                        self.out_queue.put_nowait({"data": data, "mime_type": SEND_PCM_MIME})
-                    except asyncio.QueueFull:
-                        try:
-                            self.out_queue.get_nowait()
-                            self.out_queue.put_nowait({"data": data, "mime_type": SEND_PCM_MIME})
-                        except Exception:
-                            pass
-                loop.call_soon_threadsafe(_push)
+                loop.call_soon_threadsafe(_queue, data)
                 # Feed the live mic level to the HUD so the waveform reacts to
                 # the user's actual voice while listening. Purely cosmetic — any
                 # failure here must never disturb the mic.
@@ -2919,7 +2953,7 @@ class BTLive:
         # label *means* is explained once, in the generated [SELF] block.
         src = ("[IMAGE SOURCE: WEBCAM]" if angle == "camera"
                else "[IMAGE SOURCE: SCREEN CAPTURE]")
-        await self.session.send_client_content(
+        await self._ask(
             turns={"role": "user", "parts": [
                 {"inline_data": {"mime_type": mime_t, "data": b64}},
                 {"text": f"{src}\n\n{question}"},
@@ -2958,6 +2992,7 @@ class BTLive:
                             self._resume_handle = _sru.new_handle
 
                     if response.data:
+                        self._live_turn_over = False
                         if self._interrupted:
                             pass  # discard: interrupted
                         else:
@@ -2999,6 +3034,7 @@ class BTLive:
                             txt = _clean_transcript(sc.input_transcription.text)
                             if txt:
                                 in_buf.append(txt)
+                                self._live_turn_over = False
                                 self._last_user_speech = time.monotonic()
                                 self._vad_active = True
                                 if self._speech_stack is not None:
@@ -3012,6 +3048,7 @@ class BTLive:
                             out_buf = []
 
                         if sc.turn_complete:
+                            self._live_turn_over = True
                             if self._turn_done_event:
                                 self._turn_done_event.set()
                             self._vad_active = False
@@ -3080,6 +3117,7 @@ class BTLive:
                             print(f"[BT-7274] 📞 {fc.name}")
                             fr = await self._execute_tool(fc)
                             fn_responses.append(fr)
+                        self._live_turn_over = False
                         await self.session.send_tool_response(
                             function_responses=fn_responses
                         )
@@ -3290,7 +3328,7 @@ class BTLive:
         if self._turn_done_event:
             self._turn_done_event.clear()
 
-        await self.session.send_client_content(
+        await self._ask(
             turns={"role": "user", "parts": [{"text": p1}]},
             turn_complete=True,
         )
@@ -3353,7 +3391,7 @@ class BTLive:
                         f"Let the user know briefly.{lang_str}"
                     )
 
-                await self.session.send_client_content(
+                await self._ask(
                     turns={"role": "user", "parts": [{"text": p2}]},
                     turn_complete=True,
                 )
@@ -3414,7 +3452,7 @@ class BTLive:
             if speaking or (time.monotonic() - self._last_user_speech) < 10:
                 continue
             try:
-                await self.session.send_client_content(
+                await self._ask(
                     turns={"role": "user", "parts": [{"text": alert}]},
                     turn_complete=True,
                 )
@@ -3444,7 +3482,7 @@ class BTLive:
                                 f"Inform the user about this development naturally in {lang}. "
                                 "One brief sentence only."
                             )
-                            await self.session.send_client_content(
+                            await self._ask(
                                 turns={"role": "user", "parts": [{"text": msg}]},
                                 turn_complete=True,
                             )
@@ -3492,7 +3530,7 @@ class BTLive:
                     monitors     = monitors or None,
                     recent_turns = recent_turns or None,
                 )
-                await self.session.send_client_content(
+                await self._ask(
                     turns={"role": "user", "parts": [{"text": prompt}]},
                     turn_complete=True,
                 )
@@ -3553,6 +3591,18 @@ class BTLive:
             self._health.set_status("tts", "disabled", str(exc)[:60])
 
         try:
+            from core import notif_watch
+            from core.bt_suite_tab import load_bt_suite_prefs
+            from core.tasks.todo_store import get_todo_store
+            _todo = get_todo_store()
+            _todo._on_remind_fn = self._on_task_due
+            _todo.start(poll_s=10.0)
+            if load_bt_suite_prefs().get("collect_notifications"):
+                notif_watch.set_enabled(True)
+        except Exception as exc:
+            logging.getLogger("bt7274.main").warning("Reminders not started: %s", exc)
+
+        try:
             self._protocols.start()
             self._health.set_status("protocols", "online", f"Protocol {self._protocols.mode}")
         except Exception as exc:
@@ -3607,6 +3657,7 @@ class BTLive:
                     self._vision_busy          = False
                     self._vision_last_time     = 0.0
                     self._interrupted          = False
+                    self._live_turn_over       = True
 
                     try:
                         from core.titan_modes import get_titan_manager
@@ -3927,6 +3978,16 @@ def main():
     ensure_user_config_initialized()
     check_optional_integrations()
     ui = BTUI("face.png", splash=_SPLASH)
+
+    def _look_for_update():
+        from core.version import newer_release
+        from memory.config_manager import get_update_check_enabled
+        time.sleep(15)      # let the app start first
+        news = newer_release() if get_update_check_enabled() else None
+        if news:
+            ui.show_update(*news)
+
+    threading.Thread(target=_look_for_update, daemon=True, name="bt-update-check").start()
 
     def runner():
         ui.wait_for_api_key()

@@ -788,6 +788,23 @@ def save_sound_cues_enabled(enabled: bool) -> None:
     _patch_config(sound_cues_enabled=bool(enabled))
 
 
+def get_update_check_enabled() -> bool:
+    return bool(load_api_keys().get("update_check_enabled", True))
+
+
+def save_update_check_enabled(enabled: bool) -> None:
+    _patch_config(update_check_enabled=bool(enabled))
+
+
+def get_barge_in_enabled() -> bool:
+    """Interrupting BT by talking over it. Off by default: it needs headphones."""
+    return bool(load_api_keys().get("barge_in_enabled", False))
+
+
+def save_barge_in_enabled(enabled: bool) -> None:
+    _patch_config(barge_in_enabled=bool(enabled))
+
+
 def get_piper_model_path() -> str:
     return str(load_api_keys().get("piper_model_path", "") or "").strip()
 

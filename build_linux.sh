@@ -4,7 +4,7 @@ set -euo pipefail
 # One-command Linux x86_64 release builder for BT-7274.
 # Produces:
 #   dist/bt-7274-linux-x86_64/
-#   dist/bt-7274-linux-x86_64.tar.gz
+#   dist/bt-7274-linux-x86_64.tar.xz
 #   dist/SHA256SUMS.txt
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,7 +31,7 @@ DIST_DIR="${ROOT_DIR}/dist"
 BUILD_DIR="${ROOT_DIR}/build"
 BUNDLE_NAME="bt-7274-linux-x86_64"
 BUNDLE_DIR="${DIST_DIR}/${BUNDLE_NAME}"
-ARCHIVE_PATH="${DIST_DIR}/${BUNDLE_NAME}.tar.gz"
+ARCHIVE_PATH="${DIST_DIR}/${BUNDLE_NAME}.tar.xz"
 CHECKSUM_PATH="${DIST_DIR}/SHA256SUMS.txt"
 
 echo "[Build] Cleaning previous Linux build artifacts..."
@@ -73,12 +73,13 @@ if [[ -f "${ROOT_DIR}/LICENSE" ]]; then
 fi
 
 echo "[Build] Creating ${ARCHIVE_PATH}..."
-tar -C "${DIST_DIR}" -czf "${ARCHIVE_PATH}" "${BUNDLE_NAME}"
+# xz: about a quarter smaller to download than gzip.
+XZ_OPT="-6 -T0" tar -C "${DIST_DIR}" -cJf "${ARCHIVE_PATH}" "${BUNDLE_NAME}"
 
 echo "[Build] Generating ${CHECKSUM_PATH}..."
 (
     cd "${DIST_DIR}"
-    sha256sum "${BUNDLE_NAME}.tar.gz" > "${CHECKSUM_PATH}"
+    sha256sum "${BUNDLE_NAME}.tar.xz" > "${CHECKSUM_PATH}"
 )
 
 echo ""

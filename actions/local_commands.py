@@ -76,6 +76,13 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
             except Exception as exc:
                 return f"Mode switch failed: {exc}", f"ERR: Mode switch failed: {exc}"
 
+    from core import routines
+    routine = routines.match_phrase(raw)
+    if routine is not None:
+        said: list[str] = []
+        msg = routines.run(routine, player=ui, say=said.append)
+        return " ".join(said) or msg, f"SYS: {msg}"
+
     if low in ("start pomodoro", "pomodoro start", "resume pomodoro"):
         try:
             from core.protocols import get_protocol_manager

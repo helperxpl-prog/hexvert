@@ -57,6 +57,9 @@ _ALWAYS_CONFIRM_RE = re.compile(
 
 _READ_ONLY_TOOLS: frozenset[str] = frozenset({
     "recall_memory",
+    "list_tasks",
+    "calendar_list",
+    "search_documents",
     "search_local_docs",
     "web_search",
     "system_status",

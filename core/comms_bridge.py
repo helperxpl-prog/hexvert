@@ -128,7 +128,7 @@ class CommsBridge:
 
     def _parse_ics_text(self, text: str, source: str = "local") -> list[CalendarEvent]:
         events: list[CalendarEvent] = []
-        blocks = re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", text, flags=re.S | re.I)
+        blocks = re.findall(r"^BEGIN:VEVENT(.*?)^END:VEVENT", text, flags=re.S | re.I | re.M)
         for blk in blocks:
             fields: dict[str, str] = {}
             for line in blk.splitlines():
@@ -174,7 +174,9 @@ class CommsBridge:
         location: str = "",
         notes: str = "",
     ) -> CalendarEvent:
-        clean_summary = str(summary or "").strip() or "Untitled Event"
+        # One line each: a line break would end the field in the .ics file.
+        summary, location, notes = (" ".join(str(t or "").split()) for t in (summary, location, notes))
+        clean_summary = summary or "Untitled Event"
         ev_end = end or (start + _dt.timedelta(hours=1))
         if ev_end <= start:
             ev_end = start + _dt.timedelta(minutes=30)

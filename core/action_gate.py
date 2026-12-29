@@ -128,6 +128,10 @@ def check(name: str, args: dict, run: Callable[[], str]) -> Optional[str]:
         title, detail = message
         return confirm.request(key=name, title=title, detail=detail, run=run)
 
+    if name == "arduino_compile_and_upload" and _truthy(args.get("upload")):
+        return confirm.request(key=name, title=f"Upload to the board on {_text(args, 'port') or 'the serial port'}",
+                               detail=_text(args, "code")[:1500], run=run)
+
     if (name == "bt_tactical_suite" and _text(args, "action").lower() == "wifi"
             and _text(args, "target").lower() not in ("on", "enable", "status")):
         return confirm.request(

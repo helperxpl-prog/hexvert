@@ -18,10 +18,14 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from core import notif_watch
+from core.secrets_store import get_secret, set_secret
+
 try:
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import Qt, pyqtSignal
     from PyQt6.QtGui import QFont
     from PyQt6.QtWidgets import (
+        QCheckBox,
         QFileDialog,
         QHBoxLayout,
         QLabel,
@@ -56,6 +60,8 @@ def load_bt_suite_prefs(config_path: Optional[Path] = None) -> dict:
         "auto_offline_failover": True,
         "vault_dir": "",
         "ha_url": "",
+        "doc_folders": [],
+        "collect_notifications": False,
         "imap_host": "",
         "imap_user": "",
     }
@@ -98,6 +104,8 @@ def save_bt_suite_prefs(updates: dict, config_path: Optional[Path] = None) -> bo
 if _QT_OK:
     class BtSuiteSettingsWidget(QWidget):  # type: ignore[misc]
         """Clean, reactive Settings widget for all BT-7274 Suite features."""
+
+        _ha_result = pyqtSignal(str)
 
         def __init__(self, *, input_style: str = "", accent: str = "#00e5ff", parent=None) -> None:
             super().__init__(parent)
@@ -227,21 +235,48 @@ if _QT_OK:
             lay.addLayout(r2)
 
             # Row 3: Obsidian / Markdown Vault picker
+            lay.addWidget(self._mk_label("NOTES FOLDER (OBSIDIAN OR ANY MARKDOWN FOLDER)"))
             r3 = QHBoxLayout(); r3.setSpacing(6)
             self._vault_edit = QLineEdit(str(self._prefs.get("vault_dir") or os.getenv("BT_VAULT_DIR", "")))
-            self._vault_edit.setPlaceholderText("Obsidian / Markdown Vault directory...")
+            self._vault_edit.setPlaceholderText("BT's own notes folder")
             self._vault_edit.setFixedHeight(26)
             self._vault_edit.setStyleSheet(self._input_style)
             r3.addWidget(self._vault_edit, 1)
-            v_btn = self._mk_btn("Browse Vault")
+            v_btn = self._mk_btn("Choose folder")
             v_btn.clicked.connect(self._pick_vault)
             r3.addWidget(v_btn)
             lay.addLayout(r3)
 
+            lay.addWidget(self._mk_label("FOLDERS BT MAY SEARCH WHEN YOU ASK ABOUT YOUR DOCUMENTS"))
+            rd = QHBoxLayout(); rd.setSpacing(6)
+            self._docs_lbl = QLabel("")
+            self._docs_lbl.setWordWrap(True)
+            self._docs_lbl.setFont(QFont("Segoe UI", 8))
+            self._docs_lbl.setStyleSheet("color: #d8f4ff; background: transparent;")
+            rd.addWidget(self._docs_lbl, 1)
+            for text, slot in (("Add folder", self._add_docs), ("Clear", self._clear_docs)):
+                b = self._mk_btn(text)
+                b.clicked.connect(lambda _=False, s=slot: s())
+                rd.addWidget(b)
+            lay.addLayout(rd)
+            self._show_docs()
+
+            lay.addWidget(self._mk_label("MISSED NOTIFICATIONS"))
+            self._notif_chk = QCheckBox("Remember notifications so I can ask “what did I miss?”")
+            self._notif_chk.setToolTip("Kept in memory only, and sent to the AI only when you ask.")
+            self._notif_chk.setStyleSheet("QCheckBox { color: #d8f4ff; background: transparent; }")
+            self._notif_chk.setChecked(bool(self._prefs.get("collect_notifications")))
+            if not notif_watch.supported():
+                self._notif_chk.setEnabled(False)
+                self._notif_chk.setText("Remembering notifications only works on Linux")
+            self._notif_chk.toggled.connect(self._toggle_notifications)
+            lay.addWidget(self._notif_chk)
+
             # Row 4: Smart Home (Home Assistant)
+            lay.addWidget(self._mk_label("SMART HOME (HOME ASSISTANT ADDRESS AND ACCESS TOKEN)"))
             r4 = QHBoxLayout(); r4.setSpacing(6)
             self._ha_url = QLineEdit(str(self._prefs.get("ha_url") or os.getenv("BT_HA_URL", "")))
-            self._ha_url.setPlaceholderText("Home Assistant URL (e.g. http://homeassistant.local:8123)")
+            self._ha_url.setPlaceholderText("http://homeassistant.local:8123")
             self._ha_url.setFixedHeight(26)
             self._ha_url.setStyleSheet(self._input_style)
             self._ha_url.editingFinished.connect(
@@ -250,13 +285,16 @@ if _QT_OK:
             r4.addWidget(self._ha_url, 1)
             self._ha_tok = QLineEdit()
             self._ha_tok.setEchoMode(QLineEdit.EchoMode.Password)
-            self._ha_tok.setPlaceholderText("HA Token (session env)")
+            self._ha_tok.setPlaceholderText("Token saved" if get_secret("ha_token") else "Access token")
             self._ha_tok.setFixedHeight(26)
             self._ha_tok.setStyleSheet(self._input_style)
             self._ha_tok.editingFinished.connect(
-                lambda: (os.environ.__setitem__("BT_HA_TOKEN", self._ha_tok.text().strip()), self._set_feedback("HA token loaded for this session."))
+                self._save_ha_token
             )
             r4.addWidget(self._ha_tok)
+            ha_btn = self._mk_btn("Test")
+            ha_btn.clicked.connect(self._test_ha)
+            r4.addWidget(ha_btn)
             lay.addLayout(r4)
 
             # Row 5: Voiceprint + Triggers + Calendar
@@ -291,6 +329,7 @@ if _QT_OK:
             lay.addLayout(ref_row)
 
             lay.addStretch()
+            self._ha_result.connect(self._set_feedback)
             self.refresh_status()
 
         def _test_chime(self) -> None:
@@ -333,9 +372,67 @@ if _QT_OK:
             folder = QFileDialog.getExistingDirectory(self, "Select Obsidian / Markdown Vault")
             if folder:
                 self._vault_edit.setText(folder)
-                os.environ["BT_VAULT_DIR"] = folder
                 save_bt_suite_prefs({"vault_dir": folder})
                 self._set_feedback(f"Vault set: {folder}")
+
+        def _mk_label(self, text: str) -> QLabel:
+            lbl = QLabel(text)
+            lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            lbl.setStyleSheet("color: #5a8fa8; background: transparent;")
+            return lbl
+
+        def _show_docs(self) -> None:
+            folders = load_bt_suite_prefs().get("doc_folders") or []
+            self._docs_lbl.setText("\n".join(folders) or "BT's document folder and the notes folder")
+
+        def _add_docs(self) -> None:
+            folder = QFileDialog.getExistingDirectory(self, "Choose a folder BT may search")
+            if folder:
+                cur = load_bt_suite_prefs().get("doc_folders") or []
+                save_bt_suite_prefs({"doc_folders": list(dict.fromkeys([*cur, folder]))})
+                self._show_docs()
+                self._set_feedback("Added. The first search reads the files and can take a while.")
+
+        def _clear_docs(self) -> None:
+            save_bt_suite_prefs({"doc_folders": []})
+            self._show_docs()
+
+        def _toggle_notifications(self, on: bool) -> None:
+            save_bt_suite_prefs({"collect_notifications": bool(on)})
+            ok = notif_watch.set_enabled(on)
+            self._set_feedback("BT remembers notifications from now on." if ok else
+                               "BT could not start collecting notifications." if on else "BT forgets about notifications.")
+
+        def _save_ha_token(self) -> None:
+            token = self._ha_tok.text().strip()
+            if token:
+                set_secret("ha_token", token)
+                self._ha_tok.clear()
+                self._ha_tok.setPlaceholderText("Token saved")
+                self._set_feedback("Saved the smart home token, encrypted on this computer.")
+
+        def _test_ha(self) -> None:
+            self._save_ha_token()
+            save_bt_suite_prefs({"ha_url": self._ha_url.text().strip()})
+            self._set_feedback("Asking Home Assistant…")
+
+            def _run() -> None:
+                from core.habitat_iot import get_habitat_bridge
+                bridge = get_habitat_bridge()
+                if not bridge.configured:
+                    msg = "Fill in the address and the access token first."
+                else:
+                    try:
+                        names = sorted(bridge.devices().values())
+                        msg = f"Connected. {len(names)} devices: " + ", ".join(names[:6]) + ("…" if len(names) > 6 else "")
+                    except Exception as exc:
+                        msg = f"No connection: {exc}"
+                try:
+                    self._ha_result.emit(msg)
+                except RuntimeError:
+                    pass        # settings were closed meanwhile
+
+            threading.Thread(target=_run, daemon=True, name="bt-ha-test").start()
 
         def _clear_vp(self) -> None:
             try:

@@ -12,9 +12,9 @@ from typing import NamedTuple
 GROUPS: tuple[tuple[str, tuple[tuple[str, int], ...]], ...] = (
     ("LOOK && VOICE", (("Name and colours", 0), ("Voice and sound", 2))),
     ("AI", (("Provider and key", 1),)),
-    ("CONTROLS", (("Focus, hotkey, typing", 3), ("Camera, wake word", 4))),
+    ("CONTROLS", (("Focus, hotkey, typing", 3), ("Camera, wake word", 4), ("Routines", 9))),
     ("MEMORY && SKILLS", (("What BT remembers", 6), ("Skills", 7))),
-    ("SYSTEM", (("App and plugins", 5), ("Titans, vault, smart home", 8))),
+    ("SYSTEM", (("App and plugins", 5), ("Titans, notes, smart home", 8))),
 )
 
 
@@ -47,16 +47,21 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("Camera", 4, "CAMERA", "webcam device"),
     Setting("Hand gestures", 4, "HAND GESTURES", "camera"),
     Setting("Wake word", 4, "WAKE WORD", "hey bt"),
+    Setting("Interrupt BT by talking", 4, "INTERRUPT BY TALKING", "barge in headphones stop speaking"),
     Setting("Push to talk", 4, "PUSH TO TALK", "ptt ctrl space"),
     Setting("Morning briefing", 4, "MORNING BRIEFING", "news weather"),
     Setting("Plugins", 5, "PLUGINS", "extensions add-ons"),
+    Setting("New version notice", 5, "VERSION", "update upgrade release check"),
     Setting("Start with the computer", 5, "AUTO-START", "autostart login boot"),
     Setting("Desktop shortcut", 5, "DESKTOP SHORTCUT", "icon launcher"),
     Setting("What BT remembers", 6, "WHAT BT REMEMBERS", "memory facts forget export"),
     Setting("Skills", 7, "", "skill.md packages"),
     Setting("Titans switch by themselves", 8, "Auto-Switch", "titan automatic"),
-    Setting("Notes folder", 8, "", "obsidian vault markdown"),
-    Setting("Smart home", 8, "", "home assistant lights url token"),
+    Setting("Routines", 9, "ROUTINES", "study mode automation steps"),
+    Setting("Notes folder", 8, "NOTES FOLDER", "obsidian vault markdown"),
+    Setting("Folders BT may search", 8, "FOLDERS BT MAY SEARCH", "documents files pdf"),
+    Setting("Collect missed notifications", 8, "MISSED NOTIFICATIONS", "digest alerts"),
+    Setting("Smart home", 8, "SMART HOME", "home assistant lights url token"),
 )
 
 
