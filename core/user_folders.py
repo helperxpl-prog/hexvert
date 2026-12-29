@@ -39,9 +39,10 @@ def _windows_setting(word: str) -> Path | None:
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
-            return Path(os.path.expandvars(winreg.QueryValueEx(key, _WINDOWS[word])[0]))
+            place = str(winreg.QueryValueEx(key, _WINDOWS[word])[0])
     except OSError:
         return None
+    return Path(os.path.expandvars(re.sub("%USERPROFILE%", lambda _: str(Path.home()), place, flags=re.I)))
 
 
 def folder(word: str) -> Path:
@@ -74,9 +75,9 @@ def find_path(text: str, name: str = "") -> Path:
 
 
 def allowed(path: Path) -> Path:
-    """`path` if it lies in the user's home folder; otherwise the tool stops here."""
-    real, home = path.resolve(), Path.home().resolve()
-    if real != home and home not in real.parents:
+    """`path` if it lies in the user's home folder, or in their Desktop, Documents and so on, which may be on another drive."""
+    real = path.resolve()
+    if not any(own in (real, *real.parents) for own in own_folders() if own != Path(own.anchor)):
         raise ToolError(f"{path} is outside the user's home folder, so Hexvert leaves it alone.")
     return path
 

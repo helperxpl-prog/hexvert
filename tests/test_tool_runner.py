@@ -186,7 +186,10 @@ class Files(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         from actions.file_controller import file_controller
-        from core import undo
+        from core import undo, user_folders
+        moved = mock.patch.object(user_folders, "_windows_setting", return_value=None)
+        moved.start()
+        self.addCleanup(moved.stop)
         undo.clear()
         self.undo = undo.undo_last
         self.do = lambda action, **args: file_controller({"action": action, **args})
@@ -251,7 +254,7 @@ class Files(unittest.TestCase):
         self.assertIn("No file", self.do("find", name="nothing"))
         self.assertTrue(self.do("largest", path="desktop").split("\n")[1].endswith("note.pdf"))
         self.do("organize_desktop")
-        self.assertEqual(sorted(str(f.relative_to(desk)) for f in desk.rglob("*.*")),
+        self.assertEqual(sorted(f.relative_to(desk).as_posix() for f in desk.rglob("*.*")),
                          ["Documents/note.pdf", "Images/pic.PNG", "Others/odd.xyz", "app.desktop"])
         self.undo()
         self.assertEqual(sorted(f.name for f in desk.iterdir()), ["app.desktop", "note.pdf", "odd.xyz", "pic.PNG"])

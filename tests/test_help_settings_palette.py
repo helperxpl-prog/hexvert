@@ -1,6 +1,8 @@
 """tests/test_help_settings_palette.py — F1 help, settings search, Ctrl+K."""
 import os
+import tempfile
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -22,7 +24,8 @@ class SettingsSearchTests(unittest.TestCase):
 
     def test_every_setting_points_at_something_on_its_page(self):
         import ui
-        ov = ui.CustomizeOverlay()
+        with tempfile.TemporaryDirectory() as folder, mock.patch("memory.config_manager.get_workspace_output_dir", return_value=folder):
+            ov = ui.CustomizeOverlay()          # it would make the folder for documents
         self.addCleanup(ov.deleteLater)
         pages = [i for _g, ps in settings_index.GROUPS for _n, i in ps]
         self.assertEqual(sorted(pages), list(range(ov._stack.count())))

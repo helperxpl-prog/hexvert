@@ -122,6 +122,15 @@ def _python() -> str:
     return found
 
 
+def _words(line: str) -> list[str]:
+    """Split "'a b' c" into its arguments. On Windows a backslash belongs to a path and escapes nothing."""
+    parts = shlex.shlex(line, posix=True, punctuation_chars=False)
+    parts.whitespace_split, parts.commenters = True, ""
+    if sys.platform == "win32":
+        parts.escape = ""
+    return list(parts)
+
+
 def command_for(path: Path, arguments: str | Sequence[str] = ()) -> list[str]:
     """How to start this file, using the project's own packages if it has any."""
     start = LANGUAGES.get(path.suffix.lower(), ("", ()))[1]
@@ -133,7 +142,7 @@ def command_for(path: Path, arguments: str | Sequence[str] = ()) -> list[str]:
     elif not shutil.which(start[0]):
         raise ToolError(f"{start[0]} is needed to run {path.name}, and it is not installed.")
     if isinstance(arguments, str):
-        arguments = shlex.split(arguments, posix=sys.platform != "win32")
+        arguments = _words(arguments)
     return [*start, str(path), *map(str, arguments)]
 
 

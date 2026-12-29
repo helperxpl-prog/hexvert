@@ -66,6 +66,9 @@ class WorkshopTests(unittest.TestCase):
         good = self.home / "good.py"
         good.write_text("import sys; print('0 errors, nothing failed', sys.argv[1:])")
         self.assertIn("['a b', 'c']", self.do(action="run", file_path=str(good), args="'a b' c"))
+        for system, line, words in (("win32", r"'a b' C:\new\x.txt 'd e'", ["a b", r"C:\new\x.txt", "d e"]), ("linux", r"a\ b '#c'", ["a b", "#c"])):
+            with mock.patch.object(workshop.sys, "platform", system):
+                self.assertEqual(workshop._words(line), words)
         bad = self.home / "bad.py"
         bad.write_text("import sys; sys.exit(3)")
         with self.assertRaisesRegex(ToolError, "error code 3"):

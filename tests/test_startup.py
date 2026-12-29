@@ -15,6 +15,7 @@ from core.platform import startup
 from core.platform.darwin import DarwinPlatformAdapter
 from core.platform.linux import LinuxPlatformAdapter
 from core.platform.windows import WindowsPlatformAdapter
+from core.tool_host import ToolError
 
 
 class FakeRegistry(types.ModuleType):
@@ -48,7 +49,8 @@ class StartupTests(unittest.TestCase):
         self.script = self.home / "my app's $dir" / "main.py"
         self.script.parent.mkdir()
         self.script.write_text("import sys; print(sys.argv)")
-        for patch in (mock.patch.object(Path, "home", return_value=self.home), mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": ""})):
+        for patch in (mock.patch.object(Path, "home", return_value=self.home), mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": ""}),
+                      mock.patch.object(user_folders, "folder", side_effect=lambda word: self.home / word.title())):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -71,18 +73,20 @@ class StartupTests(unittest.TestCase):
         place = self.home / ".config" / "autostart"
         written = self._login(LinuxPlatformAdapter(), place / "bt-7274.desktop", place / "hexvert.desktop").decode()
         self.assertIn("X-GNOME-Autostart-enabled=true", written)
-        with mock.patch.object(user_folders, "_linux_setting", return_value=None):
-            self.assertTrue(LinuxPlatformAdapter().create_desktop_shortcut(self.script).ok)
+        self.assertTrue(LinuxPlatformAdapter().create_desktop_shortcut(self.script).ok)
         made = (self.home / "Desktop" / "Hexvert.desktop").read_text()
         self.assertIn('main.py"', made)
         self.assertIn("\\$dir", made)
 
     def test_mac(self):
         place = self.home / "Library" / "LaunchAgents"
-        written = self._login(DarwinPlatformAdapter(), place / "com.bt.assistant.plist", place / "com.hexvert.assistant.plist")
+        mac = types.SimpleNamespace(platform="darwin", executable=sys.executable)        # on Windows it would choose pythonw.exe
+        with mock.patch.object(startup, "sys", mac):
+            written = self._login(DarwinPlatformAdapter(), place / "com.bt.assistant.plist", place / "com.hexvert.assistant.plist")
         self.assertEqual(plistlib.loads(written)["ProgramArguments"], [sys.executable, str(self.script)])
         icon = Path(__file__).resolve().parent.parent / "config" / "hexvert.png"
-        app = startup.mac_app(self.home, self.script, icon)
+        with mock.patch.object(startup, "sys", mac):
+            app = startup.mac_app(self.home, self.script, icon)
         about = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
         self.assertTrue((app / "Contents" / "Resources" / f"{about['CFBundleIconFile']}.icns").exists())
         if sys.platform != "win32":             # the starter really starts it
@@ -98,15 +102,27 @@ class StartupTests(unittest.TestCase):
             self.assertTrue(registry.values["Hexvert_AI"].endswith(f'"{self.script}"'))
             adapter.set_autostart(False, self.script), adapter.set_autostart(False, self.script)
             self.assertEqual(registry.values, {})
-            registry.values["Desktop"] = str(self.home / "OneDrive")
-            (self.home / "OneDrive").mkdir()
-            with mock.patch.object(sys, "platform", "win32"):
-                self.assertEqual(user_folders.folder("desktop"), self.home / "OneDrive")
         with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)) as run:
             startup.windows_shortcut(self.home, self.script)
         import base64
         code = base64.b64decode(run.call_args[0][0][-1]).decode("utf-16-le")
         self.assertIn("my app''s $dir", code)
+
+
+class FolderTests(unittest.TestCase):
+    def test_a_desktop_that_windows_has_moved(self):
+        with tempfile.TemporaryDirectory() as place:
+            home, drive, registry = Path(place, "home"), Path(place, "drive"), FakeRegistry()
+            (home / "OneDrive").mkdir(parents=True), (drive / "Desk").mkdir(parents=True)
+            with mock.patch.object(Path, "home", return_value=home), mock.patch.dict(sys.modules, {"winreg": registry}), \
+                    mock.patch.object(user_folders, "sys", types.SimpleNamespace(platform="win32")):
+                registry.values["Desktop"] = "%UserProfile%/OneDrive"
+                self.assertEqual(user_folders.folder("desktop"), home / "OneDrive")
+                registry.values["Desktop"] = str(drive / "Desk")
+                self.assertEqual(user_folders.allowed(user_folders.find_path("desktop/a.txt")), drive / "Desk/a.txt")
+                self.assertRaises(ToolError, user_folders.allowed, drive / "a.txt")
+                registry.values["Desktop"] = drive.anchor           # a whole drive is not a folder of the user's
+                self.assertRaises(ToolError, user_folders.allowed, drive / "a.txt")
 
 
 class StreamTests(unittest.TestCase):

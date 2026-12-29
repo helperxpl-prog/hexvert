@@ -23,6 +23,7 @@ import psutil
 from core.kill_switch import get_kill_switch
 from core.live_typer import LiveTyper
 from core.platform import get_platform_adapter
+from core.user_folders import folder
 from core.workspace_engine import resolve_user_path
 from core.workspace_safety import LockStatus, check_file_lock
 from memory.config_manager import get_workspace_output_dir
@@ -118,9 +119,9 @@ def _search_roots() -> list[Path]:
     roots = [
         Path.cwd(),
         get_workspace_output_dir(),
-        Path.home() / "Documents",
-        Path.home() / "Desktop",
-        Path.home() / "Downloads",
+        folder("documents"),
+        folder("desktop"),
+        folder("downloads"),
     ]
     uniq: list[Path] = []
     for r in roots:
