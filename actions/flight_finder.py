@@ -1,400 +1,145 @@
-#flight_finder.py
+"""actions/flight_finder.py — Flights for a route and a day, read from Google Flights."""
+from __future__ import annotations
+
 import json
 import re
-import subprocess
-import sys
-from datetime import datetime, timedelta
-from pathlib import Path
+import urllib.parse
+from datetime import date, datetime, timedelta
 
-from config import is_windows, is_mac, is_linux
+from core import gemini
+from core.tool_host import ToolError
+from core.user_folders import folder
 
-from core.paths import get_api_keys_path, get_project_root
-
-BASE_DIR        = get_project_root()
-API_CONFIG_PATH = get_api_keys_path()
-
-
-def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
-
-_MONTH_MAP: dict[str, int] = {
-
-    "january": 1, "february": 2, "march": 3,     "april": 4,
-    "may": 5,     "june": 6,     "july": 7,       "august": 8,
-    "september": 9, "october": 10, "november": 11, "december": 12,
-}
-
-# English fast-path only — Gemini (below) normalizes date expressions in ANY
-# language to YYYY-MM-DD, so no other language needs to be hardcoded here.
-_RELATIVE_MAP_KEYS = {
-    "today",
-    "tomorrow",
-}
+_CABINS = {"economy": "", "premium": "premium economy", "business": "business class", "first": "first class"}
+_DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
+_SHAPES = ("%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%d %B", "%d %b", "%B %d", "%b %d")
 
 
-def _parse_date(raw: str) -> str:
-
-    raw   = raw.strip()
-    lower = raw.lower()
-    today = datetime.now()
-
-    if re.match(r"\d{4}-\d{2}-\d{2}", raw):
-        return raw
-    for fmt in ("%d/%m/%Y", "%m/%d/%Y", "%d.%m.%Y", "%d-%m-%Y"):
-        try:
-            return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
+def when(text: str, today: date | None = None) -> date:
+    """'tomorrow', 'next friday', '5 March', '2027-03-05'. A day without a year is the next one to come."""
+    today = today or date.today()
+    low = re.sub(r"(?<=\d)(st|nd|rd|th)\b|,|\bof\b", " ", text.strip().lower())
+    low = " ".join(low.split())
+    simple = {"today": 0, "tonight": 0, "tomorrow": 1, "day after tomorrow": 2, "the day after tomorrow": 2, "next week": 7}
+    if low in simple:
+        return today + timedelta(days=simple[low])
+    ahead = re.fullmatch(r"in (\d+) (day|week)s?", low)
+    if ahead:
+        return today + timedelta(days=int(ahead[1]) * (7 if ahead[2] == "week" else 1))
+    named = re.fullmatch(r"(?:(?:on|this|next|coming) )?(\w+)", low)
+    if named and named[1] in _DAYS:
+        return today + timedelta(days=(_DAYS.index(named[1]) - today.weekday() - 1) % 7 + 1)
+    for shape in _SHAPES:
+        has_year = "%Y" in shape
+        try:                                    # a leap year, so that 29 February can be read
+            day = datetime.strptime(low if has_year else f"{low} 2028", shape if has_year else f"{shape} %Y").date()
         except ValueError:
-            pass
+            continue
+        if has_year:
+            return day
+        for year in range(today.year, today.year + 5):
+            try:
+                if day.replace(year=year) >= today:
+                    return day.replace(year=year)
+            except ValueError:
+                continue
+    answer = gemini.text(f"Today is {today:%A %Y-%m-%d}. Which date is '{text}'? Answer with the date as YYYY-MM-DD only.", tier=gemini.FAST)
+    found = re.search(r"\d{4}-\d\d-\d\d", answer)
+    if not found:
+        raise ToolError(f"Which day is '{text}'? Ask the user for the date.")
+    return date.fromisoformat(found[0])
 
-    relative = {
-        "today": today,
-        "tomorrow": today + timedelta(days=1),
-    }
-    for key, val in relative.items():
-        if key in lower:
-            return val.strftime("%Y-%m-%d")
 
+def _address(start: str, goal: str, leave: date, back: date | None, people: int, cabin: str) -> str:
+    words = f"flights from {start} to {goal} on {leave}" + (f" returning {back}" if back else " one way")
+    words += (f" for {people} adults" if people > 1 else "") + (f" {_CABINS[cabin]}" if _CABINS[cabin] else "")
+    return "https://www.google.com/travel/flights?" + urllib.parse.urlencode({"q": words, "hl": "en"})
+
+
+_WANTED = ('Answer with JSON only, a list of at most five, the best first: [{"airline": "", "departure": "HH:MM", "arrival": "HH:MM", '
+           '"duration": "", "stops": 0, "price": "with currency"}]. Use only what is written there. [] if there are none.')
+
+
+def _read(page: str, route: str) -> list[dict]:
+    answer = gemini.text(f"This is the text of a Google Flights page for {route}. List the flights on it.\n{_WANTED}\n\n{page[:40_000]}",
+                         tier=gemini.SMART, timeout_ms=40_000)
+    if not answer:
+        raise ToolError("The language model gave no answer; its limit may be used up for a minute. Try again then.")
+    found = re.search(r"\[.*\]", answer, re.S)
     try:
-        from core import gemini
-        result = gemini.text(
-            f"Today is {today.strftime('%Y-%m-%d')}. "
-            f"Convert this date expression to YYYY-MM-DD: '{raw}'. "
-            f"Return ONLY the date string, nothing else.",
-            tier=gemini.FAST,
-        )
-        if re.match(r"\d{4}-\d{2}-\d{2}", result):
-            return result
-    except Exception as e:
-        print(f"[FlightFinder] ⚠️ Gemini date parse failed: {e}")
-
-    for month_name, month_num in _MONTH_MAP.items():
-        if month_name in lower:
-            day_match = re.search(r"\d{1,2}", raw)
-            if day_match:
-                day  = int(day_match.group())
-                year = today.year if month_num >= today.month else today.year + 1
-                return f"{year}-{month_num:02d}-{day:02d}"
-
-    # Last resort: today
-    print(f"[FlightFinder] ⚠️ Could not parse date '{raw}' — using today.")
-    return today.strftime("%Y-%m-%d")
-
-_CABIN_CODE: dict[str, str] = {
-    "economy":  "1",
-    "premium":  "2",
-    "business": "3",
-    "first":    "4",
-}
+        flights = json.loads(found[0]) if found else []
+    except ValueError:
+        flights = []
+    return [f for f in flights if isinstance(f, dict) and f.get("airline")]
 
 
-def _build_google_flights_url(
-    origin:      str,
-    destination: str,
-    date:        str,
-    return_date: str | None = None,
-    passengers:  int        = 1,
-    cabin:       str        = "economy",
-) -> str:
-    cabin_code = _CABIN_CODE.get(cabin.lower(), "1")
-    base       = "https://www.google.com/travel/flights"
-
-    # Google Flights accepts these query params for pre-filling
-    if return_date:
-        trip = f"Flights+from+{origin}+to+{destination}+on+{date}+returning+{return_date}"
-    else:
-        trip = f"Flights+from+{origin}+to+{destination}+on+{date}"
-
-    return (
-        f"{base}"
-        f"?q={trip}"
-        f"&tfs=CBwQAhoeEgoyMDI1LTAzLTE1agcIARIDSVNUcgcIARIDTEhS"   
-        f"&curr=USD"
-        f"&cabin={cabin_code}"
-        f"&adults={passengers}"
-    )
-
-
-
-def _search_flights_browser(
-    origin:      str,
-    destination: str,
-    date:        str,
-    return_date: str | None,
-    passengers:  int,
-    cabin:       str,
-) -> tuple[str, str]:
-    import time
-    from actions.browser_control import browser_control
-
-    url = _build_google_flights_url(
-        origin, destination, date, return_date, passengers, cabin
-    )
-
-    print(f"[FlightFinder] 🌐 Opening: {url}")
-    browser_control({"action": "go_to", "url": url})
-    time.sleep(5)
-
-    raw = browser_control({"action": "get_text"})
-    return (raw or ""), url
-
-def _parse_flights_with_gemini(
-    raw_text:    str,
-    origin:      str,
-    destination: str,
-    date:        str,
-) -> list[dict]:
-    from google import genai as _genai
-    from google.genai import types
-
-    prompt  = (
-        f"Extract flight options from {origin} to {destination} on {date} "
-        f"from this Google Flights page text:\n\n{raw_text[:12000]}\n\n"
-        f"Return a JSON array of up to 5 flights:\n"
-        f'[{{"airline":"...","departure":"HH:MM","arrival":"HH:MM",'
-        f'"duration":"Xh Ym","stops":0,"price":"...","currency":"USD"}}]\n'
-        f"If no flights found, return: []"
-    )
-
+def _price(flight: dict) -> float:
+    digits = re.sub(r"[^\d.]", "", str(flight.get("price") or "").replace(",", ""))
     try:
-        from core import gemini
-        response = gemini.call(
-            prompt,
-            tier=gemini.SMART,
-            timeout_ms=30_000,
-            config=types.GenerateContentConfig(
-                system_instruction=(
-                    "You are a flight data extraction expert. "
-                    "Extract flight information from raw webpage text. "
-                    "Return ONLY valid JSON — no markdown, no explanation."
-                )
-            ),
-        )
-        text     = re.sub(r"```(?:json)?", "", response.text).strip().rstrip("`").strip()
-        flights  = json.loads(text)
-        return flights if isinstance(flights, list) else []
-    except Exception as e:
-        print(f"[FlightFinder] ⚠️ Gemini parse failed: {e}")
-        return []
-
-def _format_spoken(
-    flights:     list[dict],
-    origin:      str,
-    destination: str,
-    date:        str,
-) -> str:
-    if not flights:
-        return (
-            f"I couldn't find any flights from {origin} to {destination} "
-            f"on {date}, sir. The page may not have loaded correctly."
-        )
-
-    lines = [f"Here are the top flights from {origin} to {destination} on {date}, sir."]
-
-    for i, f in enumerate(flights[:5], 1):
-        airline   = f.get("airline",   "Unknown airline")
-        departure = f.get("departure", "--:--")
-        arrival   = f.get("arrival",   "--:--")
-        duration  = f.get("duration",  "")
-        stops     = f.get("stops",     0)
-        price     = f.get("price",     "")
-        currency  = f.get("currency",  "")
-
-        stop_str  = "non-stop" if stops == 0 else f"{stops} stop{'s' if stops > 1 else ''}"
-        price_str = f"{price} {currency}".strip() if price else "price unavailable"
-        dur_str   = f", {duration}" if duration else ""
-
-        lines.append(
-            f"Option {i}: {airline}, departing {departure}, "
-            f"arriving {arrival}{dur_str}, {stop_str}, {price_str}."
-        )
-
-    # Cheapest — strip non-digits for comparison
-    priced = [f for f in flights if f.get("price")]
-    if priced:
-        cheapest = min(
-            priced,
-            key=lambda x: int(re.sub(r"[^\d]", "", str(x["price"])) or "999999"),
-        )
-        lines.append(
-            f"The cheapest option is {cheapest.get('airline')} "
-            f"at {cheapest.get('price')} {cheapest.get('currency', '')}."
-        )
-
-    return " ".join(lines)
+        return float(digits)
+    except ValueError:
+        return float("inf")
 
 
-def _format_text_report(
-    flights:     list[dict],
-    origin:      str,
-    destination: str,
-    date:        str,
-    return_date: str | None,
-    page_url:    str,
-) -> str:
-    lines = [
-        "Hexvert — Flight Search Results",
-        "─" * 50,
-        f"Route     : {origin} → {destination}",
-        f"Date      : {date}",
-    ]
-    if return_date:
-        lines.append(f"Return    : {return_date}")
-    lines += [
-        f"Searched  : {datetime.now().strftime('%Y-%m-%d %H:%M')}",
-        f"Source    : {page_url}",
-        "─" * 50,
-        "",
-    ]
-
-    if not flights:
-        lines.append("No flights found.")
-    else:
-        for i, f in enumerate(flights, 1):
-            stops    = f.get("stops", 0)
-            stop_str = "Non-stop" if stops == 0 else f"{stops} stop(s)"
-            lines += [
-                f"Flight {i}:",
-                f"  Airline   : {f.get('airline',   'N/A')}",
-                f"  Departure : {f.get('departure', 'N/A')}",
-                f"  Arrival   : {f.get('arrival',   'N/A')}",
-                f"  Duration  : {f.get('duration',  'N/A')}",
-                f"  Stops     : {stop_str}",
-                f"  Price     : {f.get('price', 'N/A')} {f.get('currency', '')}",
-                "",
-            ]
-
-    return "\n".join(lines)
-
-def _save_to_desktop(content: str, origin: str, destination: str) -> str:
-    ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"flights_{origin}_{destination}_{ts}.txt".replace(" ", "_")
-    desktop  = Path.home() / "Desktop"
-    desktop.mkdir(parents=True, exist_ok=True)
-    filepath = desktop / filename
-
-    filepath.write_text(content, encoding="utf-8")
-    print(f"[FlightFinder] 💾 Saved: {filepath}")
-
-    try:
-        if is_windows():
-            subprocess.Popen(["notepad.exe", str(filepath)])
-        elif is_mac():
-            subprocess.Popen(["open", "-t", str(filepath)])
-        else:
-            subprocess.Popen(["xdg-open", str(filepath)])
-    except Exception as e:
-        print(f"[FlightFinder] ⚠️ Could not open text editor: {e}")
-
-    return str(filepath)
+def _in_words(flight: dict) -> str:
+    stops = int(flight.get("stops") or 0)
+    return (f"{flight['airline']}, {flight.get('departure')} to {flight.get('arrival')}, {flight.get('duration')}, "
+            f"{'nonstop' if not stops else '1 stop' if stops == 1 else f'{stops} stops'}, {flight.get('price') or 'price not shown'}")
 
 
-def flight_finder(parameters: dict, player=None, speak=None) -> str:
-    params = parameters or {}
-
-    origin      = params.get("origin",      "").strip()
-    destination = params.get("destination", "").strip()
-    date_raw    = params.get("date",        "").strip()
-    return_raw  = (params.get("return_date") or "").strip()
-    passengers  = max(1, int(params.get("passengers", 1)))
-    cabin       = params.get("cabin", "economy").strip().lower()
-    save        = bool(params.get("save", False))
-
-    if not origin or not destination:
-        return "Please provide both origin and destination, sir."
-    if not date_raw:
-        return "Please provide a departure date, sir."
-
-    # Normalise cabin value
-    if cabin not in _CABIN_CODE:
-        cabin = "economy"
-
-    date        = _parse_date(date_raw)
-    return_date = _parse_date(return_raw) if return_raw else None
-
+def flight_finder(parameters: dict, player=None) -> str:
+    p = parameters
+    start, goal = str(p.get("origin") or "").strip(), str(p.get("destination") or "").strip()
+    if not start or not goal or not str(p.get("date") or "").strip():
+        raise ToolError("Ask the user where the flight starts, where it goes and on which day.")
+    leave = when(str(p["date"]))
+    back = when(str(p["return_date"]), leave) if str(p.get("return_date") or "").strip() else None
+    if leave < date.today() or (back and back < leave):
+        raise ToolError(f"{back if back and back < leave else leave:%d %B %Y} is too early. Ask the user for the right date.")
+    people = min(9, max(1, int(p.get("passengers") or 1)))
+    cabin = next((name for name in _CABINS if name in str(p.get("cabin") or "").lower()), "economy")
+    route = f"{start} to {goal} on {leave:%A %d %B %Y}" + (f", back on {back:%A %d %B %Y}" if back else "")
     if player:
-        player.write_log(f"[FlightFinder] {origin} → {destination} on {date}")
+        player.write_log(f"[flights] {route}")
 
-    if speak:
-        speak(f"Searching flights from {origin} to {destination} on {date}, sir.")
-
-    print(
-        f"[FlightFinder] ▶️ {origin} → {destination} | {date}"
-        f"{' → ' + return_date if return_date else ''}"
-        f" | {cabin} | {passengers} pax"
-    )
-
+    address = _address(start, goal, leave, back, people, cabin)
     try:
-        raw_text, page_url = _search_flights_browser(
-            origin, destination, date, return_date, passengers, cabin
-        )
-
-        if not raw_text:
-            return "Could not retrieve flight data, sir. The page may not have loaded."
-
-        if speak:
-            speak("Analysing the results now, sir.")
-
-        flights = _parse_flights_with_gemini(raw_text, origin, destination, date)
-        spoken  = _format_spoken(flights, origin, destination, date)
-
-        if speak:
-            speak(spoken)
-
-        result = spoken
-
-        if save and flights:
-            report     = _format_text_report(flights, origin, destination, date, return_date, page_url)
-            saved_path = _save_to_desktop(report, origin, destination)
-            result    += f" Results saved to Desktop: {saved_path}"
-
-        return result
-
-    except Exception as e:
-        print(f"[FlightFinder] ❌ {e}")
-        return f"Flight search failed, sir: {e}"
+        from actions.browser_control import page_text
+        flights = _read(page_text(address, r"(?i)\b(nonstop|\d stops?)\b", 20), route)
+    except ToolError as exc:                    # no browser that can be read: search the web instead
+        if "language model" in str(exc):
+            raise
+        from actions.web_search import web_search
+        found = web_search({"query": f"{route} flights {_CABINS[cabin]} price {f'{people} passengers' if people > 1 else ''}".strip()})
+        return f"Google Flights could not be read here ({exc}). From a web search:\n{found}"
+    if not flights:
+        raise ToolError(f"Google Flights shows no flights for {route}. The page is open for the user to look at.")
+    cheapest = min(flights, key=_price)
+    said = f"Flights from {route}:\n" + "\n".join(f"{n}. {_in_words(f)}" for n, f in enumerate(flights, 1))
+    if _price(cheapest) < float("inf"):
+        said += f"\nThe cheapest is {cheapest['airline']} at {cheapest.get('departure')} for {cheapest['price']}."
+    if str(p.get("save")).lower() in ("true", "1", "yes"):
+        from actions.file_controller import save_text
+        name = re.sub(r"[^\w -]+", "", f"Flights {start} to {goal} {leave}")
+        said += "\n" + save_text(folder("desktop") / f"{name}.txt", f"{said}\n\n{address}\n")
+    return said
 
 
 TOOL = {
     "name": "flight_finder",
-    "description": "Searches Google Flights and speaks the best options.",
+    "description": "Finds flights with times and prices for a route and a day. It does not book.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "origin": {
-                "type": "STRING",
-                "description": "Departure city or airport code"
-            },
-            "destination": {
-                "type": "STRING",
-                "description": "Arrival city or airport code"
-            },
-            "date": {
-                "type": "STRING",
-                "description": "Departure date (any format)"
-            },
-            "return_date": {
-                "type": "STRING",
-                "description": "Return date for round trips"
-            },
-            "passengers": {
-                "type": "INTEGER",
-                "description": "Number of passengers (default: 1)"
-            },
-            "cabin": {
-                "type": "STRING",
-                "description": "economy | premium | business | first"
-            },
-            "save": {
-                "type": "BOOLEAN",
-                "description": "Save results to Notepad"
-            }
+            "origin": {"type": "STRING", "description": "City or airport"},
+            "destination": {"type": "STRING", "description": "City or airport"},
+            "date": {"type": "STRING", "description": "Day of the flight"},
+            "return_date": {"type": "STRING", "description": "Only for a return flight"},
+            "passengers": {"type": "INTEGER"},
+            "cabin": {"type": "STRING", "enum": list(_CABINS)},
+            "save": {"type": "BOOLEAN", "description": "Also save the list on the desktop"},
         },
-        "required": [
-            "origin",
-            "destination",
-            "date"
-        ]
+        "required": ["origin", "destination", "date"],
     },
     "handler": flight_finder,
 }
