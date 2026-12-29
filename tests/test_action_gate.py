@@ -123,9 +123,9 @@ class GateTests(unittest.TestCase):
 
     def test_code_waits_for_confirm(self):
         from actions import code_helper, dev_agent
-        with mock.patch.object(code_helper, "_run_action") as run, \
-                mock.patch.object(dev_agent, "_build_project") as build:
-            self.assertIn("PENDING", code_helper.code_helper({"action": "run", "file_path": "/tmp/x.py"}))
+        with mock.patch.object(code_helper, "_run_file") as run, \
+                mock.patch.object(dev_agent, "_build") as build:
+            self.assertIn("PENDING", code_helper.code_helper({"action": "run", "file_path": __file__}))
             confirm._question = None
             self.assertIn("PENDING", dev_agent.dev_agent({"description": "a game"}))
             run.assert_not_called()
