@@ -203,11 +203,10 @@ except Exception:
     pass
 
 # The listener for the wake phrase and its library
-try:
-    datas += collect_data_files("vosk")
-    hiddenimports += ["vosk"]
-except Exception:
-    pass
+_vosk = collect_all("vosk")
+datas += _vosk[0]
+binaries += _vosk[1]
+hiddenimports += _vosk[2]
 
 # Collect internal packages & key runtime packages
 for pkg in ("actions", "core", "plugins", "memory", "google.genai", "httpx"):

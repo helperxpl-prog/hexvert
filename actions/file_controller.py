@@ -420,8 +420,8 @@ def file_controller(parameters: dict, player=None) -> str:
 
 TOOL = {
     "name": "file_controller",
-    "description": "Works with the user's files and folders: list, find, read, create, write, copy, move, rename, "
-                   "delete (to the trash), sizes and free disk space.",
+    "description": "Works with the user's files and folders: list, find (the newest first, so also for 'my latest pdf'), read, create, write, "
+                   "copy, move, rename, delete (to the trash), the largest files and free disk space.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
