@@ -2852,6 +2852,7 @@ class WebcamPIPOverlay(QWidget):
         """)
         self.setFixedSize(self._W, self._H)
         self._user_dragged = False
+        self._placed = None
         self._drag_pos = None
         self._wda_hwnd = 0
 
@@ -3029,6 +3030,38 @@ class WebcamPIPOverlay(QWidget):
         except Exception:
             pass
 
+    def move_on_plasma(self, x: int, y: int) -> None:
+        """On Wayland a window cannot place itself, and Plasma does not always follow the rule above: ask it to move us."""
+        if sys.platform != "linux" or os.environ.get("XDG_SESSION_TYPE", "").lower() != "wayland" or not self.isVisible():
+            return
+        if self._placed == (x, y):          # already there, or where the user has put it since
+            return
+        self._placed = (x, y)
+        import shutil
+        ask = shutil.which("qdbus6")
+        if not ask:
+            return
+        name = "hexvert-live-hud"
+        script = (f"for (const w of workspace.windowList()) if (w.pid === {os.getpid()} && w.caption === '{self.windowTitle()}') "
+                  f"w.frameGeometry = {{x: {int(x)}, y: {int(y)}, width: w.frameGeometry.width, height: w.frameGeometry.height}};")
+
+        def _work() -> None:
+            import tempfile
+            to = [ask, "org.kde.KWin", "/Scripting"]
+            try:
+                with tempfile.TemporaryDirectory() as folder:
+                    file = Path(folder, "move.js")
+                    file.write_text(script, encoding="utf-8")
+                    # Twice, because the window may not be on the screen yet the first time
+                    for call in 2 * (["unloadScript", name], ["loadScript", str(file), name], ["start"], ["unloadScript", name]):
+                        subprocess.run([*to, f"org.kde.kwin.Scripting.{call[0]}", *call[1:]], capture_output=True, timeout=2)
+                        if call == ["start"]:
+                            time.sleep(0.2)         # Plasma reads the file after it has answered
+            except (OSError, subprocess.SubprocessError):
+                logging.getLogger("hexvert.ui").debug("Plasma did not move the live HUD", exc_info=True)
+
+        threading.Thread(target=_work, daemon=True, name="hexvert-hud-place").start()
+
     def _apply_topmost_win32(self, x: int, y: int, w: int, h: int) -> None:
         if sys.platform != "win32" or not self.isVisible():
             return
@@ -3043,6 +3076,7 @@ class WebcamPIPOverlay(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._placed = None
         self._apply_capture_exclusion(force=True)
         if sys.platform == "win32":
             geo = self.geometry()
@@ -7678,6 +7712,7 @@ class MainWindow(WindowControls, NewsDeck, QMainWindow):
             self._pip_overlay._ensure_kwin_top_rule(x, y)
         if hasattr(self._pip_overlay, "_apply_topmost_win32"):
             self._pip_overlay._apply_topmost_win32(x, y, pw, ph)
+        self._pip_overlay.move_on_plasma(x, y)
         self._sync_pip_opacity()
 
     def _toggle_webcam_pip(self, enable: bool = None) -> bool:
