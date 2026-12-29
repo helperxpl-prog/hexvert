@@ -54,6 +54,7 @@ from core.paths import (
     get_user_config_dir,
     resource_path,
 )
+from core.splash import apply_app_identity
 
 ensure_user_config_initialized()
 
@@ -9377,7 +9378,8 @@ class MainWindow(QMainWindow):
     def _create_desktop_shortcut(self):
         """Create a desktop shortcut via the active OS platform adapter."""
         script = resource_path("main.py")
-        ico_path = resource_path("config/bt-7274.ico")
+        # .ico is Windows-only; Linux launchers and macOS want the PNG
+        ico_path = resource_path("config/bt-7274.ico" if _OS == "Windows" else "config/bt-7274.png")
         if not ico_path.exists():
             ico_path = CONFIG_DIR / "bt-7274.ico"
             self._build_bt_icon(ico_path)
@@ -13414,11 +13416,17 @@ class _RootShim:
 
 
 class BTUI:
-    def __init__(self, face_path: str, size=None):
+    def __init__(self, face_path: str, size=None, splash=None):
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
+        apply_app_identity(self._app)
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)
+        if splash is not None:
+            try:
+                splash.finish()
+            except Exception as e:
+                print(f"[INFO] Startup animation did not close cleanly: {e}")
         self._win.show()
 
     @property

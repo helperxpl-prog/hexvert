@@ -263,6 +263,7 @@ coll = COLLECT(
 app = BUNDLE(
     coll,
     name="BT-7274.app",
+    icon=str(ROOT / "config" / "bt-7274.icns"),
     bundle_identifier="com.bt.assistant",
     info_plist={
         "NSMicrophoneUsageDescription": "BT-7274 needs microphone access for voice commands.",
