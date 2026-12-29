@@ -22,12 +22,12 @@ from core.gesture_tracker import GestureTracker
 
 class TestPlaylistTabSpamGuard(unittest.TestCase):
     def setUp(self) -> None:
-        yt._RECENT_URLS.clear()
+        yt._last = ("", 0.0)
 
-    def test_youtube_open_url_deduplicates_within_cooldown(self) -> None:
+    def test_the_same_page_is_not_opened_twice_in_a_row(self) -> None:
         with mock.patch("webbrowser.open", return_value=True) as mock_open:
-            self.assertEqual(yt._open_url("https://www.youtube.com/playlist?list=RD123"), "opened")
-            self.assertEqual(yt._open_url("https://www.youtube.com/playlist?list=RD123"), "deduped")
+            self.assertTrue(yt._show("https://www.youtube.com/playlist?list=RD123"))
+            self.assertFalse(yt._show("https://www.youtube.com/playlist?list=RD123"))
             self.assertEqual(mock_open.call_count, 1)
 
     def test_mood_mix_returns_explicit_success_and_opens_one_tab(self) -> None:
@@ -52,10 +52,10 @@ class TestPlaylistTabSpamGuard(unittest.TestCase):
             sys.modules,
             {"core.mood_detector": fake_mood_mod, "core.user_mixes": fake_mixes_mod},
         ), mock.patch("webbrowser.open", return_value=True) as mock_open:
-            r1 = yt._handle_mood_mix({"query": "chill playlist"})
-            r2 = yt._handle_mood_mix({"query": "chill playlist"})
-            self.assertIn("SUCCESS: Opened playlist", r1)
-            self.assertIn("SUCCESS:", r2)
+            r1 = yt.play_mood_mix({"query": "chill playlist"})
+            r2 = yt.play_mood_mix({"query": "chill playlist"})
+            self.assertIn("own mix 'Chill Mix'", r1)
+            self.assertIn("open already", r2)
             self.assertEqual(mock_open.call_count, 1)
 
 
