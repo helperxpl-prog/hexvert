@@ -152,9 +152,9 @@ def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, st
     )):
         try:
             from core.mood_detector import detect_mood
-            from actions.youtube_video import _handle_mood_mix
+            from actions.youtube_video import play_mood_mix
             mood_res = detect_mood(text=raw)
-            log_res = _handle_mood_mix({"query": raw}, player=ui, speak=None)
+            log_res = play_mood_mix({"query": raw}, player=ui, speak=None)
             return mood_res.spoken_announcement, f"SYS: {log_res}"
         except Exception as e:
             log.error("Local mood mix launch failed: %s", e)
