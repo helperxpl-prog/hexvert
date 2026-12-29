@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from core.undo import push_undo
+from core.user_folders import folder
 from core.workspace_safety import (
     LockStatus,
     atomic_write_via_temp,
@@ -91,9 +92,9 @@ def emit_file_event(ev: FileActionEvent) -> None:
 # ── Cross-Platform Path Resolution ────────────────────────────────────────────
 
 _PATH_SHORTCUTS = {
-    "desktop": lambda: Path.home() / "Desktop",
-    "downloads": lambda: Path.home() / "Downloads",
-    "documents": lambda: Path.home() / "Documents",
+    "desktop": lambda: folder("desktop"),
+    "downloads": lambda: folder("downloads"),
+    "documents": lambda: folder("documents"),
     "home": Path.home,
     "workspace": get_workspace_output_dir,
     "hexvert": get_workspace_output_dir,

@@ -19,6 +19,7 @@ from pathlib import Path
 from core.paths import get_user_data_dir
 from core.tool_host import ToolError, worked
 from core.platform import get_platform_adapter
+from core.user_folders import folder
 
 
 def _telemetry() -> str:
@@ -212,7 +213,7 @@ def run(*args, **kwargs) -> str:
                 return worked(adapter.window_action("alt_tab"))
             raise ToolError("Supported desktop actions: lock, sleep, dnd, overview.")
         if act == "screenshot":
-            out_dir = Path.home() / "Pictures" / "Hexvert_Captures"
+            out_dir = folder("pictures") / "Hexvert_Captures"
             out_dir.mkdir(parents=True, exist_ok=True)
             fp = out_dir / f"hexvert_capture_{int(time.time())}.jpg"
             mode = val.lower() if val.lower() in ("fullscreen", "active", "region") else "fullscreen"
@@ -229,13 +230,13 @@ def run(*args, **kwargs) -> str:
         if act == "find_file":
             return _find_files(val)
         if act == "note_add":
-            nf = Path.home() / "Documents" / "hexvert_notes.md"
+            nf = folder("documents") / "hexvert_notes.md"
             nf.parent.mkdir(parents=True, exist_ok=True)
             with nf.open("a", encoding="utf-8") as f:
                 f.write(f"- [{time.strftime('%Y-%m-%d %H:%M')}] {val}\n")
             return f"Logged to {nf}."
         if act == "note_read":
-            nf = Path.home() / "Documents" / "hexvert_notes.md"
+            nf = folder("documents") / "hexvert_notes.md"
             return nf.read_text(encoding="utf-8")[-1500:] if nf.exists() else "The notes are empty."
         if act == "timer":
             mins = float(re.sub(r"[^\d.]", "", val) or 5)

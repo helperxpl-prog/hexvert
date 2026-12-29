@@ -213,8 +213,8 @@ def get_backups_dir() -> Path:
 
 def get_default_workspace_dir() -> Path:
     """Default folder for created documents/projects when no directory is specified."""
-    docs = Path.home() / "Documents"
-    desk = Path.home() / "Desktop"
+    from core.user_folders import folder        # not at the top: that would go in a circle
+    docs, desk = folder("documents"), folder("desktop")
     base = docs if docs.is_dir() else (desk if desk.is_dir() else Path.home())
     out = base / "Hexvert"
     out.mkdir(parents=True, exist_ok=True)
