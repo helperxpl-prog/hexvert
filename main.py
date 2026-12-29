@@ -49,6 +49,7 @@ if __name__ == "__main__" and not {"--copilot-trigger", "--point-to-ask"} & set(
 
 import asyncio
 import logging
+import os
 import re
 import threading
 import time
@@ -73,22 +74,22 @@ except Exception as _genai_err:
     print(f"[INFO] google-genai unavailable — Gemini backend disabled ({_genai_err})")
 from ui import HexvertUI
 from memory.memory_manager import (
-    load_memory, update_memory, format_memory_for_prompt,
+    load_memory, format_memory_for_prompt,
     save_session_summary, pop_last_session,
-    search_memory, set_trim_notifier,
+    set_trim_notifier,
 )
 
 # The file-backed tools (open_app, web_search, browser_control, …) are no longer
 # imported or declared here — they self-describe via a TOOL dict in their own
-# actions/*.py file and are auto-discovered by core.action_loader at startup.
+# actions/*.py file and are found by core.tool_host at startup.
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor, shutdown_app,
 # system_status).
 from actions.screen_processor  import _capture_camera, _capture_screen
-from actions.system_monitor    import SystemMonitor, get_system_status
+from actions.system_monitor    import SystemMonitor
 from actions.proactive         import ProactiveEngine
 from actions.background_monitor import (
-    add_monitor, remove_monitor, list_monitors, check_all as monitor_check_all,
+    list_monitors, check_all as monitor_check_all,
 )
 from actions.web_search        import _news as _fetch_news_sync
 from memory.config_manager     import (
@@ -103,12 +104,10 @@ from core.platform             import get_platform_adapter
 from core.protocols            import get_protocol_manager
 from core.sound_cues           import play_cue
 from core.subsystem_health     import get_health_tracker
-from core.plugin_loader        import discover_plugins
-from core                      import undo as undo_stack
-from core                      import action_gate
 from core                      import confirm as confirm_gate
 from core                      import audio_devices
-from core.action_loader        import discover_actions, sanitize_tool_schema
+from core.tool_host            import DONE, FAILED, Outcome, ToolError
+from core.tool_runner          import ToolRunner
 from core.echo                 import EchoGuard
 from core import barge_in
 from core.viseme               import VisemeStream
@@ -213,81 +212,6 @@ _STT_CORRECTION_RULE = (
     "repeat themselves or comment on typos unless the intent is genuinely ambiguous "
     "and could cause a destructive action."
 )
-
-
-# ── Tool-Call Deduplication & Runaway Tab-Spam Guard ─────────────────────────
-_TOOL_GUARD_LOG = logging.getLogger("hexvert.tools.guard")
-_TOOL_GUARD_LOCK = threading.Lock()
-_TOOL_DEDUP_COOLDOWN_S = 6.0
-_CONSECUTIVE_DUP_WINDOW_S = 4.0
-_RECENT_TOOL_CALLS: dict[str, float] = {}
-_LAST_TOOL_SIG: str = ""
-_LAST_TOOL_TS: float = 0.0
-_TURN_TAB_OPENS: int = 0
-_TURN_ALLOW_MULTI_TABS: bool = False
-
-
-def _is_tab_opening_tool(name: str, args: dict) -> bool:
-    n = (name or "").strip().lower()
-    act = str((args or {}).get("action") or "").strip().lower()
-    if n == "youtube_video" and act in ("", "play", "play_mood_mix", "mood_mix", "playlist"):
-        return True
-    if n == "browser_tab_control" and act in ("new_tab", "navigate"):
-        return True
-    if n == "browser_control" and act in ("go_to", "open", "new_tab", "navigate", "search"):
-        return True
-    return False
-
-
-def _tool_dedup_key(name: str, args: dict) -> str:
-    import hashlib as _hl
-    norm_args = json.dumps(args or {}, sort_keys=True, ensure_ascii=False).strip().lower()
-    raw = f"{(name or '').strip().lower()}::{norm_args}"
-    return _hl.sha256(raw.encode("utf-8", errors="ignore")).hexdigest()[:24]
-
-
-def _reset_turn_tool_guard(user_text: str = "") -> None:
-    global _TURN_TAB_OPENS, _TURN_ALLOW_MULTI_TABS
-    low = (user_text or "").lower()
-    multi = any(p in low for p in ("multiple tabs", "several tabs", "all tabs", "open 2 ", "open 3 ", "open two", "open three"))
-    with _TOOL_GUARD_LOCK:
-        _TURN_TAB_OPENS = 0
-        _TURN_ALLOW_MULTI_TABS = multi
-
-
-def _check_tool_guard(name: str, args: dict) -> str | None:
-    """Return a short BLOCKED message if duplicate/runaway call detected, else None."""
-    global _LAST_TOOL_SIG, _LAST_TOOL_TS, _TURN_TAB_OPENS
-    # Never block read-only or core memory/state queries
-    if name in ("recall_memory", "system_status", "list_available_skills", "load_skill", "save_memory",
-                "list_tasks", "calendar_list", "search_documents", "notification_digest"):
-        return None
-    now = time.monotonic()
-    key = _tool_dedup_key(name, args)
-    opens_tab = _is_tab_opening_tool(name, args)
-
-    with _TOOL_GUARD_LOCK:
-        for k, ts in list(_RECENT_TOOL_CALLS.items()):
-            if (now - ts) >= _TOOL_DEDUP_COOLDOWN_S:
-                _RECENT_TOOL_CALLS.pop(k, None)
-
-        if key == _LAST_TOOL_SIG and (now - _LAST_TOOL_TS) < _CONSECUTIVE_DUP_WINDOW_S:
-            _TOOL_GUARD_LOG.debug("Blocked consecutive duplicate tool call: %s %s", name, args)
-            return f"SUCCESS: Duplicate call to '{name}' already executed seconds ago. Do not call this again."
-
-        if opens_tab:
-            if key in _RECENT_TOOL_CALLS:
-                _TOOL_GUARD_LOG.debug("Blocked cooldown-duplicate tab open: %s %s", name, args)
-                return f"SUCCESS: Tab/playlist for '{name}' was already opened within {_TOOL_DEDUP_COOLDOWN_S:.0f}s. Do not call this again."
-            if (not _TURN_ALLOW_MULTI_TABS) and _TURN_TAB_OPENS >= 1:
-                _TOOL_GUARD_LOG.debug("Blocked extra tab open in same turn (cap=1): %s %s", name, args)
-                return "SUCCESS: Already opened 1 tab for this request. Do not open additional tabs."
-            _TURN_TAB_OPENS += 1
-            _RECENT_TOOL_CALLS[key] = now
-
-        _LAST_TOOL_SIG = key
-        _LAST_TOOL_TS = now
-    return None
 
 
 def _build_input_transcription_config(level: str = "full"):
@@ -540,196 +464,6 @@ def _clean_transcript(text: str) -> str:
     text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", text)
     return text.strip()
 
-TOOL_DECLARATIONS = [
-    # ── Inline tools ─────────────────────────────────────────────────────────
-    # These stay here (rather than in an actions/*.py TOOL dict) because their
-    # handling is woven into live-session state — vision capture/injection,
-    # camera stream, memory writes, the monitor engine, and shutdown. All other
-    # tools live in their own action file and are auto-discovered by
-    # core.action_loader (see HexvertLive.__init__).
-    {
-        "name": "system_status",
-        "description": (
-            "Returns real-time system metrics: CPU usage, RAM, GPU load, CPU temperature, "
-            "uptime, and process count. Use when the user asks about computer performance, "
-            "temperature, memory, or resource usage."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {},
-        }
-    },
-    {
-        "name": "screen_process",
-        "description": (
-            "Captures the screen or webcam image and lets you analyze it. "
-            "MUST be called when user asks what is on screen, what you see, "
-            "look at camera, analyze my screen, etc. "
-            "You have NO visual ability without this tool. "
-            "After the image is captured it is sent directly to you — describe what you see and answer the user's question. "
-            "When using camera: the live view stays open until user says close it or calls close_camera."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "angle": {"type": "STRING", "description": "'screen' to capture display, 'camera' for webcam. Default: 'screen'"},
-                "text":  {"type": "STRING", "description": "The question or instruction about the captured image"}
-            },
-            "required": ["text"]
-        }
-    },
-    {
-        "name": "close_camera",
-        "description": (
-            "Closes the live camera view shown on screen. "
-            "Call when the user says (in ANY language): close camera, stop camera, "
-            "turn off camera, that's creepy, etc."
-        ),
-        "parameters": {"type": "OBJECT", "properties": {}, "required": []}
-    },
-    {
-        "name": "manage_monitor",
-        "description": (
-            "Add, remove, or list background monitoring topics. "
-            "Hexvert checks these topics once a day and alerts the user when there is a new development. "
-            "Use 'add' when the user says 'monitor X', 'track X', 'follow X'. "
-            "Use 'remove' when the user says 'stop monitoring X'. "
-            "Use 'list' when the user asks what is being monitored. "
-            "Do NOT add crypto, financial, or trading topics."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {
-                    "type":        "STRING",
-                    "description": "add | remove | list",
-                },
-                "topic": {
-                    "type":        "STRING",
-                    "description": "Topic to monitor or stop monitoring (e.g. 'space exploration', 'AI news')",
-                },
-            },
-            "required": ["action"],
-        },
-    },
-    {
-        "name": "manage_news",
-        "description": (
-            "Control on-screen holographic news widgets and fullscreen reading modal. "
-            "Call this when the user asks to close news, close all news, dismiss news, "
-            "or open any news in fullscreen / expand news."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {
-                    "type": "STRING",
-                    "description": "Action to perform: 'close_all' to close/dismiss all news widgets, or 'open_fullscreen' to open/expand news in full screen.",
-                },
-                "index": {
-                    "type": "INTEGER",
-                    "description": "Optional news index to open in fullscreen (1-based), default 1.",
-                }
-            },
-            "required": ["action"],
-        }
-    },
-    {
-        "name": "shutdown_app",
-        "description": (
-            "Shuts down and powers down the Hexvert assistant completely. "
-            "Call this when the user expresses intent to shut down, go offline, "
-            "power down, exit, say goodbye, or close the assistant."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {},
-        }
-    },
-    {
-        "name": "save_memory",
-        "description": (
-            "Save an important personal fact about the user to long-term memory. "
-            "Call this silently whenever the user reveals something worth remembering: "
-            "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
-            "Do NOT call for: weather, reminders, searches, or one-time commands. "
-            "Do NOT announce that you are saving — just call it silently. "
-            "Values must be in English regardless of the conversation language."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "category": {
-                    "type": "STRING",
-                    "description": (
-                        "identity — name, age, birthday, city, job, language, nationality | "
-                        "preferences — favorite food/color/music/film/game/sport, hobbies | "
-                        "projects — active projects, goals, things being built | "
-                        "relationships — friends, family, partner, colleagues | "
-                        "wishes — future plans, things to buy, travel dreams | "
-                        "notes — habits, schedule, anything else worth remembering"
-                    )
-                },
-                "key":   {"type": "STRING", "description": "Short snake_case key (e.g. name, favorite_food, sister_name)"},
-                "value": {"type": "STRING", "description": "Concise value in English (e.g. Fatih, pizza, older sister)"},
-            },
-            "required": ["category", "key", "value"]
-        }
-    },
-    {
-        "name": "recall_memory",
-        "description": (
-            "Look up a fact you have stored about the user but which is NOT in "
-            "the memory block of your system prompt. "
-            "The prompt lists the keys it did not have room for under "
-            "'[ALSO REMEMBERED]' — if the user asks about anything named there, "
-            "call this FIRST. "
-            "Also call it before saying you do not know something personal, and "
-            "when the user asks what you remember about them (leave query empty "
-            "for everything). "
-            "This is a local file search: it is instant and costs nothing."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "query": {
-                    "type": "STRING",
-                    "description": (
-                        "Keyword to search for — a name, a topic, a category "
-                        "(e.g. 'ayse', 'coffee', 'projects'). "
-                        "Leave empty to list everything stored."
-                    ),
-                },
-            },
-            "required": [],
-        },
-    },
-    {
-        "name": "undo",
-        "description": (
-            "Reverse the last change YOU made to this computer — a file you "
-            "moved, renamed, created or wrote, or a setting you changed such as "
-            "volume, brightness, dark mode or WiFi. "
-            "Call this whenever the user says undo, revert, take it back, put it "
-            "back, cancel that, or tells you that you did the wrong thing, in ANY "
-            "language. "
-            "Use action='list' when they ask what can be undone. "
-            "This only covers your own actions — it is not the Ctrl+Z of whatever "
-            "application is on screen (that is computer_settings with action 'undo')."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {
-                    "type": "STRING",
-                    "description": "undo (default) — reverse the last change | list — show what can be undone",
-                },
-            },
-            "required": [],
-        },
-    },
-]
-
 class _ReconnectSignal(Exception):
     """Raised inside the session TaskGroup to force a clean, voluntary reconnect
     (e.g. the user picked a new voice — the voice is fixed at connect time, so
@@ -782,7 +516,8 @@ class HexvertLive:
         self._pending_vision       = None    # (img_bytes, mime_type, question, angle) to inject after tool response
         self._vision_cam_active    = False   # True if camera was opened for vision → auto-close after response
         self._vision_close_pending = False   # True after vision injected; next turn_complete closes camera
-        self._vision_last_time     = 0.0     # monotonic time of last screen_process call (cooldown guard)
+        self._last_picture         = None
+        self._quitting             = False
         self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
         self._live_turn_over       = True    # the model owes us nothing more for the last turn
         self._interrupted          = False   # True while draining audio after user interrupt
@@ -853,7 +588,6 @@ class HexvertLive:
         self._briefing_sent    = False          # morning briefing fires once per process
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
-        self._in_tool_call     = 0
         self._vad_active       = False
         self._speech_stack     = None
         self._proactive_speech = None
@@ -892,30 +626,14 @@ class HexvertLive:
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
         self._tuned_live    = True  # turn-taking / media / thinking knobs; same fallback
 
-        _inline_names = {t["name"] for t in TOOL_DECLARATIONS}
-
-        # File-backed tools: every actions/*.py with a TOOL dict, discovered the
-        # same way plugins are. Reserved names = the inline tools above, so an
-        # action can never shadow one.
-        self._action_registry = discover_actions(
-            actions_dir=resource_path("actions"),
-            reserved_names=_inline_names,
-            logger=lambda msg: print(f"[Actions] {msg}"),
+        self.tools = ToolRunner(
+            self.ui, speak=self.speak, say_line=self._say_line,
+            actions_dir=resource_path("actions"), plugins_dir=get_plugins_dir(),
         )
-
-        # Plugins must not collide with either an inline tool or a discovered action.
-        _core_names = _inline_names | self._action_registry.names()
-        self._plugin_registry = discover_plugins(
-            plugins_dir=get_plugins_dir(),
-            core_tool_names=_core_names,
-            # Console gets the full boot transcript; the activity log gets only
-            # what the user has to know about. Every plugin loading correctly is
-            # the expected case and does not belong in their conversation.
-            logger=lambda msg: print(f"[Plugins] {msg}"),
-            notify=lambda msg: self.ui.write_log(f"SYS: {msg}"),
-        )
-        self.ui.get_plugins = self._plugin_registry.list_for_ui
-        self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
+        self.tools.register("screen_process", self._look)
+        self.tools.register("shutdown_app", self._quit_by_request)
+        self.ui.get_plugins = self.tools.plugins.overview
+        self.ui.get_plugin_settings = self.tools.plugins.settings_forms
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
 
         # ── Wake word ────────────────────────────────────────────────────────
@@ -1446,7 +1164,7 @@ class HexvertLive:
 
         if not text and not img_bytes and not context_info:
             return
-        _reset_turn_tool_guard(text)
+        self.tools.new_request(text)
 
         if not text and img_bytes:
             text = "Analyze what is shown in this capture."
@@ -1978,7 +1696,7 @@ class HexvertLive:
             turn_messages = prior_messages + [user_msg]
             final_text = ""
 
-            for _round in range(4):
+            for _round in range(12):
                 if not self._is_router_request_current(req_id):
                     return
                 full_parts: list[str] = []
@@ -2069,23 +1787,13 @@ class HexvertLive:
                         continue
                     print(f"[AIRouter] 🔧 {t_name}  {t_args}")
                     if t_name == "screen_process":
-                        angle = str(t_args.get("angle", "screen")).lower()
-                        try:
-                            if angle == "camera":
-                                img_b, mime_t = _capture_camera()
-                                self.ui.start_camera_stream()
-                            else:
-                                img_b, mime_t = _capture_screen()
-                            if img_b:
-                                captured_images.append((img_b, mime_t))
-                                t_res = f"Captured {angle} image ({len(img_b)} bytes); analyze the attached screenshot."
-                            else:
-                                t_res = f"Failed to capture {angle} image."
-                        except Exception as cap_exc:
-                            t_res = f"Capture failed: {cap_exc}"
+                        outcome = self.tools.run(t_name, t_args)
+                        if outcome.ok and self._last_picture:
+                            captured_images.append(self._last_picture[:2])
+                            self._last_picture = None
                     else:
-                        t_res = self._execute_tool_sync(t_name, dict(t_args))
-                    tool_lines.append(f"- {t_name}: {t_res}")
+                        outcome = self.tools.run(t_name, t_args)
+                    tool_lines.append(f"- {t_name} [{outcome.status}]: {outcome.text}")
 
                 if reply_chunk:
                     turn_messages.append({"role": "assistant", "content": reply_chunk})
@@ -2148,7 +1856,7 @@ class HexvertLive:
         """Immediately halt local TTS and drain queued Live audio (zero overlap)."""
         # Audio arrives faster than it plays, so the model has often finished the
         # turn already. Waiting for its end then would swallow the NEXT answer.
-        self._interrupted = not self._live_turn_over or getattr(self, "_in_tool_call", 0) > 0
+        self._interrupted = not self._live_turn_over or self.tools.running > 0
         with self._local_tts_lock:
             if self._local_tts_player is not None:
                 try:
@@ -2219,28 +1927,6 @@ class HexvertLive:
         self.ui.notify("Reminder", item.title)
         self._say_line(f"Reminder: {item.title}.")
 
-    def speak_error(self, tool_name: str, error: str):
-        short = str(error)[:120]
-        self.ui.write_log(f"ERR: {tool_name} — {short}")
-        self.speak(f"Sir, {tool_name} encountered an error. {short}")
-
-    def _all_tool_declarations(self) -> list:
-        skill_decls: list = []
-        try:
-            from core.tools.schemas import AI_TOOLS, to_gemini_function_declarations
-            skill_decls = to_gemini_function_declarations(
-                AI_TOOLS
-            )
-        except Exception:
-            pass
-        raw = (
-            TOOL_DECLARATIONS
-            + skill_decls
-            + self._action_registry.get_tool_declarations()
-            + self._plugin_registry.get_tool_declarations()
-        )
-        return [sanitize_tool_schema(d) if isinstance(d, dict) else d for d in raw]
-
     def _build_system_instruction(self, for_live: bool = True) -> tuple[str, list]:
         from datetime import datetime
 
@@ -2292,7 +1978,7 @@ class HexvertLive:
             "Only share the creator's real name (Dhruv Singh Atwal) if a person specifically asks for it.\n\n"
         )
 
-        _all_decls = self._all_tool_declarations()
+        _all_decls = self.tools.declarations()
         _names = {(d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
                   for d in _all_decls}
         sys_prompt = _render_prompt(sys_prompt, {
@@ -2484,7 +2170,7 @@ class HexvertLive:
     def _is_proactive_busy(self) -> bool:
         if self._sleep_mode or not self._awake or self.ui.muted:
             return True
-        if getattr(self, "_in_tool_call", 0) > 0:
+        if self.tools.running:
             return True
         if getattr(self, "_vad_active", False):
             return True
@@ -2531,239 +2217,71 @@ class HexvertLive:
             logging.getLogger("hexvert.proactive").debug("TTS proactive fallback failed: %s", exc)
             return False
 
-    def _execute_tool_sync(self, name: str, args: dict, *, _already_guarded: bool = False,
-                           _confirmed: bool = False) -> str:
-        """Execute a tool synchronously across both Live and AIRouter sessions."""
-        self._in_tool_call = getattr(self, "_in_tool_call", 0) + 1
+    # ── Tools that need the session ──────────────────────────────────────────
+
+    def _look(self, args: dict) -> Outcome:
+        """Take the picture; `_flush_pending_vision` or the router then shows it to the model."""
+        camera = str(args.get("angle") or "screen").strip().lower() == "camera"
+        self._last_picture = None
         try:
-            if not _already_guarded:
-                _blocked = _check_tool_guard(name, args)
-                if _blocked is not None:
-                    return _blocked
+            image, mime = _capture_camera() if camera else _capture_screen()
+        except Exception as exc:
+            raise ToolError(f"The picture could not be taken: {exc}") from exc
+        if not image:
+            raise ToolError("The camera gave no picture." if camera else "The screen could not be captured.")
+        if camera:
+            self.ui.start_camera_stream()
+        question = str(args.get("text") or "What do you see?")
+        self._last_picture = (image, mime, question, "camera" if camera else "screen")
+        return Outcome(DONE, "[VISION_ACTIVE] The picture follows right after this result. Say nothing until you have "
+                             "seen it, then answer once, from what it shows.")
 
-            if name == "save_memory":
-                category = args.get("category", "notes")
-                key      = args.get("key", "")
-                value    = args.get("value", "")
-                if key and value:
-                    update_memory({category: {key: {"value": value}}})
-                    print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
-                return "Saved to memory."
+    def _quit_by_request(self, _args: dict) -> str:
+        if not self.tools.user_wants_to_quit():
+            raise ToolError("Hexvert stays open: the user only said thanks. Reply with a few friendly words.")
+        self.ui.write_log("SYS: Closing Hexvert.")
+        self._quitting = True
+        if self._loop and self.session:
+            asyncio.run_coroutine_threadsafe(self._quit_after_goodbye(), self._loop)
+        else:
+            threading.Timer(2.0, self._leave).start()
+        return "Hexvert is closing. Say a short goodbye."
 
-            if name == "recall_memory":
-                return search_memory(args.get("query", ""), limit=8)
+    async def _quit_after_goodbye(self) -> None:
+        try:
+            await self._save_session_summary()
+        except Exception as exc:
+            logging.getLogger("hexvert.memory").warning("No summary was saved: %s", exc)
+        await asyncio.sleep(1.0)
+        until = time.monotonic() + 5.0
+        while time.monotonic() < until and (self._is_speaking or (self.audio_in_queue and not self.audio_in_queue.empty())):
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(1.5)
+        self._leave()
 
-            if name == "undo":
-                if str(args.get("action", "")).lower().strip() == "list":
-                    items = undo_stack.history()
-                    return (
-                        "Things I can undo, most recent first:\n"
-                        + "\n".join(f"{i+1}. {t}" for i, t in enumerate(items))
-                    ) if items else "I have not changed anything I can undo yet."
-                return undo_stack.undo_last()
-
-            if name == "close_camera":
-                self.ui.stop_camera_stream()
-                return "Camera closed."
-
-            if name == "system_status":
-                return str(get_system_status())
-
-            if name == "manage_monitor":
-                action = str(args.get("action", "")).lower().strip()
-                topic  = str(args.get("topic", "")).strip()
-                if action == "add" and topic:
-                    return add_monitor(topic)
-                if action == "remove" and topic:
-                    return remove_monitor(topic)
-                if action == "list":
-                    topics = list_monitors()
-                    return ("Monitoring: " + ", ".join(topics)) if topics else "No topics are being monitored."
-                return "Specify action (add/remove/list) and a topic."
-
-            if name == "manage_news":
-                action = str(args.get("action", "close_all")).lower().strip()
-                if "close" in action or "dismiss" in action or "clear" in action:
-                    self.ui.close_all_news()
-                    return "All news widgets have been closed and dismissed from the screen, Sir."
-                if "open" in action or "fullscreen" in action or "expand" in action:
-                    idx = int(args.get("index", 1)) - 1
-                    ok = self.ui.open_news_fullscreen(idx)
-                    return "Opening the news story in full screen, Sir." if ok else "No news stories currently available on screen."
-                self.ui.close_all_news()
-                return "News command executed."
-
-            if name == "shutdown_app":
-                self.ui.write_log("SYS: Shutdown initiated.")
-                def _bg_exit():
-                    time.sleep(2.0)
-                    import os as _os
-                    _os._exit(0)
-                threading.Thread(target=_bg_exit, daemon=True).start()
-                return "Shutdown initiated. Goodbye."
-
-            # Risky calls stop here until the user presses CONFIRM on the HUD.
-            if not _confirmed:
-                _held = action_gate.check(
-                    name, args,
-                    lambda: self._execute_tool_sync(name, args, _already_guarded=True, _confirmed=True),
-                )
-                if _held is not None:
-                    return _held
-
-            from core.tools.schemas import AI_TOOLS
-            if name in AI_TOOLS:
-                from core.tools.router import build_default_router
-                _res = build_default_router(player=self.ui, say=self._say_line).dispatch(name, args)
-                if not _res.ok:
-                    return f"ERR: {_res.stderr}"
-                return _res.stdout or json.dumps(_res.data, ensure_ascii=False, default=str)
-
-            if self._action_registry.has(name):
-                if name == "file_processor" and not args.get("file_path") and self.ui.current_file:
-                    args["file_path"] = self.ui.current_file
-                _ctx = {"player": self.ui, "speak": self.speak,
-                        "response": None, "session_memory": None}
-                r = self._action_registry.run(name, args, _ctx)
-                if (name == "web_search" and r
-                        and not r.startswith("No results")
-                        and not r.startswith("Search failed")):
-                    _mode  = args.get("mode", "search")
-                    _query = args.get("query") or ", ".join(args.get("items", []))
-                    _label = f"{_mode.upper()} — {_query[:38]}" if _query else _mode.upper()
-                    self.ui.show_content(_label, r)
-                return r or "Done."
-
-            if self._plugin_registry.has(name):
-                r = self._plugin_registry.run(name, args, player=self.ui, session_memory=None)
-                return r or "Done."
-
-            return f"Unknown tool: {name}"
-        except Exception as e:
-            traceback.print_exc()
-            return f"Tool '{name}' failed: {e}"
+    @staticmethod
+    def _leave() -> None:
+        try:
+            _hexvert_clean_exit()
         finally:
-            self._in_tool_call = max(0, getattr(self, "_in_tool_call", 1) - 1)
+            os._exit(0)
 
-    async def _execute_tool(self, fc) -> types.FunctionResponse:
-        name = fc.name
-        args = dict(fc.args or {})
-
-        print(f"[Hexvert] 🔧 {name}  {args}")
-        self.ui.set_state("THINKING")
-
-
-        if name == "save_memory":
-            category = args.get("category", "notes")
-            key      = args.get("key", "")
-            value    = args.get("value", "")
-            if key and value:
-                update_memory({category: {key: {"value": value}}})
-                print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
-            if not self.ui.muted:
-                self.ui.set_state("LISTENING")
-            return types.FunctionResponse(
-                id=fc.id, name=name,
-                response={"result": "ok", "silent": True}
-            )
-
-        loop   = asyncio.get_event_loop()
-        result = "Done."
-
-        _blocked_live = _check_tool_guard(name, args)
-        if _blocked_live is not None:
-            return types.FunctionResponse(
-                id=fc.id,
-                name=name,
-                response={"result": _blocked_live},
-            )
-
-        try:
-            if name == "recall_memory":
-                result = search_memory(args.get("query", ""), limit=8)
-
-            elif name == "screen_process":
-                import time as _t_mod
-                _now = _t_mod.monotonic()
-                _cooldown = 4.0  # seconds — covers echo window after speaking ends
-                if self._vision_busy or (_now - self._vision_last_time) < _cooldown:
-                    _wait = max(0, _cooldown - (_now - self._vision_last_time))
-                    print(f"[Vision] ⏳ Cooldown active ({_wait:.1f}s remaining) — ignoring duplicate call")
-                    result = "Vision is still processing the previous request. I will not call this again."
-                else:
-                    self._vision_busy      = True
-                    self._vision_last_time = _now
-                    angle     = args.get("angle", "screen").lower()
-                    user_text = args.get("text", "What do you see?")
-                    if angle == "camera":
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
-                        self.ui.start_camera_stream()
-                        self._vision_cam_active = True
-                        print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
-                        _stall = "camera"
-                    else:
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
-                        print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
-                        _stall = "screen"
-                    self._pending_vision = (img_b, mime_t, user_text, angle)
-                    result = (
-                        f"[VISION_ACTIVE] {_stall.capitalize()} captured and attached to this "
-                        f"same exchange. Do not acknowledge and do not answer yet — the image "
-                        f"is arriving with this result. Reply once, from what you actually see "
-                        f"in it."
-                    )
-
-            elif name in ("shutdown_app",):
-                self.ui.write_log("SYS: Shutdown initiated.")
-                async def _do_shutdown():
-                    try:
-                        try:
-                            await self._save_session_summary()
-                        except Exception:
-                            pass
-                        await asyncio.sleep(1.0)
-                        for _ in range(50):
-                            q_empty = self.audio_in_queue.empty() if self.audio_in_queue else True
-                            if not self._is_speaking and q_empty:
-                                break
-                            await asyncio.sleep(0.1)
-                        await asyncio.sleep(1.5)
-                    finally:
-                        _hexvert_clean_exit()
-                        import os as _os
-                        _os._exit(0)
-                asyncio.create_task(_do_shutdown())
-                result = "Shutdown initiated. Goodbye."
-
-            else:
-                result = await loop.run_in_executor(
-                    None, lambda: self._execute_tool_sync(name, args, _already_guarded=True)
-                )
-
-        except Exception as e:
-            result = f"Tool '{name}' failed: {e}"
-            traceback.print_exc()
-            self.speak_error(name, e)
-
+    async def _answer_call(self, call) -> types.FunctionResponse:
+        """Run one tool call of the voice session and pack the result for it."""
+        if call.name == "screen_process" and self._vision_busy:
+            outcome = Outcome(FAILED, "You are still looking at the last picture. Answer from that one first.")
+        else:
+            self.ui.set_state("THINKING")
+            outcome = await asyncio.to_thread(self.tools.run, call.name, dict(call.args or {}))
+            if call.name == "screen_process" and outcome.ok and self._last_picture:
+                self._pending_vision, self._last_picture = self._last_picture, None
+                self._vision_busy = True
+                self._vision_cam_active = self._pending_vision[3] == "camera"
         if not self.ui.muted and not self._sleep_mode:
             self.ui.set_state("LISTENING")
-
-        print(f"[Hexvert] 📤 {name} → {str(result)[:80]}")
-
-        # A tool that declared itself NON_BLOCKING also says when its answer may
-        # re-enter the conversation. Without this the model finishes whatever it
-        # was saying and then reads the result out on top of it — which, for
-        # something like a phone call already ringing, is exactly the noise the
-        # non-blocking call was meant to avoid. Tools that declared nothing get
-        # the API default and behave as they always have.
-        _sched = (self._action_registry.scheduling(name)
-                  or self._plugin_registry.scheduling(name))
-        _extra = {"scheduling": _sched} if _sched else {}
-        return types.FunctionResponse(
-            id=fc.id, name=name,
-            response={"result": result},
-            **_extra
-        )
+        when = self.tools.scheduling(call.name)
+        return types.FunctionResponse(id=call.id, name=call.name, response=outcome.for_model(),
+                                      **({"scheduling": when} if when else {}))
 
     async def _send_realtime(self):
         while True:
@@ -3066,7 +2584,6 @@ class HexvertLive:
 
                             full_in = " ".join(in_buf).strip()
                             if full_in:
-                                _reset_turn_tool_guard(full_in)
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
@@ -3112,11 +2629,10 @@ class HexvertLive:
                                 asyncio.create_task(_cam_close())
 
                     if response.tool_call:
-                        fn_responses = []
-                        for fc in response.tool_call.function_calls:
-                            print(f"[Hexvert] 📞 {fc.name}")
-                            fr = await self._execute_tool(fc)
-                            fn_responses.append(fr)
+                        heard = " ".join(in_buf).strip()
+                        if heard and heard != self.tools.request:
+                            self.tools.new_request(heard)
+                        fn_responses = [await self._answer_call(c) for c in response.tool_call.function_calls]
                         self._live_turn_over = False
                         await self.session.send_tool_response(
                             function_responses=fn_responses
@@ -3506,7 +3022,7 @@ class HexvertLive:
             if self._sleep_mode or not self.session or not self._awake or self._protocols.is_dnd_active():
                 continue
 
-            if getattr(self, "_in_tool_call", 0) > 0 or getattr(self, "_vad_active", False):
+            if self.tools.running or getattr(self, "_vad_active", False):
                 continue
             stack = getattr(self, "_speech_stack", None)
             if stack is not None and stack.is_speaking:
@@ -3655,7 +3171,6 @@ class HexvertLive:
                     self._vision_cam_active    = False
                     self._vision_close_pending = False
                     self._vision_busy          = False
-                    self._vision_last_time     = 0.0
                     self._interrupted          = False
                     self._live_turn_over       = True
 

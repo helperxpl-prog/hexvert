@@ -50,9 +50,11 @@ class ToolTests(unittest.TestCase):
             self.assertIn(name, have)
 
     def test_the_app_offers_them_to_the_ai(self):
-        import main
-        src = Path(main.__file__).read_text(encoding="utf-8")
-        self.assertIn("AI_TOOLS, to_gemini_function_declarations", src)
+        from core.tool_runner import ToolRunner
+        root = Path(__file__).resolve().parent.parent
+        runner = ToolRunner(mock.Mock(), speak=print, say_line=print,
+                            actions_dir=root / "actions", plugins_dir=root / "plugins")
+        self.assertLessEqual(set(AI_TOOLS), {d["name"] for d in runner.declarations()})
 
     def test_numbers_from_the_model_are_accepted(self):
         ok, args, err = validate_tool_args("snooze_task", {"task_id_or_title": 3, "minutes": 10.0})

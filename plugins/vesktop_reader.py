@@ -131,6 +131,6 @@ def execute(action="send", target="", message="", **kwargs) -> str:
 
 
 def run(parameters, player=None, session_memory=None) -> str:
-    """Entrypoint called by core/plugin_loader.py."""
+    """Entrypoint called by core/tool_host.py."""
     params = {str(k): v for k, v in (parameters or {}).items()}
     return execute(**params)

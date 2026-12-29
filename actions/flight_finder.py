@@ -355,7 +355,6 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
         return f"Flight search failed, sir: {e}"
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "flight_finder",
     "description": "Searches Google Flights and speaks the best options.",

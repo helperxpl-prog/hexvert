@@ -589,7 +589,6 @@ def youtube_video(
         return f"YouTube {action} failed, sir: {e}"
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "youtube_video",
     "description": (

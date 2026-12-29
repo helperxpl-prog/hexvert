@@ -18,6 +18,7 @@ import re
 from typing import Callable, Optional
 
 from core import confirm
+from core.tool_host import ToolError
 from core.permissions import RiskLevel, classify_action_risk
 
 # Tools that simulate the user's mouse or keyboard.
@@ -104,7 +105,9 @@ def _terminal_waiting() -> bool:
 
 
 def check(name: str, args: dict, run: Callable[[], str]) -> Optional[str]:
-    """None when the call may run now, else the text to give back to the model.
+    """None when the call may run now, else the text for the model while the user decides.
+
+    Raises ToolError when the call is not allowed at this moment.
 
     `run` performs the call; it is kept and used only if the user confirms."""
     args = args or {}
@@ -114,14 +117,14 @@ def check(name: str, args: dict, run: Callable[[], str]) -> Optional[str]:
 
     if is_input or message:
         if confirm.pending_title():
-            return ("A confirmation is waiting on screen and only the user can answer it. "
+            raise ToolError("A confirmation is waiting on screen and only the user can answer it. "
                     "Ask them to press CONFIRM or CANCEL. Do not use the mouse or keyboard until then.")
         if _terminal_waiting():
-            return ("A typed command is waiting in the terminal and only the user can press Enter. "
+            raise ToolError("A typed command is waiting in the terminal and only the user can press Enter. "
                     "Ask them to approve or dismiss it first.")
 
     if is_input and _presses_enter(name, args) and _terminal_focused():
-        return ("Not done: a terminal is focused, and only the user may press Enter there. "
+        raise ToolError("Not done: a terminal is focused, and only the user may press Enter there. "
                 "Use terminal_agent to type the command and let them approve it.")
 
     if message:

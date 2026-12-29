@@ -91,7 +91,7 @@ class InterruptedTurnTests(unittest.TestCase):
     def _live(self, over, tool=0):
         import main
         live = main.HexvertLive.__new__(main.HexvertLive)
-        live._live_turn_over, live._in_tool_call = over, tool
+        live._live_turn_over, live.tools = over, mock.Mock(running=tool)
         live._local_tts_lock = mock.MagicMock()
         live._local_tts_player = live.audio_in_queue = live._turn_done_event = None
         live._out_latency = 0.1

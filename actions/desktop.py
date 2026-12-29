@@ -531,7 +531,6 @@ def desktop_control(
         return f"Desktop control error: {e}"
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "desktop_control",
     "description": "Controls the desktop: wallpaper, organize, clean, list, stats.",

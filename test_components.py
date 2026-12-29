@@ -75,8 +75,8 @@ run_test("Audio Device Detection", test_audio_devices)
 # 5. Action Loader & Discovery Test
 def test_action_loader():
     from pathlib import Path
-    from core import action_loader
-    registry = action_loader.discover_actions(Path("actions"))
+    from core import tool_host
+    registry = tool_host.load_actions(Path("actions"))
     actions = registry.names()
     print(f"    (Auto-discovered actions: {len(actions)}) -> {sorted(list(actions))[:5]}...")
     assert len(actions) > 0, "Should discover at least 1 action tool"
@@ -86,9 +86,9 @@ run_test("Action Loader & Discovery", test_action_loader)
 # 6. Plugin Loader Test
 def test_plugin_loader():
     from pathlib import Path
-    from core import plugin_loader
-    registry = plugin_loader.discover_plugins(Path("plugins"), core_tool_names=set())
-    decls = registry.get_tool_declarations()
+    from core import tool_host
+    registry = tool_host.load_plugins(Path("plugins"))
+    decls = registry.declarations()
     print(f"    (Auto-discovered plugins: {len(decls)})")
 
 run_test("Plugin Loader", test_plugin_loader)
@@ -109,8 +109,8 @@ run_test("Action Modules Import", test_action_modules)
 
 # 8. Web Search Engine Test
 def test_web_search():
-    from actions.web_search import _ddg_search
-    res = _ddg_search("Python Gemini")
+    from actions.web_search import web_results
+    res = web_results("Python Gemini")
     assert isinstance(res, list), f"Expected list results, got {type(res)}"
     print(f"    (DuckDuckGo search operational, got {len(res)} results)")
 

@@ -1068,7 +1068,6 @@ def _log(player, text: str):
         player.write_log(f"[browser] {short[:60]}")
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "browser_control",
     "description": "Controls any web browser. Use for: searching the web, web-based tasks, or when the user explicitly asks to open a specific website URL in a browser. Do NOT use this tool when the user asks to open an application or program (use open_app instead). Simple open/search requests launch the user's own browser normally (their real profile and logged-in accounts); interactive actions (click, type, fill_form...) attach an automation browser. Always pass the 'browser' parameter when the user specifies a browser (e.g. 'open in Edge', 'use Firefox', 'open Chrome'). Multiple browsers can run simultaneously.",
