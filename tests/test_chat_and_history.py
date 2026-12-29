@@ -17,7 +17,7 @@ _app = QApplication.instance() or QApplication([])
 class ClassifyTests(unittest.TestCase):
     def test_kinds(self):
         self.assertEqual(classify("You: hi: there"), ("you", "You", "hi: there"))
-        self.assertEqual(classify("SCORCH: burn it"), ("ai", "SCORCH", "burn it"))
+        self.assertEqual(classify("KILN: burn it"), ("ai", "KILN", "burn it"))
         self.assertEqual(classify("Jarvis: yes", "jarvis"), ("ai", "Jarvis", "yes"))
         self.assertEqual(classify("ERR: tool — broke")[0], "error")
         # "interrupted" contains "err" and used to be shown as an error
@@ -37,24 +37,24 @@ class ChatViewTests(unittest.TestCase):
         self.v.message_added.connect(lambda *a: self.saved.append(a))
 
     def test_stream_is_one_message(self):
-        a = self.v.start_stream("BT-7274: ")
+        a = self.v.start_stream("Hexvert: ")
         self.v.append_stream_chunk("Hel", a)
         self.v.append_log("SYS: working")
         self.v.append_stream_chunk("lo", a)
         self.v.end_stream(a)
-        self.assertEqual(self.saved, [("ai", "BT-7274", "Hello")])
+        self.assertEqual(self.saved, [("ai", "Hexvert", "Hello")])
         self.assertIn("Hello", self.v.toPlainText())
 
     def test_stale_stream_is_ignored(self):
-        self.v.start_stream("BT: ", 5)
+        self.v.start_stream("Hexvert: ", 5)
         self.v.append_stream_chunk("old", 4)
         self.v.append_stream_chunk("new", 5)
-        self.v.start_stream("BT: ", 3)
+        self.v.start_stream("Hexvert: ", 3)
         self.v.end_stream(5)
         self.assertEqual([m[2] for m in self.saved], ["new"])
 
     def test_empty_stream_leaves_nothing(self):
-        self.v.end_stream(self.v.start_stream("BT: "))
+        self.v.end_stream(self.v.start_stream("Hexvert: "))
         self.assertEqual(self.v.toPlainText(), "")
 
     def test_clear_and_cap(self):

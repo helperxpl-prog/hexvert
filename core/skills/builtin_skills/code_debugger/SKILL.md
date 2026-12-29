@@ -20,4 +20,4 @@ enabled_by_default: true
 3. Trace the real execution path (imports, thread boundaries, platform guards, None/empty edge cases) before concluding a fix.
 4. When the bug is visible on screen, use `capture_active_screen` or inspect the attached Point-to-Ask crop rather than guessing missing lines.
 5. Call out any regression risk and suggest the smallest deterministic test command to verify the fix.
-6. After mutating edits, remind the Pilot that `undo_last_action` is available to roll back cleanly.
+6. After mutating edits, remind the user that `undo_last_action` is available to roll back cleanly.

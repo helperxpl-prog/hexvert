@@ -57,6 +57,7 @@ from core.paths import (
 from core import barge_in, chat_view, settings_index
 from core.chat_view import ChatView
 from core.splash import apply_app_identity
+from core.version import __version__
 
 ensure_user_config_initialized()
 
@@ -75,7 +76,7 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "SRS // BT-7274 — MARK LV"
+APP_VERSION  = f"Hexvert {__version__}"
 APP_PROTOCOL = "ONLINE"
 _SETUP_TITLE = "SETUP NEEDED"
 
@@ -184,7 +185,7 @@ def themed(css: str) -> str:
 def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
     """
     LIVE full theme change: every widget's stylesheet is rebuilt from its version
-    in the default colours, so switching between all 8 Titans never drifts.
+    in the default colours, so switching between all 8 units never drifts.
 
     That version is remembered per widget. A widget restyled since the last
     change (a button that went from "active" to "muted") gets a fresh one, worked
@@ -199,12 +200,12 @@ def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
         try:
             ss = w.styleSheet()
             if ss:
-                orig, last = w.property("_bt_orig_ss"), w.property("_bt_last_ss")
+                orig, last = w.property("_hexvert_orig_ss"), w.property("_hexvert_last_ss")
                 if not isinstance(orig, str) or not orig or ss != last:
                     orig = _recolour(ss, back)
-                    w.setProperty("_bt_orig_ss", orig)
+                    w.setProperty("_hexvert_orig_ss", orig)
                 s2 = _recolour(orig, forward)
-                w.setProperty("_bt_last_ss", s2)
+                w.setProperty("_hexvert_last_ss", s2)
                 if s2 != ss:
                     w.setStyleSheet(s2)
             w.update()
@@ -216,8 +217,8 @@ def qcol(h: str, a: int = 255) -> QColor:
     c = QColor(h); c.setAlpha(a); return c
 
 
-def _play_bt_hologram_sound():
-    """Play tactile BT HUD open sound cue cross-platform (no-op if disabled)."""
+def _play_hexvert_hologram_sound():
+    """Play tactile Hexvert HUD open sound cue cross-platform (no-op if disabled)."""
     try:
         from core.sound_cues import play_cue
         play_cue("hud_open")
@@ -225,8 +226,8 @@ def _play_bt_hologram_sound():
         pass
 
 
-def _play_bt_transition_sound():
-    """Play tactile BT protocol / transition sound cue cross-platform."""
+def _play_hexvert_transition_sound():
+    """Play tactile Hexvert protocol / transition sound cue cross-platform."""
     try:
         from core.sound_cues import play_cue
         play_cue("protocol_switch")
@@ -301,16 +302,16 @@ class _SysMetrics:
         self._nv_unix   = None         # cached (lib, dev) for Linux/macOS NVML
         self._wmi_conn  = None         # cached WMI connection (creating one is slow)
         self._wmi_ok    = None         # None=untested, False=unavailable here
-        if os.environ.get("BT_DISABLE_BG_METRICS") != "1" and os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen":
+        if os.environ.get("HEXVERT_DISABLE_BG_METRICS") != "1" and os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen":
             self.ensure_started()
 
     def ensure_started(self) -> None:
-        if os.environ.get("BT_DISABLE_BG_METRICS") == "1":
+        if os.environ.get("HEXVERT_DISABLE_BG_METRICS") == "1":
             return
         if self._thread is not None and self._thread.is_alive():
             return
         self._running = True
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="bt-sysmetrics")
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="hexvert-sysmetrics")
         self._thread.start()
 
     def stop(self) -> None:
@@ -391,7 +392,7 @@ class _SysMetrics:
 _metrics = _SysMetrics()
 
 class HudCanvas(QWidget):
-    def __init__(self, face_path: str, assistant_name: str = "BT-7274", parent=None):
+    def __init__(self, face_path: str, assistant_name: str = "Hexvert", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setMinimumSize(300, 300)
@@ -404,14 +405,14 @@ class HudCanvas(QWidget):
 
         # The holographic head that fills the HUD. If it could not be imported
         # we fall back to the old glowing core so the panel is never empty.
-        # Permanent BT-7274 Titan Optical Eye (animated human face completely removed)
+        # Permanent Hexvert unit Optical Eye (animated human face completely removed)
         self._avatar = None
         self.hud_style = "core"
         self._core_phase = 0.0
         self._eye_rot = 0.0
         self._eye_rot_vel = 0.0
 
-        # Vanguard Titan Optic Autofocus & Collimator Servo Dynamics
+        # optic Autofocus & Collimator Servo Dynamics
         self._servo_angle: float = 0.0
         self._target_servo_angle: float = 0.0
         self._servo_vel: float = 0.0
@@ -469,18 +470,13 @@ class HudCanvas(QWidget):
         self.on_card_click = None
         self.on_card_open_fullscreen = None
 
-        self._bg_pix = None
-        bg_path = resource_path("config/chassis_backdrop.png")
-        if bg_path.exists():
-            self._bg_pix = QPixmap(str(bg_path))
-        self._logo_pix = None  # Rendered sharply as transparent vector crest in paintEvent
         try:
-            from core.titan_modes import get_titan_manager
-            self._titan_id: str = get_titan_manager().active_id
+            from core.unit_modes import get_unit_manager
+            self._unit_id: str = get_unit_manager().active_id
         except Exception:
-            self._titan_id = "vanguard"
+            self._unit_id = "hexvert"
         self._upgrade_tier: int = 1
-        self._titan_fade: float = 1.0
+        self._unit_fade: float = 1.0
 
         # Low-Power Standby / Sleep Mode & Eye Dynamics
         self.sleeping: bool = False
@@ -536,7 +532,7 @@ class HudCanvas(QWidget):
                 "h": card_h,
                 "side": side,
             })
-        _play_bt_hologram_sound()
+        _play_hexvert_hologram_sound()
         self.show_gesture_feedback(f"◈ {len(self.floating_news)} NEWS WIDGETS SPAWNED")
         self.update()
 
@@ -554,7 +550,7 @@ class HudCanvas(QWidget):
             self.floating_news.clear()
             self._over_trash = False
             self._drag_card = None
-            _play_bt_hologram_sound()
+            _play_hexvert_hologram_sound()
             self.show_gesture_feedback("◈ INTEL DISPOSED IN TRASH 🗑️")
             self.update()
             return
@@ -564,7 +560,7 @@ class HudCanvas(QWidget):
             if rx <= px <= rx + rw and ry <= py <= ry + rh:
                 if px >= rx + rw - 22 and py <= ry + 22:
                     self.floating_news.remove(card)
-                    _play_bt_hologram_sound()
+                    _play_hexvert_hologram_sound()
                     self.show_gesture_feedback("◈ NEWS CARD CLOSED ✕")
                     self.update()
                     return
@@ -605,7 +601,7 @@ class HudCanvas(QWidget):
             self._drag_card = None
             W, H = self.width(), self.height()
             if px <= 165 and H - 110 <= py <= H - 60:
-                _play_bt_transition_sound()
+                _play_hexvert_transition_sound()
                 self.show_gesture_feedback("◈ EXPANDED FULLSCREEN 📂")
                 if callable(getattr(self, 'on_card_open_fullscreen', None)):
                     self.on_card_open_fullscreen(card)
@@ -616,7 +612,7 @@ class HudCanvas(QWidget):
             elif px >= W - 148 and H - 110 <= py <= H - 60:
                 if card in self.floating_news:
                     self.floating_news.remove(card)
-                _play_bt_hologram_sound()
+                _play_hexvert_hologram_sound()
                 self.show_gesture_feedback("◈ DISPOSED IN TRASH 🗑️")
                 self._over_open = False
                 self._over_trash = False
@@ -627,7 +623,7 @@ class HudCanvas(QWidget):
             if self._drag_start_pos:
                 dist = math.hypot(px - self._drag_start_pos[0], py - self._drag_start_pos[1])
                 if dist < 6.0:
-                    _play_bt_hologram_sound()
+                    _play_hexvert_hologram_sound()
                     if callable(getattr(self, 'on_card_click', None)):
                         self.on_card_click(card)
             self.update()
@@ -649,14 +645,14 @@ class HudCanvas(QWidget):
                 card = self._drag_card
                 self._drag_card = None
                 if px <= 165 and H - 110 <= py <= H - 60:
-                    _play_bt_transition_sound()
+                    _play_hexvert_transition_sound()
                     self.show_gesture_feedback("◈ EXPANDED FULLSCREEN 📂")
                     if callable(getattr(self, 'on_card_open_fullscreen', None)):
                         self.on_card_open_fullscreen(card)
                 elif px >= W - 148 and H - 110 <= py <= H - 60:
                     if card in self.floating_news:
                         self.floating_news.remove(card)
-                    _play_bt_hologram_sound()
+                    _play_hexvert_hologram_sound()
                     self.show_gesture_feedback("◈ DISPOSED IN TRASH 🗑️")
                 self._over_open = False
                 self._over_trash = False
@@ -701,7 +697,7 @@ class HudCanvas(QWidget):
         self.update()
 
     def set_sleep_mode(self, sleeping: bool) -> None:
-        """Toggle low-power standby mode on the HUD canvas with smooth Vanguard Titan eye animation."""
+        """Toggle low-power standby mode on the HUD canvas with smooth eye animation."""
         self.sleeping = bool(sleeping)
         now = time.time()
         if self.sleeping:
@@ -889,7 +885,7 @@ class HudCanvas(QWidget):
         self._amp_disp += (self._live_amp - self._amp_disp) * 0.45
         amp = self._amp_disp
 
-        # ── BT-7274 Titan Optic Lifelike Eye Dynamics ─────────────────────────
+        # ── Hexvert unit Optic Lifelike Eye Dynamics ─────────────────────────
         if not self.sleeping:
             # 1. Periodic mechanical sensor shutter flutter/blink (every 8-14s)
             if now >= getattr(self, '_next_blink_t', 0.0):
@@ -904,7 +900,7 @@ class HudCanvas(QWidget):
             else:
                 self._eye_blink = 1.0
 
-            # 2. Gaze Targeting: Pilot cursor glance tracking + vocoder micro-tremors when speaking
+            # 2. Gaze Targeting: User cursor glance tracking + vocoder micro-tremors when speaking
             if getattr(self, '_mouse_pos', None) is not None:
                 mx, my = self._mouse_pos
                 W, H = self.width(), self.height()
@@ -942,10 +938,10 @@ class HudCanvas(QWidget):
         if self._drag_card:
             self._drag_card['x'] += (self._target_drag_x - self._drag_card['x']) * 0.40
             self._drag_card['y'] += (self._target_drag_y - self._drag_card['y']) * 0.40
-        # Integrated phase & Vanguard Titan Optic Servo Dynamics
+        # Integrated phase & optic Servo Dynamics
         self._core_phase += min(0.10, max(0.0, dt))
         if not self.sleeping:
-            # Discrete stepped autofocus adjustments (Titanfall 2 Vanguard mechanics)
+            # Discrete stepped autofocus adjustments (like a camera lens settling)
             if now >= self._next_autofocus_t:
                 if self.speaking or amp > 0.05:
                     step_delay = random.uniform(0.6, 1.8)
@@ -968,7 +964,7 @@ class HudCanvas(QWidget):
             self._servo_vel *= (damping ** (dt * 60.0))
             self._servo_angle = (self._servo_angle + self._servo_vel * dt) % 360.0
 
-            # Vocoder audio jitter when BT is speaking
+            # Vocoder audio jitter when Hexvert is speaking
             if self.speaking or amp > 0.04:
                 self._servo_angle += random.uniform(-0.6, 0.6) * amp
             self._eye_rot = self._servo_angle
@@ -1050,16 +1046,16 @@ class HudCanvas(QWidget):
 
 
 
-    def set_titan(self, titan_id: str) -> None:
-        """Switch HudCanvas active Titan chassis optic, backdrop, badge, directives & emblem."""
+    def set_unit(self, unit_id: str) -> None:
+        """Switch HudCanvas active unit optic, backdrop, badge, directives & emblem."""
         try:
-            from core.titan_modes import get_titan
-            ch = get_titan(titan_id)
-            self._titan_id = ch.titan_id
+            from core.unit_modes import get_unit
+            ch = get_unit(unit_id)
+            self._unit_id = ch.unit_id
             self._assistant_name = ch.hud_name
         except Exception:
-            self._titan_id = str(titan_id or "vanguard").strip().lower()
-        self._titan_fade = 0.25
+            self._unit_id = str(unit_id or "hexvert").strip().lower()
+        self._unit_fade = 0.25
         self.update()
 
     def set_upgrade_tier(self, tier: int) -> None:
@@ -1075,37 +1071,33 @@ class HudCanvas(QWidget):
         cx = W / 2.0
         eye_cy = H * 0.43
 
-        from core.titan_modes import get_titan
-        from core.titan_optics import paint_titan_backdrop, paint_titan_emblem, paint_titan_optic
-        ch = get_titan(getattr(self, "_titan_id", "vanguard"))
+        from core.unit_modes import get_unit
+        from core.unit_optics import paint_unit_backdrop, paint_unit_emblem, paint_unit_optic
+        ch = get_unit(getattr(self, "_unit_id", "hexvert"))
         pri_hex = ch.palette.primary
         sec_hex = ch.palette.secondary
         bg_hex = ch.palette.bg
         brd_hex = ch.palette.border
         pri_qc = QColor(pri_hex)
         sec_qc = QColor(sec_hex)
-        self._titan_fade = min(1.0, float(getattr(self, "_titan_fade", 1.0)) + 0.14)
+        self._unit_fade = min(1.0, float(getattr(self, "_unit_fade", 1.0)) + 0.14)
 
-        # 1. Dynamic per-Titan background fill & geometric watermark (no blue behind Scorch/Ronin/etc.)
-        paint_titan_backdrop(p, ch.titan_id, float(W), float(H), float(self._core_phase))
-        if ch.titan_id == "vanguard" and getattr(self, "_bg_pix", None) and not self._bg_pix.isNull():
-            p.setOpacity(0.32)
-            p.drawPixmap(self.rect(), self._bg_pix)
-            p.setOpacity(1.0)
+        # 1. Dynamic per-unit background fill & geometric watermark (no blue behind Kiln/Dart/etc.)
+        paint_unit_backdrop(p, ch.unit_id, float(W), float(H), float(self._core_phase))
 
         # 2. Outer cyber border
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(brd_hex), 1.6))
         p.drawRoundedRect(QRectF(1, 1, W - 2, H - 2), 10, 10)
 
-        # 3. Top Header Bar: CHASSIS: {NAME} // {CLASS}   ///
+        # 3. Top Header Bar: UNIT: {NAME} // {CLASS}   ///
         p.setPen(QPen(pri_qc, 1.2))
         p.drawLine(QPointF(12, 14), QPointF(18, 14))
         p.drawLine(QPointF(12, 14), QPointF(12, 22))
         p.drawLine(QPointF(W - 12, 14), QPointF(W - 18, 14))
         p.drawLine(QPointF(W - 12, 14), QPointF(W - 12, 22))
 
-        badge_text = ch.chassis_badge
+        badge_text = ch.badge_text
         badge_w = max(240, min(360, len(badge_text) * 8 + 30))
         hdr_rect = QRectF(18, 10, badge_w, 22)
         p.setPen(QPen(QColor(brd_hex), 1.2))
@@ -1130,13 +1122,13 @@ class HudCanvas(QWidget):
         # Standby dormant breathing reactor pulse (period ~3.5s)
         standby_breath = 0.65 + 0.35 * math.sin(now * 1.8)
 
-        # Dynamic Primary HUD Color: blends from active Titan primary to Standby Amber (#ffaa00)
+        # Dynamic Primary HUD Color: blends from active unit primary to Standby Amber (#ffaa00)
         c_r = int(pri_qc.red() * eye_open + 255 * (1.0 - eye_open))
         c_g = int(pri_qc.green() * eye_open + 170 * (1.0 - eye_open))
         c_b = int(pri_qc.blue() * eye_open + 0 * (1.0 - eye_open))
         hud_pri = QColor(c_r, c_g, c_b)
 
-        # Voice-Reactive Talking Modulation (shared across all 8 Titan optics)
+        # Voice-Reactive Talking Modulation (shared across all 8 unit optics)
         amp = self._amp_disp
         is_talking = (self.speaking and not self.sleeping) or (amp > 0.025 and not self.sleeping)
         speech_amp = amp if is_talking else 0.0
@@ -1147,12 +1139,12 @@ class HudCanvas(QWidget):
         # Reticle opacity dimming in standby
         reticle_dim = 0.40 + 0.60 * eye_open
 
-        # Smooth iris/fade transition when switching Titans
+        # Smooth iris/fade transition when switching units
         p.save()
-        p.setOpacity(self._titan_fade)
+        p.setOpacity(self._unit_fade)
 
-        if ch.optic_style != "armored_iris":
-            # Distinct geometric optic renderers for Ion, Scorch, Northstar, Ronin, Tone, Legion, Monarch
+        if ch.optic_style != "aperture":
+            # Distinct geometric optic renderers for Prism, Kiln, Quill, Dart, Tempo, Anvil, Loom
             optic_state = "ALERT" if self.state == "ALERT" else (
                 "SPEAKING" if self.speaking else (
                     "THINKING" if self.state in ("THINKING", "PROCESSING") else (
@@ -1160,8 +1152,8 @@ class HudCanvas(QWidget):
                     )
                 )
             )
-            paint_titan_optic(
-                p, ch.titan_id, cx, eye_cy, r,
+            paint_unit_optic(
+                p, ch.unit_id, cx, eye_cy, r,
                 state=optic_state,
                 eye_open=eye_open,
                 speech_amp=speech_amp,
@@ -1174,7 +1166,7 @@ class HudCanvas(QWidget):
             )
             p.restore()
         else:
-            # Cardinal Crosshairs (Vanguard BT-7274 armored circular iris)
+            # Cardinal Crosshairs (Hexvert armored circular iris)
             ch_dist = r * 1.13
             p.setPen(QPen(QColor(c_r, c_g, c_b, int(255 * reticle_dim)), 1.5))
             for ang in (0, 90, 180, 270):
@@ -1184,8 +1176,8 @@ class HudCanvas(QWidget):
                 p.drawLine(QPointF(px - 5, py), QPointF(px + 5, py))
                 p.drawLine(QPointF(px, py - 5), QPointF(px, py + 5))
 
-        # Skip Vanguard-specific concentric rings & 3-blade shutter when rendering another Titan
-        if ch.optic_style == "armored_iris":
+        # Skip these concentric rings & 3-blade shutter when rendering another unit
+        if ch.optic_style == "aperture":
             # Outermost Segmented Arc Ring (dimmed in standby)
             p.setPen(QPen(QColor(c_r, c_g, c_b, int(230 * reticle_dim)), 2.2))
             for a_deg in (15, 105, 195, 285):
@@ -1316,7 +1308,7 @@ class HudCanvas(QWidget):
                     gx += math.sin(now * 48.0) * speech_amp * 2.2
                     gy += math.cos(now * 40.0) * speech_amp * 1.6
 
-                # Acoustic Resonance Shockwaves (Titanfall 2 Voice Wavefronts radiating in lens)
+                # Acoustic Resonance Shockwaves (voice wavefronts radiating in the lens)
                 if speech_amp > 0.02 and eye_open > 0.10:
                     for wave_i in range(3):
                         wave_phase = (now * 2.8 + wave_i * 0.33) % 1.0
@@ -1332,7 +1324,7 @@ class HudCanvas(QWidget):
                 p.setPen(QPen(QColor(166, 247, 255, int(180 * eye_open)), 1.2))
                 p.drawEllipse(QRectF(cx - r_collim, eye_cy - r_collim, r_collim * 2, r_collim * 2))
 
-                # 6 Rotating Collimator Micro-Prism Marks (Vanguard Optic Stepper Accents)
+                # 6 Rotating Collimator Micro-Prism Marks
                 for pi in range(6):
                     p_ang = math.radians(pi * 60.0 - servo_ang * 0.6)
                     px1 = cx + math.cos(p_ang) * (r_collim - 3.5)
@@ -1358,7 +1350,7 @@ class HudCanvas(QWidget):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.drawEllipse(QRectF(cx + gx - r_diode, eye_cy + gy - r_diode, r_diode * 2, r_diode * 2))
 
-                # Horizontal Anamorphic Optic Lens Flare (Signature Titanfall 2 Lens Beam)
+                # Horizontal Anamorphic Optic Lens Flare 
                 if eye_open > 0.15:
                     flare_w = r_shutter * (1.45 + speech_amp * 1.3 + wake_flash * 1.1)
                     flare_h = max(2.5, 3.8 + speech_amp * 7.0 + wake_flash * 7.5)
@@ -1398,11 +1390,11 @@ class HudCanvas(QWidget):
                 p.setClipPath(shutter_blades)
 
                 # Titanium plate metallic surface
-                g_titan = QRadialGradient(cx, eye_cy, r_shutter)
-                g_titan.setColorAt(0.00, QColor(24, 34, 48, 255))
-                g_titan.setColorAt(0.70, QColor(14, 22, 32, 255))
-                g_titan.setColorAt(1.00, QColor(8, 12, 18, 255))
-                p.setBrush(QBrush(g_titan))
+                g_plate = QRadialGradient(cx, eye_cy, r_shutter)
+                g_plate.setColorAt(0.00, QColor(24, 34, 48, 255))
+                g_plate.setColorAt(0.70, QColor(14, 22, 32, 255))
+                g_plate.setColorAt(1.00, QColor(8, 12, 18, 255))
+                p.setBrush(QBrush(g_plate))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.drawEllipse(QRectF(cx - r_shutter, eye_cy - r_shutter, r_shutter * 2, r_shutter * 2))
 
@@ -1512,7 +1504,7 @@ class HudCanvas(QWidget):
             gb_bg = qcol(C.PANEL2, int(min(1.0, self.gesture_banner_alpha) * 220))
             p.setPen(QPen(gb_col, 1.2))
             p.setBrush(QBrush(gb_bg))
-            gb_rect = QRectF(cx - 150, 18, 300, 28)
+            gb_rect = QRectF(cx - 150, 38, 300, 28)
             p.drawRoundedRect(gb_rect, 6, 6)
             p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
             p.drawText(gb_rect, Qt.AlignmentFlag.AlignCenter, self.gesture_banner_text)
@@ -1650,16 +1642,16 @@ class HudCanvas(QWidget):
                 p.drawRoundedRect(QRectF(bx_l, sy - hgt / 2.0, bw, hgt), 1.5, 1.5)
                 p.drawRoundedRect(QRectF(bx_r, sy - hgt / 2.0, bw, hgt), 1.5, 1.5)
 
-        # 6. Bottom Chassis Directives (Left) — unique 3 lines per Titan
+        # 6. Bottom Unit Directives (Left) — unique 3 lines per unit
         p.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         p.setPen(QPen(sec_qc, 1))
         prot_y = H - 58
         for d_idx, d_line in enumerate(ch.directives[:3]):
             p.drawText(QRectF(22, prot_y + d_idx * 16, 340, 16), Qt.AlignmentFlag.AlignLeft, f">> {d_line}")
 
-        # 7. Bottom Right Dynamic Titan Crest/Emblem (strictly transparent vector)
-        _srs_sz = 66.0
-        paint_titan_emblem(p, QRectF(float(W) - _srs_sz - 18.0, float(H) - _srs_sz - 16.0, _srs_sz, _srs_sz), ch.titan_id)
+        # 7. Bottom Right Dynamic unit Crest/Emblem (strictly transparent vector)
+        emblem = 66.0
+        paint_unit_emblem(p, QRectF(float(W) - emblem - 18.0, float(H) - emblem - 16.0, emblem, emblem), ch.unit_id)
 
         p.end()   # end deterministically so the backing store never flushes an active painter
 
@@ -2659,7 +2651,7 @@ class MediaPlayerCard(QWidget):
             finally:
                 self._poll_inflight = False
 
-        threading.Thread(target=_worker, name="bt-media-poll", daemon=True).start()
+        threading.Thread(target=_worker, name="hexvert-media-poll", daemon=True).start()
 
     def _run_action(self, action: str) -> None:
         if self._ctrl is None:
@@ -2679,7 +2671,7 @@ class MediaPlayerCard(QWidget):
             except Exception:
                 pass
 
-        threading.Thread(target=_do, name="bt-media-cmd", daemon=True).start()
+        threading.Thread(target=_do, name="hexvert-media-cmd", daemon=True).start()
 
     def _on_seek(self, pos_sec: float) -> None:
         if self._ctrl is None:
@@ -2696,7 +2688,7 @@ class MediaPlayerCard(QWidget):
             except Exception:
                 pass
 
-        threading.Thread(target=_do, name="bt-media-seek", daemon=True).start()
+        threading.Thread(target=_do, name="hexvert-media-seek", daemon=True).start()
 
     def _on_toggle_mute(self) -> None:
         if self._ctrl is None or not self._last_state or not self._last_state.active:
@@ -2818,8 +2810,8 @@ class MediaPlayerCard(QWidget):
             self._vol_btn.setToolTip("Mute / Unmute system audio")
 
 
-_SHOW_BT_DEFAULT_PROMPT = "Describe what I'm showing you clearly and concisely."
-_SHOW_BT_HOTKEY = "Ctrl+Shift+B"
+_SHOW_HEXVERT_DEFAULT_PROMPT = "Describe what I'm showing you clearly and concisely."
+_SHOW_HEXVERT_HOTKEY = "Ctrl+Shift+B"
 
 
 class _EyeCamIcon(QWidget):
@@ -2854,7 +2846,7 @@ class _EyeCamIcon(QWidget):
 
 
 class _PillToggle(QPushButton):
-    """Compact sleek ON/OFF pill toggle matching BT-7274's dark-cyan theme."""
+    """Compact sleek ON/OFF pill toggle matching Hexvert's dark-cyan theme."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -2888,8 +2880,8 @@ class _PillToggle(QPushButton):
         p.end()
 
 
-class ShowBTPreviewDialog(QWidget):
-    """Compact dark-cyan confirmation overlay for a single Show BT webcam snapshot."""
+class ShowHexvertPreviewDialog(QWidget):
+    """Compact dark-cyan confirmation overlay for a single Show Hexvert webcam snapshot."""
 
     send_requested = pyqtSignal(bytes, str, str)  # (jpg_bytes, mime, prompt)
     cancelled = pyqtSignal()
@@ -2897,10 +2889,10 @@ class ShowBTPreviewDialog(QWidget):
     def __init__(self, jpg_bytes: bytes, parent=None):
         super().__init__(parent)
         self._jpg_bytes = jpg_bytes
-        self.setObjectName("ShowBTOverlay")
+        self.setObjectName("ShowHexvertOverlay")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet("""
-            QWidget#ShowBTOverlay {
+            QWidget#ShowHexvertOverlay {
                 background: #020d18;
                 border: 1px solid rgba(0, 229, 255, 0.55);
                 border-radius: 10px;
@@ -2915,7 +2907,7 @@ class ShowBTPreviewDialog(QWidget):
         hdr = QHBoxLayout()
         hdr.setSpacing(6)
         hdr.addWidget(_EyeCamIcon(15, "#00e5ff"))
-        t = QLabel("SHOW BT — SNAPSHOT")
+        t = QLabel("SHOW Hexvert — SNAPSHOT")
         t.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         t.setStyleSheet("color: #00e5ff; background: transparent; border: none; letter-spacing: 0.8px;")
         hdr.addWidget(t)
@@ -2959,7 +2951,7 @@ class ShowBTPreviewDialog(QWidget):
         lay.addWidget(img_lbl)
 
         self._prompt_in = QLineEdit()
-        self._prompt_in.setPlaceholderText(_SHOW_BT_DEFAULT_PROMPT)
+        self._prompt_in.setPlaceholderText(_SHOW_HEXVERT_DEFAULT_PROMPT)
         self._prompt_in.setFixedHeight(28)
         self._prompt_in.setFont(QFont("Segoe UI", 8))
         self._prompt_in.setStyleSheet("""
@@ -2991,7 +2983,7 @@ class ShowBTPreviewDialog(QWidget):
         cancel_btn.clicked.connect(self._on_cancel)
         btns.addWidget(cancel_btn, 1)
 
-        send_btn = QPushButton("SEND TO BT")
+        send_btn = QPushButton("SEND TO Hexvert")
         send_btn.setFixedHeight(28)
         send_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -3013,7 +3005,7 @@ class ShowBTPreviewDialog(QWidget):
         super().keyPressEvent(event)
 
     def _on_send(self) -> None:
-        prompt = self._prompt_in.text().strip() or _SHOW_BT_DEFAULT_PROMPT
+        prompt = self._prompt_in.text().strip() or _SHOW_HEXVERT_DEFAULT_PROMPT
         self.send_requested.emit(self._jpg_bytes, "image/jpeg", prompt)
         self.hide()
         self.deleteLater()
@@ -3055,10 +3047,10 @@ class _LiveHudIcon(QWidget):
 class VisionControlsCard(QWidget):
     """Compact dark-cyan VISION CONTROLS card placed directly below the Media Player."""
 
-    show_bt_clicked = pyqtSignal()
+    show_hexvert_clicked = pyqtSignal()
     live_hud_clicked = pyqtSignal()
     auto_pause_toggled = pyqtSignal(bool)
-    pilot_lock_toggled = pyqtSignal(bool)
+    owner_lock_toggled = pyqtSignal(bool)
     _status_sig = pyqtSignal(str)
     _live_hud_sig = pyqtSignal(str, str)
 
@@ -3095,7 +3087,7 @@ class VisionControlsCard(QWidget):
         self._live_hud_btn = QPushButton()
         self._live_hud_btn.setFixedHeight(30)
         self._live_hud_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._live_hud_btn.setToolTip("Open / close mirrored Live Camera HUD (shares camera with Gestures, Auto-Pause & Show BT)")
+        self._live_hud_btn.setToolTip("Open / close mirrored Live Camera HUD (shares camera with Gestures, Auto-Pause & Show Hexvert)")
         self._live_hud_btn.setStyleSheet("""
             QPushButton {
                 background: rgba(4, 22, 36, 190);
@@ -3133,11 +3125,11 @@ class VisionControlsCard(QWidget):
         self._live_hud_btn.clicked.connect(self.live_hud_clicked.emit)
         lay.addWidget(self._live_hud_btn)
 
-        # Prominent SHOW BT button + hotkey pill (middle)
+        # Prominent SHOW Hexvert button + hotkey pill (middle)
         self._show_btn = QPushButton()
         self._show_btn.setFixedHeight(32)
         self._show_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._show_btn.setToolTip(f"Snap 1 un-mirrored IRL webcam frame to show BT ({_SHOW_BT_HOTKEY})")
+        self._show_btn.setToolTip(f"Snap 1 un-mirrored IRL webcam frame to show Hexvert ({_SHOW_HEXVERT_HOTKEY})")
         self._show_btn.setStyleSheet("""
             QPushButton {
                 background: rgba(0, 229, 255, 0.14);
@@ -3161,7 +3153,7 @@ class VisionControlsCard(QWidget):
         sb_lay.setContentsMargins(8, 0, 6, 0)
         sb_lay.setSpacing(6)
         sb_lay.addWidget(_EyeCamIcon(15, "#ffffff"))
-        sb_txt = QLabel("SHOW BT")
+        sb_txt = QLabel("SHOW Hexvert")
         sb_txt.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         sb_txt.setStyleSheet("color: #ffffff; background: transparent; border: none; letter-spacing: 0.6px;")
         self._show_btn_txt = sb_txt
@@ -3184,7 +3176,7 @@ class VisionControlsCard(QWidget):
         hk_pill.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         sb_txt.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         sb_lay.addWidget(hk_pill, 0, Qt.AlignmentFlag.AlignVCenter)
-        self._show_btn.clicked.connect(self.show_bt_clicked.emit)
+        self._show_btn.clicked.connect(self.show_hexvert_clicked.emit)
         lay.addWidget(self._show_btn)
 
         # AUTO-PAUSE toggle row
@@ -3214,7 +3206,7 @@ class VisionControlsCard(QWidget):
         ap_row.addWidget(self._ap_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addLayout(ap_row)
 
-        # PILOT LOCK toggle row
+        # OWNER LOCK toggle row
         pl_row = QHBoxLayout()
         pl_row.setContentsMargins(1, 0, 0, 0)
         pl_row.setSpacing(6)
@@ -3226,7 +3218,7 @@ class VisionControlsCard(QWidget):
         pt_lay.setContentsMargins(0, 0, 0, 0)
         pt_lay.setSpacing(0)
 
-        pl_title = QLabel("PILOT LOCK")
+        pl_title = QLabel("OWNER LOCK")
         pl_title.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         pl_title.setStyleSheet("color: #cceff8; background: transparent; border: none;")
         pt_lay.addWidget(pl_title)
@@ -3239,11 +3231,11 @@ class VisionControlsCard(QWidget):
 
         self._pl_toggle = _PillToggle()
         self._pl_toggle.setToolTip(
-            "Pilot Lock: only the first locked face can use hand gestures.\n"
+            "Owner Lock: only the first locked face can use hand gestures.\n"
             "Turn off to let any hand control gestures."
         )
         self._pl_toggle.setChecked(True)
-        self._pl_toggle.toggled.connect(self._on_pilot_lock_toggle)
+        self._pl_toggle.toggled.connect(self._on_owner_lock_toggle)
         pl_row.addWidget(self._pl_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addLayout(pl_row)
 
@@ -3257,17 +3249,17 @@ class VisionControlsCard(QWidget):
             if label:
                 self._show_btn_txt.setText(label)
             else:
-                self._show_btn_txt.setText("CAPTURING..." if busy else "SHOW BT")
+                self._show_btn_txt.setText("CAPTURING..." if busy else "SHOW Hexvert")
 
-    def set_show_bt_status(self, label: str) -> None:
+    def set_show_hexvert_status(self, label: str) -> None:
         if hasattr(self, "_show_btn_txt"):
-            self._show_btn_txt.setText(label or "SHOW BT")
+            self._show_btn_txt.setText(label or "SHOW Hexvert")
 
-    def _on_pilot_lock_toggle(self, checked: bool) -> None:
-        self._apply_pilot_lock_label(bool(checked))
-        self.pilot_lock_toggled.emit(bool(checked))
+    def _on_owner_lock_toggle(self, checked: bool) -> None:
+        self._apply_owner_lock_label(bool(checked))
+        self.owner_lock_toggled.emit(bool(checked))
 
-    def _apply_pilot_lock_label(self, enabled: bool) -> None:
+    def _apply_owner_lock_label(self, enabled: bool) -> None:
         if enabled:
             self._pl_status.setText("ON")
             self._pl_status.setStyleSheet("color: #00ff88; background: transparent; border: none;")
@@ -3275,17 +3267,17 @@ class VisionControlsCard(QWidget):
             self._pl_status.setText("OFF")
             self._pl_status.setStyleSheet("color: #5a8fa8; background: transparent; border: none;")
 
-    def set_pilot_lock_state(self, enabled: bool, emit: bool = False) -> None:
-        """Update the Pilot Lock toggle without feedback loops."""
+    def set_owner_lock_state(self, enabled: bool, emit: bool = False) -> None:
+        """Update the Owner Lock toggle without feedback loops."""
         enabled = bool(enabled)
         self._pl_toggle.blockSignals(True)
         self._pl_toggle.setChecked(enabled)
         self._pl_toggle.blockSignals(False)
-        self._apply_pilot_lock_label(enabled)
+        self._apply_owner_lock_label(enabled)
         if emit:
-            self.pilot_lock_toggled.emit(enabled)
+            self.owner_lock_toggled.emit(enabled)
 
-    def pilot_lock_enabled(self) -> bool:
+    def owner_lock_enabled(self) -> bool:
         return bool(self._pl_toggle.isChecked())
 
     def set_live_hud_state(self, state: str, tooltip: str = "") -> None:
@@ -3353,7 +3345,7 @@ class VisionControlsCard(QWidget):
         if tooltip:
             self._live_hud_btn.setToolTip(tooltip)
         else:
-            self._live_hud_btn.setToolTip("Open / close mirrored Live Camera HUD (shares camera with Gestures, Auto-Pause & Show BT)")
+            self._live_hud_btn.setToolTip("Open / close mirrored Live Camera HUD (shares camera with Gestures, Auto-Pause & Show Hexvert)")
 
     def set_busy(self, busy: bool, label: str = "") -> None:
         self._show_btn.setEnabled(not busy)
@@ -3361,11 +3353,11 @@ class VisionControlsCard(QWidget):
             if label:
                 self._show_btn_txt.setText(label)
             else:
-                self._show_btn_txt.setText("CAPTURING..." if busy else "SHOW BT")
+                self._show_btn_txt.setText("CAPTURING..." if busy else "SHOW Hexvert")
 
-    def set_show_bt_status(self, label: str) -> None:
+    def set_show_hexvert_status(self, label: str) -> None:
         if hasattr(self, "_show_btn_txt"):
-            self._show_btn_txt.setText(label or "SHOW BT")
+            self._show_btn_txt.setText(label or "SHOW Hexvert")
 
     def set_status(self, text: str) -> None:
         self._status_sig.emit(text or "OFF")
@@ -3388,132 +3380,26 @@ class VisionControlsCard(QWidget):
 
 
 
-# ── Authentic Titanfall SRS Geometric Triangle-Chevron Emblem (Transparent Vector) ──
-SRS_EMBLEM_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
-  <defs>
-    <linearGradient id="srsBlade" x1="28" y1="26" x2="228" y2="218" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#e8fcff"/>
-      <stop offset="32%" stop-color="#00e5ff"/>
-      <stop offset="100%" stop-color="#009bb3"/>
-    </linearGradient>
-    <linearGradient id="srsChevron" x1="128" y1="86" x2="128" y2="218" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="55%" stop-color="#8bf3ff"/>
-      <stop offset="100%" stop-color="#00d8f5"/>
-    </linearGradient>
-    <linearGradient id="srsBar" x1="60" y1="196" x2="196" y2="216" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#00bcd4"/>
-      <stop offset="50%" stop-color="#00e5ff"/>
-      <stop offset="100%" stop-color="#009bb3"/>
-    </linearGradient>
-  </defs>
-  <polygon points="108,34 10,218 16,218 114,34" fill="#00e5ff" fill-opacity="0.78"/>
-  <polygon points="148,34 246,218 240,218 142,34" fill="#00e5ff" fill-opacity="0.78"/>
-  <polygon points="118,24 125,24 125,84 53,218 24,218" fill="url(#srsBlade)"/>
-  <polygon points="138,24 131,24 131,84 203,218 232,218" fill="url(#srsBlade)"/>
-  <polygon points="73,196 116,196 105,218 61,218" fill="url(#srsBar)"/>
-  <polygon points="183,196 140,196 151,218 195,218" fill="url(#srsBar)"/>
-  <polygon points="128,100 172,182 150,182 128,140 106,182 84,182" fill="url(#srsChevron)"/>
-  <polygon points="128,156 141,182 115,182" fill="#ffffff" fill-opacity="0.96"/>
-  <polygon points="128,192 138,207 128,218 118,207" fill="#e8fcff" fill-opacity="0.94"/>
-</svg>"""
+class _EmblemWidget(QWidget):
+    """Crisp vector unit crest/emblem with strictly transparent background."""
 
-_SRS_SVG_RENDERER = None
-_SRS_SVG_CHECKED = False
-
-
-def _get_srs_svg_renderer():
-    global _SRS_SVG_RENDERER, _SRS_SVG_CHECKED
-    if not _SRS_SVG_CHECKED:
-        _SRS_SVG_CHECKED = True
-        try:
-            from PyQt6.QtCore import QByteArray
-            from PyQt6.QtSvg import QSvgRenderer
-            r = QSvgRenderer(QByteArray(SRS_EMBLEM_SVG.encode("utf-8")))
-            if r.isValid():
-                _SRS_SVG_RENDERER = r
-        except Exception:
-            _SRS_SVG_RENDERER = None
-    return _SRS_SVG_RENDERER
-
-
-def _render_srs_emblem(p: QPainter, rect: QRectF) -> None:
-    """Render the strictly transparent Titanfall SRS geometric triangle-chevron emblem."""
-    renderer = _get_srs_svg_renderer()
-    if renderer is not None:
-        renderer.render(p, rect)
-        return
-    # Pure QPainter vector fallback matching SRS_EMBLEM_SVG exactly (zero QtSvg dependency)
-    from PyQt6.QtGui import QPolygonF
-    sx = rect.width() / 256.0
-    sy = rect.height() / 256.0
-    ox, oy = rect.x(), rect.y()
-
-    def poly(pts):
-        return QPolygonF([QPointF(ox + x * sx, oy + y * sy) for x, y in pts])
-
-    p.save()
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    p.setPen(Qt.PenStyle.NoPen)
-
-    g_blade = QLinearGradient(ox + 28 * sx, oy + 26 * sy, ox + 228 * sx, oy + 218 * sy)
-    g_blade.setColorAt(0.0, QColor("#e8fcff"))
-    g_blade.setColorAt(0.32, QColor("#00e5ff"))
-    g_blade.setColorAt(1.0, QColor("#009bb3"))
-
-    g_chev = QLinearGradient(ox + 128 * sx, oy + 86 * sy, ox + 128 * sx, oy + 218 * sy)
-    g_chev.setColorAt(0.0, QColor("#ffffff"))
-    g_chev.setColorAt(0.55, QColor("#8bf3ff"))
-    g_chev.setColorAt(1.0, QColor("#00d8f5"))
-
-    g_bar = QLinearGradient(ox + 60 * sx, oy + 196 * sy, ox + 196 * sx, oy + 216 * sy)
-    g_bar.setColorAt(0.0, QColor("#00bcd4"))
-    g_bar.setColorAt(0.5, QColor("#00e5ff"))
-    g_bar.setColorAt(1.0, QColor("#009bb3"))
-
-    p.setBrush(QBrush(QColor(0, 229, 255, 199)))
-    p.drawPolygon(poly([(108, 34), (10, 218), (16, 218), (114, 34)]))
-    p.drawPolygon(poly([(148, 34), (246, 218), (240, 218), (142, 34)]))
-
-    p.setBrush(QBrush(g_blade))
-    p.drawPolygon(poly([(118, 24), (125, 24), (125, 84), (53, 218), (24, 218)]))
-    p.drawPolygon(poly([(138, 24), (131, 24), (131, 84), (203, 218), (232, 218)]))
-
-    p.setBrush(QBrush(g_bar))
-    p.drawPolygon(poly([(73, 196), (116, 196), (105, 218), (61, 218)]))
-    p.drawPolygon(poly([(183, 196), (140, 196), (151, 218), (195, 218)]))
-
-    p.setBrush(QBrush(g_chev))
-    p.drawPolygon(poly([(128, 100), (172, 182), (150, 182), (128, 140), (106, 182), (84, 182)]))
-
-    p.setBrush(QBrush(QColor(255, 255, 255, 245)))
-    p.drawPolygon(poly([(128, 156), (141, 182), (115, 182)]))
-
-    p.setBrush(QBrush(QColor(232, 252, 255, 240)))
-    p.drawPolygon(poly([(128, 192), (138, 207), (128, 218), (118, 207)]))
-    p.restore()
-
-
-class _SrsEmblemWidget(QWidget):
-    """Crisp vector Titan crest/emblem with strictly transparent background."""
-
-    def __init__(self, size: int = 22, parent=None, titan_id: str = ""):
+    def __init__(self, size: int = 22, parent=None, unit_id: str = ""):
         super().__init__(parent)
         self._size = int(size)
-        if not titan_id:
+        if not unit_id:
             try:
-                from core.titan_modes import get_titan_manager
-                titan_id = get_titan_manager().active_id
+                from core.unit_modes import get_unit_manager
+                unit_id = get_unit_manager().active_id
             except Exception:
-                titan_id = "vanguard"
-        self._titan_id = titan_id
+                unit_id = "hexvert"
+        self._unit_id = unit_id
         self.setFixedSize(self._size, self._size)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setStyleSheet("background: transparent; border: none;")
 
-    def set_titan(self, titan_id: str) -> None:
-        self._titan_id = str(titan_id or "vanguard").strip().lower()
+    def set_unit(self, unit_id: str) -> None:
+        self._unit_id = str(unit_id or "hexvert").strip().lower()
         self.update()
 
     def paintEvent(self, _):
@@ -3523,11 +3409,8 @@ class _SrsEmblemWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         s = float(min(self.width(), self.height()))
-        try:
-            from core.titan_optics import paint_titan_emblem
-            paint_titan_emblem(p, QRectF(0.0, 0.0, s, s), self._titan_id)
-        except Exception:
-            _render_srs_emblem(p, QRectF(0.0, 0.0, s, s))
+        from core.unit_optics import paint_unit_emblem
+        paint_unit_emblem(p, QRectF(0.0, 0.0, s, s), self._unit_id)
         p.end()
 
 
@@ -3541,21 +3424,21 @@ class CustomTitleBar(QWidget):
         self._drag_pos = None
 
         try:
-            from core.titan_modes import get_titan_manager
-            _ch = get_titan_manager().active
-            _tid = _ch.titan_id
+            from core.unit_modes import get_unit_manager
+            _ch = get_unit_manager().active
+            _tid = _ch.unit_id
             if not title:
                 title = _ch.titlebar_text
         except Exception:
-            _tid = "vanguard"
+            _tid = "hexvert"
             if not title:
-                title = "SRS // BT-7274 — ONLINE"
+                title = "Hexvert — ONLINE"
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(10, 0, 10, 0)
         lay.setSpacing(8)
 
-        self._emblem = _SrsEmblemWidget(22, titan_id=_tid)
+        self._emblem = _EmblemWidget(22, unit_id=_tid)
         lay.addWidget(self._emblem)
 
         self._title_lbl = QLabel(title)
@@ -3565,7 +3448,7 @@ class CustomTitleBar(QWidget):
         lay.addWidget(self._title_lbl)
         lay.addStretch()
 
-        # Quick header controls: Titan Switcher, Tasks Drawer Badge, Privacy Pill, Mini-HUD
+        # Quick header controls: unit Switcher, Tasks Drawer Badge, Privacy Pill, Mini-HUD
         self.header_controls_lay = QHBoxLayout()
         self.header_controls_lay.setContentsMargins(0, 0, 4, 0)
         self.header_controls_lay.setSpacing(6)
@@ -3592,17 +3475,17 @@ class CustomTitleBar(QWidget):
         if hasattr(self, "_title_lbl"):
             self._title_lbl.setText(text)
 
-    def set_titan(self, chassis) -> None:
+    def set_unit(self, unit) -> None:
         try:
-            self.set_title(chassis.titlebar_text)
-            self._emblem.set_titan(chassis.titan_id)
+            self.set_title(unit.titlebar_text)
+            self._emblem.set_unit(unit.unit_id)
             self.setStyleSheet(
-                f"background: {chassis.palette.bg}; border-bottom: 1px solid {chassis.palette.border};"
+                f"background: {unit.palette.bg}; border-bottom: 1px solid {unit.palette.border};"
             )
             b_css = (
-                f"QPushButton {{ background: transparent; color: {chassis.palette.text_muted}; border: none; "
+                f"QPushButton {{ background: transparent; color: {unit.palette.text_muted}; border: none; "
                 f"font-size: 13px; font-weight: bold; width: 28px; height: 22px; }} "
-                f"QPushButton:hover {{ background: {chassis.palette.surface}; color: {chassis.palette.primary}; }}"
+                f"QPushButton:hover {{ background: {unit.palette.surface}; color: {unit.palette.primary}; }}"
             )
             if hasattr(self, "min_btn"):
                 self.min_btn.setStyleSheet(b_css)
@@ -3845,7 +3728,7 @@ class FileDropZone(QWidget):
 
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select a file for BT-7274", str(Path.home()),
+            self, "Select a file for Hexvert", str(Path.home()),
             "All Files (*.*);;"
             "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
             "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
@@ -4051,7 +3934,7 @@ class _CameraPreview(QWidget):
 
 class WebcamPIPOverlay(QWidget):
     """
-    Tactical Titanfall 2 PIP & Live Gesture Action HUD Overlay.
+    Camera preview with live hand-gesture feedback.
     Floats at the top center of the screen, staying on top of ALL windows across the desktop,
     providing real-time optical hand tracking telemetry and live action badges.
     """
@@ -4059,7 +3942,7 @@ class WebcamPIPOverlay(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(None)  # Top-level floating window that stays on top across all apps
-        self.setWindowTitle("BT_GESTURE_OVERLAY")
+        self.setWindowTitle("HEXVERT_GESTURE_OVERLAY")
         self.setObjectName("WebcamPIPOverlay")
         self.setWindowFlags(
             Qt.WindowType.Window |
@@ -4100,7 +3983,7 @@ class WebcamPIPOverlay(QWidget):
         dot.setStyleSheet("color: #00ff88; background: transparent;")
         hdr.addWidget(dot)
 
-        title = QLabel("PILOT OPTIC // GESTURE HUD  ⋮⋮")
+        title = QLabel("OWNER OPTIC // GESTURE HUD  ⋮⋮")
         title.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         title.setStyleSheet(f"color: {C.PRI}; background: transparent; letter-spacing: 1px;")
         title.setToolTip("Click and drag anywhere to move. Mouse wheel to adjust opacity.")
@@ -4151,7 +4034,7 @@ class WebcamPIPOverlay(QWidget):
         self.hide()
 
     def show_feedback(self, text: str) -> None:
-        """Update live tactical gesture action text with bright visual flash."""
+        """Update the gesture action text with bright visual flash."""
         self._action_lbl.setText(text)
         if any(k in text for k in ("GESTURE:", "CLICK", "TAB", "PLAY", "NEXT", "PREV", "VOL", "HOLD")):
             self._action_lbl.setStyleSheet("""
@@ -4198,7 +4081,7 @@ class WebcamPIPOverlay(QWidget):
             pass
 
     def _ensure_kwin_top_rule(self, x: int, y: int) -> None:
-        """On KDE Plasma 6 Wayland, pin BT_GESTURE_OVERLAY startup position at top-center, always above all windows, ~20% transparent."""
+        """On KDE Plasma 6 Wayland, pin HEXVERT_GESTURE_OVERLAY startup position at top-center, always above all windows, ~20% transparent."""
         if sys.platform != "linux":
             return
         if os.environ.get("XDG_SESSION_TYPE", "").lower() != "wayland":
@@ -4213,7 +4096,7 @@ class WebcamPIPOverlay(QWidget):
             cfg.optionxform = str
             if cfg_p.exists():
                 cfg.read(str(cfg_p), encoding="utf-8")
-            sec = "bt-7274-live-hud"
+            sec = "hexvert-live-hud"
             if not cfg.has_section("General"):
                 cfg.add_section("General")
             rules_raw = cfg.get("General", "rules", fallback="").strip()
@@ -4225,8 +4108,8 @@ class WebcamPIPOverlay(QWidget):
             if not cfg.has_section(sec):
                 cfg.add_section(sec)
             desired = {
-                "Description": "BT-7274 Live HUD (Top-Center, Always On Top, 20% Transparent)",
-                "title": "BT_GESTURE_OVERLAY",
+                "Description": "Hexvert Live HUD (Top-Center, Always On Top, 20% Transparent)",
+                "title": "HEXVERT_GESTURE_OVERLAY",
                 "titlematch": "1",
                 "types": "1",
                 "above": "true",
@@ -4447,7 +4330,7 @@ class SetupOverlay(QWidget):
             return box, lay
 
         _left = Qt.AlignmentFlag.AlignLeft
-        layout.addWidget(_lbl("◈  CONNECT BT TO AN AI", 13, True))
+        layout.addWidget(_lbl("◈  CONNECT Hexvert TO AN AI", 13, True))
         self._intro_lbl = _lbl("", 9, color=C.TEXT)
         self._intro_lbl.setWordWrap(True)
         layout.addWidget(self._intro_lbl)
@@ -4582,7 +4465,7 @@ class SetupOverlay(QWidget):
         layout.addStretch()
 
         # ── Step 3: start ──
-        self._start_btn = QPushButton("START BT-7274")
+        self._start_btn = QPushButton("START Hexvert")
         self._start_btn.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         self._start_btn.setFixedHeight(38)
         self._start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -4645,13 +4528,13 @@ class SetupOverlay(QWidget):
         needs_key = meta.get("needs_key", True)
         gem = p == "gemini"
         self._intro_lbl.setText(
-            "BT needs a key before it can hear or answer you. A Gemini key is free and takes about a minute."
+            "Hexvert needs a key before it can hear or answer you. A Gemini key is free and takes about a minute."
             if gem else
             ("Paste the key for this provider to start." if needs_key else
              "This AI runs on your own computer, so no key is needed."))
         self._key_title_lbl.setText(
             "2.  PASTE YOUR KEY" if gem else ("PASTE YOUR KEY" if needs_key else "KEY (OPTIONAL)"))
-        self._start_btn.setText("3.  START BT-7274" if gem else "START BT-7274")
+        self._start_btn.setText("3.  START Hexvert" if gem else "START Hexvert")
         self._get_key_btn.setVisible(gem)
         self._live_voice_chk.setVisible(p == "gemini")
         saved_key = get_provider_api_key(p)
@@ -4669,7 +4552,7 @@ class SetupOverlay(QWidget):
             except Exception:
                 res = []
             self._scan_done_sig.emit(res)
-        threading.Thread(target=_worker, daemon=True, name="bt-local-scan").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-local-scan").start()
 
     def _on_scan_finished(self, results: list[dict]):
         self._scan_results = results or []
@@ -4733,7 +4616,7 @@ class SetupOverlay(QWidget):
             from core.ai_router import test_provider_connection
             res = test_provider_connection(p, base_url=url, model=model, api_key=key, timeout=8.0)
             self._test_done_sig.emit(res)
-        threading.Thread(target=_worker, daemon=True, name="bt-test-conn").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-test-conn").start()
 
     def _on_test_finished(self, res):
         self._test_btn.setEnabled(True)
@@ -4867,7 +4750,7 @@ class HueWheel(QWidget):
 
 
 class CustomizeOverlay(QWidget):
-    """Vanguard-Class Titan Cockpit HUD Settings Modal."""
+    """The settings window."""
 
     saved = pyqtSignal(str, str, str, str)   # assistant_name, user_name, ui_color, voice
     _ai_scan_sig = pyqtSignal(object)
@@ -4875,7 +4758,7 @@ class CustomizeOverlay(QWidget):
     _cam_list_sig = pyqtSignal(object)
     _OW, _OH = 700, 640
 
-    def __init__(self, assistant_name="BT-7274", user_name="",
+    def __init__(self, assistant_name="Hexvert", user_name="",
                  ui_color=DEFAULT_UI_COLOR, voice="", pip_enabled=False, gestures_enabled=False,
                  wake_enabled=False, ptt_enabled=False, autostart_enabled=False, brief_enabled=False,
                  parent=None):
@@ -4946,8 +4829,8 @@ class CustomizeOverlay(QWidget):
         t_row.addWidget(gear_lbl)
 
         try:
-            from core.titan_modes import get_titan_manager
-            _cfg_title = f"SETTINGS // {get_titan_manager().active.class_name}"
+            from core.unit_modes import get_unit_manager
+            _cfg_title = f"SETTINGS // {get_unit_manager().active.class_name}"
         except Exception:
             _cfg_title = "SETTINGS"
         title_lbl = QLabel(_cfg_title)
@@ -5056,7 +4939,7 @@ class CustomizeOverlay(QWidget):
         self._build_tab_subsystems()
         self._build_tab_memory()
         self._build_tab_skills()
-        self._build_tab_bt_suite()
+        self._build_tab_suite()
         self._build_tab_routines()
 
         self._switch_tab(0)
@@ -5225,7 +5108,7 @@ class CustomizeOverlay(QWidget):
             self._skills_loaded_once = True
             self._refresh_skills_list()
         elif idx == 8:
-            self._ensure_bt_suite_tab()
+            self._ensure_suite_tab()
 
     # ── Finding a setting ────────────────────────────────────────────────────
 
@@ -5330,12 +5213,12 @@ class CustomizeOverlay(QWidget):
         an_box.addWidget(self._name_input)
         names_row.addLayout(an_box)
 
-        # Pilot name
+        # User name
         pn_box = QVBoxLayout()
         pn_box.setSpacing(3)
         pn_box.addWidget(self._lbl("YOUR NAME", 8))
         self._user_input = QLineEdit(user_name)
-        self._user_input.setPlaceholderText("e.g. Jack Cooper / Sir")
+        self._user_input.setPlaceholderText("e.g. Sam")
         self._user_input.setFixedHeight(30)
         self._user_input.setStyleSheet(self._input_style())
         pn_box.addWidget(self._user_input)
@@ -5347,10 +5230,10 @@ class CustomizeOverlay(QWidget):
         th_row = QHBoxLayout()
         th_row.setSpacing(6)
         presets = [
-            ("🤖 BT-7274 (CYAN)", "#00e5ff"),
-            ("🔴 ULTRON (RED)", "#ff1744"),
-            ("🟢 MATRIX (GREEN)", "#00ff88"),
-            ("🟠 VANGUARD (AMBER)", "#ffaa00"),
+            ("🔵 CYAN", "#00e5ff"),
+            ("🔴 RED", "#ff1744"),
+            ("🟢 GREEN", "#00ff88"),
+            ("🟠 AMBER", "#ffaa00"),
         ]
         for p_label, p_hex in presets:
             pb = QPushButton(p_label)
@@ -5556,7 +5439,7 @@ class CustomizeOverlay(QWidget):
                     self._ai_scan_sig.emit(res)
                 except RuntimeError:
                     pass
-        threading.Thread(target=_w, daemon=True, name="bt-settings-llm-scan").start()
+        threading.Thread(target=_w, daemon=True, name="hexvert-settings-llm-scan").start()
 
     def _ai_on_scan_done(self, results: list[dict]):
         self._ai_scan_running = False
@@ -6047,7 +5930,7 @@ class CustomizeOverlay(QWidget):
         lay.addWidget(self._lbl("GESTURES", 8))
 
         # Gesture preview overlay is strictly passive (renders annotated GestureTracker frames; no separate camera stream).
-        # Standalone Pilot Live Feed toggle removed so Gestures always have exclusive, conflict-free camera access.
+        # Standalone Live Camera Feed toggle removed so Gestures always have exclusive, conflict-free camera access.
 
         # Gestures Toggle
         gest_row = QHBoxLayout()
@@ -6066,7 +5949,7 @@ class CustomizeOverlay(QWidget):
 
         # Audio Sensor Controls
         lay.addSpacing(6)
-        lay.addWidget(self._lbl("HOW BT LISTENS", 8))
+        lay.addWidget(self._lbl("HOW Hexvert LISTENS", 8))
 
         # Wake Word Toggle
         wake_row = QHBoxLayout()
@@ -6092,7 +5975,7 @@ class CustomizeOverlay(QWidget):
         self._barge_chk.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._barge_chk.setCursor(Qt.CursorShape.PointingHandCursor)
         self._barge_chk.setCheckable(True)
-        self._barge_chk.setToolTip("Start talking and BT stops to listen. Works with the live Gemini voice.\n"
+        self._barge_chk.setToolTip("Start talking and Hexvert stops to listen. Works with the live Gemini voice.\n"
                                    "Not used while push to talk is on. Esc always works.")
         self._barge_chk.setChecked(barge_in.enabled())
         self._show_barge()
@@ -6133,7 +6016,7 @@ class CustomizeOverlay(QWidget):
         lay.addStretch()
         self._stack.addWidget(page)
 
-    # ── TAB 4: TITAN SUBSYSTEMS ──────────────────────────────────────────────
+    # ── TAB 4: UNIT SUBSYSTEMS ──────────────────────────────────────────────
     def _build_tab_subsystems(self):
         page = QWidget()
         lay = QVBoxLayout(page)
@@ -6141,7 +6024,7 @@ class CustomizeOverlay(QWidget):
         lay.setSpacing(8)
 
         lay.addWidget(self._lbl("MEMORY", 8))
-        mem_btn = QPushButton("🧠  OPEN TITAN MEMORY DATABASE")
+        mem_btn = QPushButton("🧠  OPEN UNIT MEMORY DATABASE")
         mem_btn.setFixedHeight(30)
         mem_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         mem_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -6212,7 +6095,7 @@ class CustomizeOverlay(QWidget):
         from memory.config_manager import get_update_check_enabled, save_update_check_enabled
         lay.addWidget(self._lbl(f"VERSION {__version__}", 8))
         upd = QCheckBox("Tell me when a new version is out")
-        upd.setToolTip("Asks GitHub for the latest release when BT starts. BT never installs anything itself.")
+        upd.setToolTip("Asks GitHub for the latest release when Hexvert starts. Hexvert never installs anything itself.")
         upd.setStyleSheet("QCheckBox { color: #d8f4ff; background: transparent; }")
         upd.setChecked(get_update_check_enabled())
         upd.toggled.connect(save_update_check_enabled)
@@ -6251,7 +6134,7 @@ class CustomizeOverlay(QWidget):
         page = QWidget(); page.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(page); lay.setContentsMargins(4, 4, 4, 4); lay.setSpacing(6)
 
-        lay.addWidget(self._lbl("WHAT BT REMEMBERS", 9, color=C.PRI))
+        lay.addWidget(self._lbl("WHAT Hexvert REMEMBERS", 9, color=C.PRI))
         filter_row = QHBoxLayout(); filter_row.setSpacing(5)
         self._mem_search = QLineEdit()
         self._mem_search.setPlaceholderText("Search memories...")
@@ -6358,8 +6241,8 @@ class CustomizeOverlay(QWidget):
         self._stack.addWidget(page)
         # Defer SQLite memory query until the Memory tab is opened.
 
-    # ── TAB 9: BT-7274 SUITE (lazy-loaded) ────────────────────────────────────
-    def _build_tab_bt_suite(self):
+    # ── TAB 9: Hexvert SUITE (lazy-loaded) ────────────────────────────────────
+    def _build_tab_suite(self):
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         self._suite_lay = QVBoxLayout(page)
@@ -6373,7 +6256,7 @@ class CustomizeOverlay(QWidget):
             input_style=self._input_style(),
             on_run=lambda name: self.on_run_text(name) if callable(getattr(self, "on_run_text", None)) else None))
 
-    def _ensure_bt_suite_tab(self):
+    def _ensure_suite_tab(self):
         if getattr(self, "_suite_widget", None) is not None:
             try:
                 self._suite_widget.refresh_status()
@@ -6381,14 +6264,14 @@ class CustomizeOverlay(QWidget):
                 pass
             return
         try:
-            from core.bt_suite_tab import BtSuiteSettingsWidget
-            self._suite_widget = BtSuiteSettingsWidget(
+            from core.suite_tab import SuiteSettingsWidget
+            self._suite_widget = SuiteSettingsWidget(
                 input_style=self._input_style(),
                 accent=C.PRI,
             )
             self._suite_lay.addWidget(self._suite_widget)
         except Exception as exc:
-            lbl = QLabel(f"BT-7274 Suite tab unavailable: {exc}")
+            lbl = QLabel(f"Hexvert Suite tab unavailable: {exc}")
             lbl.setStyleSheet("color: #ff6688; background: transparent;")
             self._suite_lay.addWidget(lbl)
 
@@ -6582,7 +6465,7 @@ class CustomizeOverlay(QWidget):
         try:
             from PyQt6.QtWidgets import QFileDialog
             from core.adaptive_memory import get_adaptive_memory
-            path, _ = QFileDialog.getSaveFileName(self, "Export Adaptive Memories", "bt_adaptive_memory.json", "JSON (*.json)")
+            path, _ = QFileDialog.getSaveFileName(self, "Export Adaptive Memories", "hexvert_adaptive_memory.json", "JSON (*.json)")
             if not path:
                 return
             Path(path).write_text(get_adaptive_memory().export_json(), encoding="utf-8")
@@ -6680,7 +6563,7 @@ class CustomizeOverlay(QWidget):
             id_lbl.setFixedWidth(160)
             id_lbl.setToolTip(
                 f"Status: {rec.status} | Conf: {rec.confidence:.2f} | Imp: {rec.importance}/5 | "
-                f"Scope: {rec.titan_scope} | Used: {last_used} | Source: {rec.source_session}"
+                f"Scope: {rec.unit_scope} | Used: {last_used} | Source: {rec.source_session}"
             )
             id_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             id_lbl.setStyleSheet(f"color: {C.PRI}; background: rgba(255,255,255,0.04); border-radius: 2px; padding: 2px 4px;")
@@ -6903,7 +6786,7 @@ class CustomizeOverlay(QWidget):
                 except RuntimeError:
                     pass
 
-        threading.Thread(target=_worker, daemon=True, name="bt-settings-cam-scan").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-settings-cam-scan").start()
 
     def _on_cam_list_loaded(self, cams: list[dict]):
         self._cam_scan_running = False
@@ -6936,7 +6819,7 @@ class CustomizeOverlay(QWidget):
                 get_camera_index, save_camera_index, save_piper_model_path,
                 save_protocol_config, save_global_hotkey, get_global_hotkey,
             )
-            name = self._name_input.text().strip() or "BT-7274"
+            name = self._name_input.text().strip() or "Hexvert"
             user = self._user_input.text().strip()
 
             save_tts_engine(self._sel_engine)
@@ -7266,11 +7149,11 @@ class ConfirmBanner(_HudOverlay):
 
 
 class AudioDeviceOverlay(_HudOverlay):
-    """Choose which microphone BT listens to and which speakers it uses.
+    """Choose which microphone Hexvert listens to and which speakers it uses.
 
     Both audio streams used to open with no `device=` at all, so they always
     took the OS default — which on Windows moves by itself the moment a headset
-    is plugged in. 'BT can't hear me' is usually 'BT is listening to the
+    is plugged in. 'Hexvert can't hear me' is usually 'Hexvert is listening to the
     webcam'."""
 
     picked = pyqtSignal()      # emitted after Apply, when something changed
@@ -7338,10 +7221,10 @@ class AudioDeviceOverlay(_HudOverlay):
             lay.addWidget(box)
             return box
 
-        self._in_box  = _row("MICROPHONE — what BT-7274 hears you with",
+        self._in_box  = _row("MICROPHONE — what Hexvert hears you with",
                              "input", get_input_device())
         lay.addSpacing(4)
-        self._out_box = _row("SPEAKERS — what BT-7274 talks through",
+        self._out_box = _row("SPEAKERS — what Hexvert talks through",
                              "output", get_output_device())
         self._devices_sig.connect(self._on_devices_loaded)
         if get_cached_devices("input") is None or get_cached_devices("output") is None:
@@ -7417,7 +7300,7 @@ class AudioDeviceOverlay(_HudOverlay):
 
 
 class CameraDeviceOverlay(_HudOverlay):
-    """Choose which camera BT-7274 uses for vision, PiP feed, and gesture tracking."""
+    """Choose which camera Hexvert uses for vision, PiP feed, and gesture tracking."""
 
     picked = pyqtSignal(int)      # emitted after Apply, when camera changed
     _cams_sig = pyqtSignal(object)
@@ -7546,7 +7429,7 @@ class CameraDeviceOverlay(_HudOverlay):
             except RuntimeError:
                 pass
 
-        threading.Thread(target=_worker, daemon=True, name="bt-cam-overlay-scan").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-cam-overlay-scan").start()
 
     def _on_cams_loaded(self, cams: list[dict]):
         self._cam_scan_running = False
@@ -7578,7 +7461,7 @@ class CameraDeviceOverlay(_HudOverlay):
 
 
 class MemoryOverlay(_HudOverlay):
-    """Everything BT has stored about you, and when it learned it.
+    """Everything Hexvert has stored about you, and when it learned it.
 
     Memory used to be a 2200-character store that deleted its oldest entries
     when full and mentioned it only on stdout. The cap is gone; this panel is
@@ -7675,7 +7558,7 @@ class MemoryOverlay(_HudOverlay):
         rows = all_entries_for_ui()
 
         hdr_row = QHBoxLayout(); hdr_row.setSpacing(6)
-        hdr = QLabel("🧠  WHAT BT-7274 REMEMBERS")
+        hdr = QLabel("🧠  WHAT Hexvert REMEMBERS")
         hdr.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         hdr_row.addWidget(hdr, 1)
@@ -8086,7 +7969,7 @@ class PluginSettingsOverlay(QWidget):
 
 class FullscreenNewsModal(QWidget):
     """
-    Stunning Fullscreen BT Holographic Intelligence Overlay.
+    Stunning Fullscreen Hexvert Holographic Intelligence Overlay.
     Provides glassmorphic backdrop, glowing neon cybernetic borders, 
     large title, full formatted story text, inside navigation arrows, and close button.
     """
@@ -8115,7 +7998,7 @@ class FullscreenNewsModal(QWidget):
         icon.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         hdr.addWidget(icon)
 
-        title_badge = QLabel("BT-7274 INTELLIGENCE ARCHIVE — FULLSCREEN INTEL")
+        title_badge = QLabel("Hexvert INTELLIGENCE ARCHIVE — FULLSCREEN INTEL")
         title_badge.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         title_badge.setStyleSheet(f"color: {C.PRI}; background: transparent; letter-spacing: 2px;")
         hdr.addWidget(title_badge)
@@ -8603,7 +8486,7 @@ class MainWindow(QMainWindow):
     _finger_pointer_sig = pyqtSignal(float, float, str) # (norm_x, norm_y, action: "move"|"open_2finger"|"release")
     _run_sig            = pyqtSignal(object)            # call this on the UI thread
     _news_cmd_sig       = pyqtSignal(str, int)          # ("close"|"open", index)
-    _pip_np_frame_sig   = pyqtSignal(object)            # BGR numpy frame for pilot PIP overlay
+    _pip_np_frame_sig   = pyqtSignal(object)            # BGR numpy frame for user PIP overlay
     _pip_status_sig     = pyqtSignal(str, bool)         # (message, is_error) from Live HUD worker thread
     _gesture_feedback_sig = pyqtSignal(str)           # thread-safe gesture action HUD banner
     _gesture_state_sig  = pyqtSignal(str, str, int)     # (state, detail, generation) from GestureTracker
@@ -8613,8 +8496,8 @@ class MainWindow(QMainWindow):
     _toggle_gestures_sig = pyqtSignal(object)          # thread-safe gesture toggle (bool | None)
     _hotkey_sig         = pyqtSignal()                  # global HUD toggle hotkey pressed
     _mute_hotkey_sig    = pyqtSignal()                  # global mute/unmute hotkey (Alt+Shift+M) pressed
-    _show_bt_sig        = pyqtSignal(object, str)       # (jpg_bytes_or_None, err_msg) from Show BT capture
-    _show_bt_hk_sig     = pyqtSignal()                  # Show BT hotkey triggered from global hook
+    _show_hexvert_sig        = pyqtSignal(object, str)       # (jpg_bytes_or_None, err_msg) from Show Hexvert capture
+    _show_hexvert_hk_sig     = pyqtSignal()                  # Show Hexvert hotkey triggered from global hook
     _proto_mode_sig     = pyqtSignal(int, object)       # (mode, ProtocolMeta)
     _pomodoro_sig       = pyqtSignal(object)            # PomodoroState
     _guard_sig          = pyqtSignal(object)            # GuardWarning
@@ -8633,7 +8516,7 @@ class MainWindow(QMainWindow):
     _cap_hide_sig       = pyqtSignal(object)            # (threading.Event) hide windows for Win32 fallback capture
     _cap_restore_sig    = pyqtSignal()                  # restore windows after Win32 fallback capture
     _skill_pill_sig     = pyqtSignal(str, str)          # (skill_name, display_name) active skill pill update
-    _titan_switch_sig   = pyqtSignal(str)               # thread-safe auto/voice Titan chassis switch
+    _unit_switch_sig   = pyqtSignal(str)               # thread-safe auto/voice unit switch
 
 
     def __init__(self, face_path: str):
@@ -8642,7 +8525,7 @@ class MainWindow(QMainWindow):
 
         # Load customization from config
         _cfg = _read_full_config()
-        self._assistant_name: str = (_cfg.get("assistant_name") or "BT-7274").strip()
+        self._assistant_name: str = (_cfg.get("assistant_name") or "Hexvert").strip()
         _display = self._assistant_name.upper()
 
         # Apply the saved UI colour BEFORE panels/stylesheets are built
@@ -8650,7 +8533,7 @@ class MainWindow(QMainWindow):
         if _ui_color and _ui_color.lower() != DEFAULT_UI_COLOR:
             apply_ui_accent(_ui_color)
 
-        self.setWindowTitle(f"SRS // {_display} — {APP_PROTOCOL}")
+        self.setWindowTitle(f"{_display} — {APP_PROTOCOL}")
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
         self.setMinimumSize(_MIN_W, _MIN_H)
         self.resize(_DEFAULT_W, _DEFAULT_H)
@@ -8666,7 +8549,7 @@ class MainWindow(QMainWindow):
 
         self.on_text_command   = None
         self.on_rich_command   = None   # callable: (payload: dict) -> None (text + context + image)
-        self.on_interrupt      = None   # callable: () -> None — stop BT mid-speech
+        self.on_interrupt      = None   # callable: () -> None — stop Hexvert mid-speech
         self.on_voice_change   = None   # callable: () -> None — rebuild session with new voice
         self.on_audio_device_change = None  # callable: () -> None — reopen audio streams
         self.on_backend_changed = None  # callable: () -> None — AI backend/key updated
@@ -8680,11 +8563,11 @@ class MainWindow(QMainWindow):
         self._mute_hotkey_mgr  = None
         self._mute_hotkey_sc   = None
         self._last_mute_hk     = 0.0
-        self._show_bt_hk_mgr   = None
-        self._show_bt_sc       = None
-        self._show_bt_overlay  = None
-        self._show_bt_inflight = False
-        self._last_show_bt_hk  = 0.0
+        self._show_hexvert_hk_mgr   = None
+        self._show_hexvert_sc       = None
+        self._show_hexvert_overlay  = None
+        self._show_hexvert_inflight = False
+        self._last_show_hexvert_hk  = 0.0
         self._live_hud_active  = False
         self._live_hud_stop    = threading.Event()
         self._live_hud_thread  = None
@@ -8692,9 +8575,9 @@ class MainWindow(QMainWindow):
         self._tray_icon        = None
         self._guard_banner     = None
         self._confirm_overlay  = None   # live ConfirmBanner, if one is on screen
-        self.get_plugins       = None   # callable: () -> list[dict], set by BTLive
-        self.get_plugin_settings = None # callable: () -> list[dict] settings schemas, set by BTLive
-        self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by BTLive
+        self.get_plugins       = None   # callable: () -> list[dict], set by HexvertLive
+        self.get_plugin_settings = None # callable: () -> list[dict] settings schemas, set by HexvertLive
+        self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by HexvertLive
         self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
@@ -8717,7 +8600,7 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
 
         # 1. Custom Title Bar
-        self._title_bar = CustomTitleBar(title=f"SRS // {_display} — {APP_PROTOCOL}", parent=self)
+        self._title_bar = CustomTitleBar(title=f"{_display} — {APP_PROTOCOL}", parent=self)
         root.addWidget(self._title_bar)
 
         # 2. Header Row
@@ -8844,6 +8727,11 @@ class MainWindow(QMainWindow):
 
         # Quick-access drawer (floating overlay, built after central widget layout is done)
         self._quick_drawer = self._build_quick_drawer()
+        try:
+            from core.platform import get_platform_adapter
+            get_platform_adapter().replace_old_autostart(resource_path("main.py"))
+        except Exception:
+            pass
         self._update_autostart_btn(self._check_autostart())
         from memory.config_manager import get_brief_enabled as _gbe
         self._update_brief_btn(_gbe())
@@ -8899,14 +8787,14 @@ class MainWindow(QMainWindow):
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
         self._cam_preview = _CameraPreview(self.centralWidget())
 
-        # Pilot live webcam PIP overlay (floats on top of all windows across desktop)
+        # User live webcam PIP overlay (floats on top of all windows across desktop)
         self._pip_overlay = WebcamPIPOverlay(None)
         self._pip_overlay.on_closed = lambda: self._toggle_webcam_pip(False)
         self._pip_np_frame_sig.connect(self._on_pip_np_frame)
         self._pip_status_sig.connect(lambda msg, is_err: self._pip_overlay.show_camera_status(msg, is_error=is_err) if hasattr(self, '_pip_overlay') else None)
         self._gesture_feedback_sig.connect(self._on_gesture_feedback)
 
-        # Clipboard popup disabled completely — keeps PROTOCOL 3 lines clean & unobstructed
+        # Clipboard popup disabled completely — keeps the lines at the bottom readable
         self._clipboard_panel = None
 
         self._overlay: SetupOverlay | None = None
@@ -8931,22 +8819,22 @@ class MainWindow(QMainWindow):
         sc_gest_failsafe = QShortcut(QKeySequence("F8"), self)
         sc_gest_failsafe.setContext(Qt.ShortcutContext.ApplicationShortcut)
         sc_gest_failsafe.activated.connect(self._emergency_stop_gestures)
-        sc_pilot_reset = QShortcut(QKeySequence("Alt+Shift+P"), self)
-        sc_pilot_reset.setContext(Qt.ShortcutContext.ApplicationShortcut)
-        sc_pilot_reset.activated.connect(self.reset_pilot)
-        self._pilot_reset_sc = sc_pilot_reset
-        self._pilot_reset_pending = "--reset-pilot" in sys.argv
+        sc_owner_reset = QShortcut(QKeySequence("Alt+Shift+P"), self)
+        sc_owner_reset.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        sc_owner_reset.activated.connect(self.reset_owner)
+        self._owner_reset_sc = sc_owner_reset
+        self._owner_reset_pending = "--reset-owner" in sys.argv
 
-        # Wire Titan Switcher button, Tasks Drawer badge, Privacy pill, Ctrl+Shift+T, Ctrl+K & Mini-HUD
+        # Wire unit Switcher button, Tasks Drawer badge, Privacy pill, Ctrl+Shift+T, Ctrl+K & Mini-HUD
         try:
-            from core.titan_switcher_ui import TitanSwitcherButton
+            from core.unit_switcher_ui import UnitSwitcherButton
             from core.tasks_ui import TasksDrawer
             from core.qol_ui import CommandPaletteDialog, MiniHudOrb
             from core.privacy import PrivacyMode, get_privacy_manager
 
             hc = self._title_bar.header_controls_lay
-            self._titan_btn = TitanSwitcherButton(on_switch=self.apply_titan_theme)
-            hc.addWidget(self._titan_btn)
+            self._unit_btn = UnitSwitcherButton(on_switch=self.apply_unit_theme)
+            hc.addWidget(self._unit_btn)
 
             self._tasks_drawer = TasksDrawer(parent=self)
             self._tasks_btn = QPushButton("☑ 0")
@@ -8990,7 +8878,7 @@ class MainWindow(QMainWindow):
 
             self._mini_hud_orb = MiniHudOrb(
                 on_expand=lambda: (self._mini_hud_orb.hide(), self.showNormal(), self.raise_()),
-                on_cycle_titan=lambda: self._titan_btn.cycle_next(),
+                on_cycle_unit=lambda: self._unit_btn.cycle_next(),
                 on_file_drop=lambda paths: (
                     self._mini_hud_orb.hide(),
                     self.showNormal(),
@@ -9005,15 +8893,15 @@ class MainWindow(QMainWindow):
                 "QPushButton { background: transparent; color: #88c0d0; border: 1px solid #12344a; border-radius: 4px; }"
             )
             self._mini_btn.clicked.connect(
-                lambda: (self.hide(), self._mini_hud_orb.optic.set_titan(__import__("core.titan_modes", fromlist=["get_titan_manager"]).get_titan_manager().active_id), self._mini_hud_orb.show())
+                lambda: (self.hide(), self._mini_hud_orb.optic.set_unit(__import__("core.unit_modes", fromlist=["get_unit_manager"]).get_unit_manager().active_id), self._mini_hud_orb.show())
             )
             hc.addWidget(self._mini_btn)
 
             self._cmd_palette = CommandPaletteDialog(on_execute=self._on_cmd_palette_run, provider=self._palette_entries)
-            sc_titan = QShortcut(QKeySequence("Ctrl+Shift+T"), self)
-            sc_titan.setContext(Qt.ShortcutContext.ApplicationShortcut)
-            sc_titan.activated.connect(self._titan_btn.cycle_next)
-            self._titan_cycle_sc = sc_titan
+            sc_unit = QShortcut(QKeySequence("Ctrl+Shift+T"), self)
+            sc_unit.setContext(Qt.ShortcutContext.ApplicationShortcut)
+            sc_unit.activated.connect(self._unit_btn.cycle_next)
+            self._unit_cycle_sc = sc_unit
 
             sc_palette = QShortcut(QKeySequence("Ctrl+K"), self)
             sc_palette.setContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -9023,20 +8911,20 @@ class MainWindow(QMainWindow):
             sc_dict.setContext(Qt.ShortcutContext.ApplicationShortcut)
             sc_dict.activated.connect(self._toggle_dictation_shortcut)
             self._dictation_sc = sc_dict
-            # Apply persisted Titan loadout across entire HUD immediately on boot
-            from core.titan_modes import get_titan_manager
-            self.apply_titan_theme(get_titan_manager().active_id, notify=False)
+            # Apply persisted unit mode across entire HUD immediately on boot
+            from core.unit_modes import get_unit_manager
+            self.apply_unit_theme(get_unit_manager().active_id, notify=False)
         except Exception:
             pass
 
         # Wire cross-platform HUD upgrades (hotkey, tray, context cache, protocols)
         self._hotkey_sig.connect(self._on_global_hotkey_triggered)
         self._mute_hotkey_sig.connect(self._on_mute_hotkey_triggered)
-        self._show_bt_sig.connect(self._on_show_bt_captured)
-        self._show_bt_hk_sig.connect(self._on_show_bt_hotkey)
-        self._show_bt_sc = QShortcut(QKeySequence(_SHOW_BT_HOTKEY), self)
-        self._show_bt_sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
-        self._show_bt_sc.activated.connect(self._on_show_bt_hotkey)
+        self._show_hexvert_sig.connect(self._on_show_hexvert_captured)
+        self._show_hexvert_hk_sig.connect(self._on_show_hexvert_hotkey)
+        self._show_hexvert_sc = QShortcut(QKeySequence(_SHOW_HEXVERT_HOTKEY), self)
+        self._show_hexvert_sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        self._show_hexvert_sc.activated.connect(self._on_show_hexvert_hotkey)
         self._proto_mode_sig.connect(self._on_protocol_mode_update)
         self._pomodoro_sig.connect(self._on_pomodoro_update)
         self._guard_sig.connect(self._on_guard_warning)
@@ -9053,7 +8941,7 @@ class MainWindow(QMainWindow):
         self._p2a_hide_sig.connect(self._on_p2a_hide_ui)
         self._p2a_flash_sig.connect(self._on_p2a_flash_ui)
         self._skill_pill_sig.connect(self._on_skill_pill_update)
-        self._titan_switch_sig.connect(lambda tid: self.apply_titan_theme(tid, notify=False))
+        self._unit_switch_sig.connect(lambda tid: self.apply_unit_theme(tid, notify=False))
         self._active_skill_name = ""
         self._active_skill_display = ""
         self._p2a_overlay = None
@@ -9169,7 +9057,7 @@ class MainWindow(QMainWindow):
             if getattr(self, "_gesture_active_logged", False) is False:
                 self._gesture_active_logged = True
                 self._log.append_log(
-                    f"SYS: BT-7274 Gesture Tracking online — {detail or 'camera active'} "
+                    f"SYS: Hexvert Gesture Tracking online — {detail or 'camera active'} "
                     "(Fist->Open Desktop, Pointer, Click, 2F-Scroll/Skip, ThumbsUp-Play/Pause, ClosedFist-Off, 3F-Switch, Shaka-Vol)."
                 )
             # Show passive hand-tracking HUD overlay automatically unless user closed it this session
@@ -9223,12 +9111,12 @@ class MainWindow(QMainWindow):
             self._log.append_log(f"ERR: Camera — {detail}")
 
     def start_camera_stream(self, for_pip_only: bool = False) -> None:
-        """No-op: standalone Pilot Live Feed stream removed so Gestures have exclusive camera access."""
+        """No-op: standalone Live Camera Feed stream removed so Gestures have exclusive camera access."""
         self._hud_cam_active = False
         self._pip_feed_active = False
 
     def _cam_loop(self) -> None:
-        """Removed: standalone Pilot Live Feed loop disabled for rock-solid gesture tracking."""
+        """Removed: standalone Live Camera Feed loop disabled for rock-solid gesture tracking."""
         return
 
     def stop_camera_stream(self, for_pip_only: bool = False) -> None:
@@ -9245,9 +9133,9 @@ class MainWindow(QMainWindow):
     # Icon generation — arc-reactor style, rendered with Pillow
     # ------------------------------------------------------------------
     @staticmethod
-    def _build_bt_icon(out_path: Path) -> bool:
+    def _build_hexvert_icon(out_path: Path) -> bool:
         """
-        Render a BT titan core icon at 4× resolution and downsample
+        Render a Hexvert unit core icon at 4× resolution and downsample
         for crisp results at all sizes. Saves a multi-res .ico to out_path.
         Returns True on success.
         """
@@ -9360,7 +9248,7 @@ class MainWindow(QMainWindow):
             sc.TargetPath       = target
             sc.Arguments        = f'"{args}"'
             sc.WorkingDirectory = work_dir
-            sc.Description      = "BT-7274 AI Assistant"
+            sc.Description      = "Hexvert AI Assistant"
             sc.IconLocation     = icon_loc
             sc.save()
             return
@@ -9375,7 +9263,7 @@ class MainWindow(QMainWindow):
             f'sc.TargetPath = "{target}"',
             f'sc.Arguments = Chr(34) & "{args}" & Chr(34)',
             f'sc.WorkingDirectory = "{work_dir}"',
-            'sc.Description = "BT-7274 AI Assistant"',
+            'sc.Description = "Hexvert AI Assistant"',
             f'sc.IconLocation = "{icon_loc}"',
             'sc.Save',
         ])
@@ -9404,10 +9292,10 @@ class MainWindow(QMainWindow):
         """Create a desktop shortcut via the active OS platform adapter."""
         script = resource_path("main.py")
         # .ico is Windows-only; Linux launchers and macOS want the PNG
-        ico_path = resource_path("config/bt-7274.ico" if _OS == "Windows" else "config/bt-7274.png")
+        ico_path = resource_path("config/hexvert.ico" if _OS == "Windows" else "config/hexvert.png")
         if not ico_path.exists():
-            ico_path = CONFIG_DIR / "bt-7274.ico"
-            self._build_bt_icon(ico_path)
+            ico_path = CONFIG_DIR / "hexvert.ico"
+            self._build_hexvert_icon(ico_path)
         try:
             from core.platform import get_platform_adapter
             res = get_platform_adapter().create_desktop_shortcut(script, ico_path if ico_path.exists() else None)
@@ -9418,7 +9306,7 @@ class MainWindow(QMainWindow):
     # ── Simple and full view ─────────────────────────────────────────────────
 
     def _set_full_view(self, on: bool) -> None:
-        """Simple view is BT and the chat. Full view adds every panel."""
+        """Simple view is Hexvert and the chat. Full view adds every panel."""
         self._full_view = bool(on)
         if self._panels_btn.isChecked() != self._full_view:
             self._panels_btn.setChecked(self._full_view)
@@ -9444,8 +9332,8 @@ class MainWindow(QMainWindow):
         self._gesture_prof_btn.setVisible((full and w >= 1120) or (gestures and w >= 1000))
         self._context_tag_lbl.setVisible(full and w >= 1240)
         try:
-            from core.titan_modes import get_titan_manager
-            sub = get_titan_manager().active.subtitle
+            from core.unit_modes import get_unit_manager
+            sub = get_unit_manager().active.subtitle
             self._sub_lbl.setText(sub.split(" // ")[0] if full and w < 1100 else sub)
         except Exception:
             pass
@@ -9456,7 +9344,7 @@ class MainWindow(QMainWindow):
         urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
         if any(Path(u.toLocalFile()).is_file() for u in urls if u.isLocalFile()):
             event.acceptProposedAction()
-            self.hud.show_gesture_feedback("DROP TO SHOW BT")
+            self.hud.show_gesture_feedback("DROP TO SHOW Hexvert")
 
     def dropEvent(self, event):
         for u in event.mimeData().urls():
@@ -9540,7 +9428,7 @@ class MainWindow(QMainWindow):
         # Quick drawer — reposition if open
         if hasattr(self, '_quick_drawer') and self._quick_drawer.isVisible():
             self._position_quick_drawer()
-        # Pilot live webcam PIP overlay — reposition if open
+        # User live webcam PIP overlay — reposition if open
         if hasattr(self, '_pip_overlay') and self._pip_overlay.isVisible():
             self._reposition_pip()
 
@@ -9570,12 +9458,12 @@ class MainWindow(QMainWindow):
         self._sync_pip_opacity()
 
     def _sync_pip_opacity(self) -> None:
-        """Keep Live HUD 20% transparent (0.80) when BT window is hidden/minimized, crisper (0.92) when open."""
+        """Keep Live HUD 20% transparent (0.80) when Hexvert window is hidden/minimized, crisper (0.92) when open."""
         if not hasattr(self, "_pip_overlay"):
             return
         try:
-            bt_open = bool(self.isVisible() and not self.isMinimized())
-            self._pip_overlay.setWindowOpacity(0.92 if bt_open else 0.80)
+            hexvert_open = bool(self.isVisible() and not self.isMinimized())
+            self._pip_overlay.setWindowOpacity(0.92 if hexvert_open else 0.80)
         except Exception:
             pass
 
@@ -9629,12 +9517,12 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
             self._mute_hotkey_mgr = None
-        if getattr(self, "_show_bt_hk_mgr", None):
+        if getattr(self, "_show_hexvert_hk_mgr", None):
             try:
-                self._show_bt_hk_mgr.stop()
+                self._show_hexvert_hk_mgr.stop()
             except Exception:
                 pass
-            self._show_bt_hk_mgr = None
+            self._show_hexvert_hk_mgr = None
         self._live_hud_closing = True
         try:
             self._live_hud_stop.set()
@@ -9881,7 +9769,7 @@ class MainWindow(QMainWindow):
         self._gesture_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._gesture_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._gesture_btn.setToolTip(
-            "BT-7274 Optical Hand Gestures:\n"
+            "Hexvert Optical Hand Gestures:\n"
             "• Fist -> Reopen Hand: Show Desktop (Win+D)\n"
             "• Hold Fist (1.8s): Turn Gestures Off\n"
             "• Thumbs Up: Play / Pause Media\n"
@@ -9966,7 +9854,7 @@ class MainWindow(QMainWindow):
         self._settings_btn.setFixedHeight(28)
         self._settings_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._settings_btn.setToolTip("Configure Vanguard Titan Subsystems & Hardware")
+        self._settings_btn.setToolTip("Settings")
         self._settings_btn.setStyleSheet("""
             QPushButton {
                 background: #020d18; color: #6ba3b8;
@@ -10001,13 +9889,13 @@ class MainWindow(QMainWindow):
         mid = QVBoxLayout()
         mid.setSpacing(1)
         try:
-            from core.titan_modes import get_titan_manager
-            _init_ch = get_titan_manager().active
+            from core.unit_modes import get_unit_manager
+            _init_ch = get_unit_manager().active
             _disp = _init_ch.hud_name
             _sub = _init_ch.subtitle
         except Exception:
             _disp = self._assistant_name.upper()
-            _sub = "NEURAL LINK"
+            _sub = "READY"
         self._title_lbl = QLabel(_disp)
         self._title_lbl.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
         self._title_lbl.setStyleSheet("color: #ffffff; background: transparent; letter-spacing: 2px;")
@@ -10107,17 +9995,17 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.media_player)
 
         try:
-            from memory.config_manager import get_pilot_lock_enabled
-            self._pilot_lock_enabled = bool(get_pilot_lock_enabled())
+            from memory.config_manager import get_owner_lock_enabled
+            self._owner_lock_enabled = bool(get_owner_lock_enabled())
         except Exception:
-            self._pilot_lock_enabled = True
+            self._owner_lock_enabled = True
 
         self.vision_card = VisionControlsCard()
-        self.vision_card.show_bt_clicked.connect(self._trigger_show_bt)
+        self.vision_card.show_hexvert_clicked.connect(self._trigger_show_hexvert)
         self.vision_card.live_hud_clicked.connect(lambda: self._toggle_webcam_pip(None))
         self.vision_card.auto_pause_toggled.connect(self._on_auto_pause_toggled)
-        self.vision_card.pilot_lock_toggled.connect(self._on_pilot_lock_toggled)
-        self.vision_card.set_pilot_lock_state(self._pilot_lock_enabled, emit=False)
+        self.vision_card.owner_lock_toggled.connect(self._on_owner_lock_toggled)
+        self.vision_card.set_owner_lock_state(self._owner_lock_enabled, emit=False)
         lay.addWidget(self.vision_card)
         lay.addStretch()
 
@@ -10336,7 +10224,7 @@ class MainWindow(QMainWindow):
         inp_row.addWidget(self._attach_btn)
         self._input = QLineEdit()
         self._input.setFixedHeight(32)
-        self._input.setPlaceholderText("Ask BT anything...")
+        self._input.setPlaceholderText("Ask Hexvert anything...")
         self._input.setFont(QFont("Segoe UI", 9))
         self._input.setStyleSheet("""
             QLineEdit {
@@ -10374,7 +10262,7 @@ class MainWindow(QMainWindow):
         btn_scr.setFixedHeight(28)
         btn_scr.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         btn_scr.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_scr.setToolTip("Capture full screenshot behind BT-7274 for vision reasoning")
+        btn_scr.setToolTip("Capture full screenshot behind Hexvert for vision reasoning")
         btn_scr.setStyleSheet("""
             QPushButton {
                 background: #010e1a; color: #88c0d0;
@@ -10387,7 +10275,7 @@ class MainWindow(QMainWindow):
         act_row.addWidget(btn_scr, 1)
 
         self._interrupt_btn = QPushButton("■ STOP")
-        self._interrupt_btn.setToolTip("Stop BT talking or working (Esc)")
+        self._interrupt_btn.setToolTip("Stop Hexvert talking or working (Esc)")
         self._interrupt_btn.setFixedHeight(28)
         self._interrupt_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._interrupt_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -10796,16 +10684,16 @@ class MainWindow(QMainWindow):
                     on_log=lambda txt, _g=cur_gen: self._log.append_log(txt) if _g == self._gesture_gen else None,
                     on_disable=lambda _g=cur_gen: self._disable_gestures_sig.emit() if _g == self._gesture_gen else None,
                     on_state=lambda st, det, _g=cur_gen: self._gesture_state_sig.emit(st, det, _g),
-                    pilot_lock=bool(getattr(self, "_pilot_lock_enabled", True)),
+                    owner_lock=bool(getattr(self, "_owner_lock_enabled", True)),
                     point_to_ask=_p2a_ctrl,
                 )
                 self._gesture_tracker = gt
                 if hasattr(self, "_current_gesture_profile"):
                     gt.set_profile(self._current_gesture_profile)
-                if getattr(self, "_pilot_reset_pending", False):
-                    self._pilot_reset_pending = False
+                if getattr(self, "_owner_reset_pending", False):
+                    self._owner_reset_pending = False
                     try:
-                        gt.reset_pilot()
+                        gt.reset_owner()
                     except Exception:
                         pass
                 started = bool(gt.start())
@@ -10963,7 +10851,7 @@ class MainWindow(QMainWindow):
                             except Exception:
                                 pass
 
-                self._live_hud_thread = threading.Thread(target=_hud_worker, daemon=True, name="bt-live-hud-feed")
+                self._live_hud_thread = threading.Thread(target=_hud_worker, daemon=True, name="hexvert-live-hud-feed")
                 self._live_hud_thread.start()
             return True
         else:
@@ -11079,16 +10967,16 @@ class MainWindow(QMainWindow):
                 self._pip_was_open = False
 
     _THEME_PALETTES = [
-        ("#00e5ff", "CYAN BT-7274"),
-        ("#ff7b00", "SRS AMBER"),
-        ("#ff3355", "CRIMSON PROTOCOL"),
-        ("#00ff88", "MATRIX EMERALD"),
-        ("#a855f7", "CYBER VIOLET"),
-        ("#38bdf8", "TITAN BLUE"),
+        ("#00e5ff", "CYAN"),
+        ("#ff7b00", "AMBER"),
+        ("#ff3355", "CRIMSON"),
+        ("#00ff88", "EMERALD"),
+        ("#a855f7", "VIOLET"),
+        ("#38bdf8", "BLUE"),
     ]
 
     def _on_gesture_swipe(self, direction: str):
-        """Hand swipe triggers tactical servo glance and feedback."""
+        """A hand swipe makes the eye glance and feedback."""
         direction = (direction or "").lower()
         if direction in ("left", "prev"):
             self.hud.glance(-1.0, 0.0, hold=0.6)
@@ -11098,8 +10986,8 @@ class MainWindow(QMainWindow):
             self.hud.show_gesture_feedback("◈ TRACK NEXT ⏭")
         else:
             self.hud.glance(0.0, -1.0, hold=0.5)
-            self.hud.show_gesture_feedback("◈ TACTICAL OPTIC SCAN")
-        _play_bt_hologram_sound()
+            self.hud.show_gesture_feedback("◈ LOOKING")
+        _play_hexvert_hologram_sound()
 
     def _on_gesture_zoom(self, scale: float):
         pass
@@ -11295,7 +11183,7 @@ class MainWindow(QMainWindow):
     def _show_content(self, title: str, text: str, from_card: bool = False):
         """Slot — runs on Qt main thread. Updates and displays news carousel with sci-fi sound."""
         import time as _time
-        _play_bt_hologram_sound()
+        _play_hexvert_hologram_sound()
         self.hud.glance(0.0, -0.85, hold=1.3)
         self._content_title_lbl.setText(title.upper()[:48])
         self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
@@ -11369,7 +11257,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_news_items') and len(self._news_items) > 1:
             self._current_news_idx = (self._current_news_idx + 1) % len(self._news_items)
             self._update_news_card()
-            _play_bt_hologram_sound()
+            _play_hexvert_hologram_sound()
             self.hud.show_gesture_feedback(f"◈ NEWS [{self._current_news_idx + 1}/{len(self._news_items)}] ▶")
             self.hud.glance(1.0, -0.4, hold=0.5)
 
@@ -11377,7 +11265,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_news_items') and len(self._news_items) > 1:
             self._current_news_idx = (self._current_news_idx - 1) % len(self._news_items)
             self._update_news_card()
-            _play_bt_hologram_sound()
+            _play_hexvert_hologram_sound()
             self.hud.show_gesture_feedback(f"◈ NEWS [{self._current_news_idx + 1}/{len(self._news_items)}] ◀")
             self.hud.glance(-1.0, -0.4, hold=0.5)
 
@@ -11386,49 +11274,49 @@ class MainWindow(QMainWindow):
         if getattr(self, "_gesture_tracker", None):
             self._toggle_gestures(False)
 
-    def _on_pilot_lock_toggled(self, enabled: bool) -> None:
-        """Persist the Pilot Lock setting and apply it to the running gesture tracker."""
-        self._pilot_lock_enabled = bool(enabled)
+    def _on_owner_lock_toggled(self, enabled: bool) -> None:
+        """Persist the Owner Lock setting and apply it to the running gesture tracker."""
+        self._owner_lock_enabled = bool(enabled)
         try:
-            from memory.config_manager import save_pilot_lock_enabled
-            save_pilot_lock_enabled(self._pilot_lock_enabled)
+            from memory.config_manager import save_owner_lock_enabled
+            save_owner_lock_enabled(self._owner_lock_enabled)
         except Exception:
             pass
         gt = getattr(self, "_gesture_tracker", None)
-        if gt is not None and hasattr(gt, "set_pilot_lock"):
+        if gt is not None and hasattr(gt, "set_owner_lock"):
             try:
-                gt.set_pilot_lock(self._pilot_lock_enabled)
+                gt.set_owner_lock(self._owner_lock_enabled)
             except Exception:
                 pass
         if hasattr(self, "vision_card"):
-            self.vision_card.set_pilot_lock_state(self._pilot_lock_enabled, emit=False)
+            self.vision_card.set_owner_lock_state(self._owner_lock_enabled, emit=False)
         if hasattr(self, "hud"):
             self.hud.show_gesture_feedback(
-                "◈ PILOT LOCK: ON — LOOK AT CAMERA" if self._pilot_lock_enabled else "◈ PILOT LOCK: OFF"
+                "◈ OWNER LOCK: ON — LOOK AT CAMERA" if self._owner_lock_enabled else "◈ OWNER LOCK: OFF"
             )
 
-    def set_pilot_lock(self, enabled: bool) -> None:
-        """Set Pilot Lock on or off from any thread (updates the toggle and tracker)."""
+    def set_owner_lock(self, enabled: bool) -> None:
+        """Set Owner Lock on or off from any thread (updates the toggle and tracker)."""
         if hasattr(self, "vision_card"):
-            self.vision_card.set_pilot_lock_state(bool(enabled), emit=False)
-        self._on_pilot_lock_toggled(bool(enabled))
+            self.vision_card.set_owner_lock_state(bool(enabled), emit=False)
+        self._on_owner_lock_toggled(bool(enabled))
 
-    def reset_pilot(self) -> None:
-        """Pilot Lock: forget the locked Pilot so the next clear steady face locks again."""
+    def reset_owner(self) -> None:
+        """Owner Lock: forget the locked User so the next clear steady face locks again."""
         gt = getattr(self, "_gesture_tracker", None)
-        if gt is not None and hasattr(gt, "reset_pilot"):
-            gt.reset_pilot()
+        if gt is not None and hasattr(gt, "reset_owner"):
+            gt.reset_owner()
             return
-        self._pilot_reset_pending = True
+        self._owner_reset_pending = True
         if hasattr(self, "hud"):
-            self.hud.show_gesture_feedback("◈ PILOT LOCK RESET — LOOK AT CAMERA")
+            self.hud.show_gesture_feedback("◈ OWNER LOCK RESET — LOOK AT CAMERA")
 
     def _on_escape_pressed(self):
         try:
             from core.kill_switch import get_kill_switch
             ks = get_kill_switch()
             if ks.notify_escape_press():
-                self.hud.show_gesture_feedback("■ EXECUTION ABORTED BY PILOT")
+                self.hud.show_gesture_feedback("■ EXECUTION ABORTED BY OWNER")
                 return
         except Exception:
             pass
@@ -11468,7 +11356,7 @@ class MainWindow(QMainWindow):
             lines = [l.strip(" #*-•") for l in item_text.splitlines() if l.strip()]
             t = lines[0] if lines else f"News #{self._current_news_idx+1}"
             self._fullscreen_news_modal.show_article(t, item_text, self._current_news_idx + 1, len(self._news_items))
-            _play_bt_transition_sound()
+            _play_hexvert_transition_sound()
 
     def _prev_fullscreen_news(self):
         if hasattr(self, '_news_items') and len(self._news_items) > 1:
@@ -11478,7 +11366,7 @@ class MainWindow(QMainWindow):
             lines = [l.strip(" #*-•") for l in item_text.splitlines() if l.strip()]
             t = lines[0] if lines else f"News #{self._current_news_idx+1}"
             self._fullscreen_news_modal.show_article(t, item_text, self._current_news_idx + 1, len(self._news_items))
-            _play_bt_transition_sound()
+            _play_hexvert_transition_sound()
 
     def _handle_news_cmd(self, action: str, index: int = 0):
         if action == "close":
@@ -11493,7 +11381,7 @@ class MainWindow(QMainWindow):
             self._fullscreen_news_modal.hide_modal()
         if hasattr(self, '_content_panel'):
             self._content_panel.hide()
-        _play_bt_hologram_sound()
+        _play_hexvert_hologram_sound()
         self.hud.show_gesture_feedback("◈ ALL NEWS CLOSED ✕")
         self.hud.update()
 
@@ -11508,7 +11396,7 @@ class MainWindow(QMainWindow):
         cw = self.centralWidget()
         self._fullscreen_news_modal.setGeometry(12, 12, cw.width() - 24, cw.height() - 24)
         self._fullscreen_news_modal.show_article(title, item_text, idx + 1, len(self._news_items))
-        _play_bt_transition_sound()
+        _play_hexvert_transition_sound()
         self.hud.show_gesture_feedback(f"◈ FULLSCREEN: {title[:16]} 📂")
         self.hud.glance(0.0, -0.6, hold=1.2)
         return True
@@ -11527,7 +11415,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'hud') and hasattr(self.hud, 'floating_news'):
             self.hud.floating_news.clear()
             self.hud.update()
-        _play_bt_hologram_sound()
+        _play_hexvert_hologram_sound()
         self.hud.show_gesture_feedback("◈ INFO DISCARDED 🗑️")
 
 
@@ -11545,7 +11433,7 @@ class MainWindow(QMainWindow):
     # while translating the tag would mean a table per language, which is worse.
     # A shape carries it in every language, and shape plus colour still reads
     # for someone who cannot separate red from amber. What the marks mean
-    # arrives the way everything else does: BT says it out loud.
+    # arrives the way everything else does: Hexvert says it out loud.
     _REVIEW_MARKS = {"serious": ("RED", "▲"), "caution": ("ACC2", "●"), "note": ("PRI_DIM", "·")}
 
     @staticmethod
@@ -11620,7 +11508,7 @@ class MainWindow(QMainWindow):
     # An interactive twin of the content panel. The plugin only ever hands over
     # questions; everything about asking, marking and reporting happens here,
     # and the finished result is pushed back into the conversation the same way
-    # a dropped file is — as a message BT reads and responds to. That keeps
+    # a dropped file is — as a message Hexvert reads and responds to. That keeps
     # the tool call short (it returns the moment the board is up) and leaves the
     # talking to the assistant, in the user's own language.
 
@@ -11827,7 +11715,7 @@ class MainWindow(QMainWindow):
         elif verdict is False:
             mark, colour = "✕  " + str(q.get("answer", "")), C.RED
         else:
-            # Open answers and near-miss gap-fills are BT's to judge. Saying
+            # Open answers and near-miss gap-fills are Hexvert's to judge. Saying
             # so is honest; marking it wrong here would be a guess.
             mark, colour = "…  noted — I'll go over this one with you", C.ACC2
         note = q.get("note") or ""
@@ -11862,7 +11750,7 @@ class MainWindow(QMainWindow):
 
         self._log.append_log(f"QUIZ: {topic or 'quiz'} — {right}/{total} correct")
 
-        # Hand it back to BT as a message, not as a tool return: the tool
+        # Hand it back to Hexvert as a message, not as a tool return: the tool
         # call ended minutes ago. This is the same channel a dropped file uses.
         lines = [f"[QUIZ_DONE] topic={topic or 'general'} | "
                  f"auto-marked {right}/{total} correct"
@@ -12054,7 +11942,7 @@ class MainWindow(QMainWindow):
                         "awake": bool(s.get("awake"))}
             except Exception:
                 pass
-        # Before BTLive has wired its callback (drawer built at startup).
+        # Before HexvertLive has wired its callback (drawer built at startup).
         ready, enabled = False, False
         try:
             from core.wake_word import is_ready
@@ -12208,7 +12096,7 @@ class MainWindow(QMainWindow):
                 self._wake_dl_sig.emit(ok, msg)
             threading.Thread(target=_work, daemon=True).start()
             return
-        # Already downloaded → just flip enabled/disabled through BTLive.
+        # Already downloaded → just flip enabled/disabled through HexvertLive.
         if self.on_wake_toggle:
             try:
                 self.on_wake_toggle(not st["enabled"])
@@ -12311,7 +12199,7 @@ class MainWindow(QMainWindow):
             return
 
         ov = CustomizeOverlay(
-            assistant_name=cfg.get("assistant_name", "BT-7274") or "BT-7274",
+            assistant_name=cfg.get("assistant_name", "Hexvert") or "Hexvert",
             user_name=cfg.get("user_name", ""),
             ui_color=cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
             voice=cfg.get("voice_name", ""),
@@ -12364,24 +12252,24 @@ class MainWindow(QMainWindow):
         if apply_ui_accent(hex_color):
             retheme_all_widgets(old, current_palette())
 
-    def apply_titan_theme(self, titan_id: str, *, notify: bool = True) -> None:
-        """Single central Titan chassis switcher: palette, unique optic, all HUD labels, directives, watermark & emblem."""
+    def apply_unit_theme(self, unit_id: str, *, notify: bool = True) -> None:
+        """Single central unit switcher: palette, unique optic, all HUD labels, directives, watermark & emblem."""
         try:
-            from core.titan_modes import get_titan
-            ch = get_titan(titan_id)
+            from core.unit_modes import get_unit
+            ch = get_unit(unit_id)
             old = current_palette()
             if apply_ui_accent(ch.palette.primary):
                 new = current_palette()
                 retheme_all_widgets(old, new)
             # 1. Central HudCanvas optic geometry, backdrop watermark, badge, directives & emblem
             if hasattr(self, "hud") and self.hud is not None:
-                if hasattr(self.hud, "set_titan"):
-                    self.hud.set_titan(ch.titan_id)
+                if hasattr(self.hud, "set_unit"):
+                    self.hud.set_unit(ch.unit_id)
                 if hasattr(self.hud, "show_gesture_feedback"):
-                    self.hud.show_gesture_feedback(f"◈ {ch.callsign}")
+                    self.hud.show_gesture_feedback(f"◈ {ch.badge_text}")
             # 2. Top-left title bar & emblem
-            if hasattr(self, "_title_bar") and self._title_bar is not None and hasattr(self._title_bar, "set_titan"):
-                self._title_bar.set_titan(ch)
+            if hasattr(self, "_title_bar") and self._title_bar is not None and hasattr(self._title_bar, "set_unit"):
+                self._title_bar.set_unit(ch)
             # 3. Window title & top-center big title / subtitle / clock color
             self.setWindowTitle(ch.titlebar_text)
             self._sync_ready_ui()
@@ -12398,15 +12286,15 @@ class MainWindow(QMainWindow):
             if hasattr(self, "_log") and self._log is not None:
                 self._log._ai_name_lc = ch.hud_name.lower()
             # 4. Header switcher, tasks drawer, mini-HUD orb
-            if hasattr(self, "_titan_btn") and self._titan_btn is not None:
-                self._titan_btn.sync_active()
+            if hasattr(self, "_unit_btn") and self._unit_btn is not None:
+                self._unit_btn.sync_active()
             if hasattr(self, "_tasks_drawer") and self._tasks_drawer is not None:
                 self._tasks_drawer.apply_theme()
             if hasattr(self, "_mini_hud_orb") and self._mini_hud_orb is not None:
-                self._mini_hud_orb.optic.set_titan(ch.titan_id)
+                self._mini_hud_orb.optic.set_unit(ch.unit_id)
             # 5. Backend callback (system prompt, TTS voice rate, memory scope)
-            if notify and callable(getattr(self, "on_titan_changed", None)):
-                self.on_titan_changed(ch.titan_id)
+            if notify and callable(getattr(self, "on_unit_changed", None)):
+                self.on_unit_changed(ch.unit_id)
         except Exception:
             pass
 
@@ -12450,7 +12338,7 @@ class MainWindow(QMainWindow):
 
     def _palette_entries(self) -> list:
         """Everything Ctrl+K can do, as (label, action). An action is a function,
-        or text to send to BT; text that ends in a space waits to be finished."""
+        or text to send to Hexvert; text that ends in a space waits to be finished."""
         entries: list = []
         try:
             from core.chat_store import get_chat_store
@@ -12459,9 +12347,9 @@ class MainWindow(QMainWindow):
             pass
         entries += [
             ("Microphone on or off", self._toggle_mute),
-            ("Stop BT", self._do_interrupt),
-            ("Show BT my screen", self._capture_screen_context),
-            ("Show BT something with the camera", self._trigger_show_bt),
+            ("Stop Hexvert", self._do_interrupt),
+            ("Show Hexvert my screen", self._capture_screen_context),
+            ("Show Hexvert something with the camera", self._trigger_show_hexvert),
             ("Attach a file", self._drop_zone._browse),
             ("Past conversations", self._open_history),
             ("Clear the chat view", self._log.clear),
@@ -12482,9 +12370,9 @@ class MainWindow(QMainWindow):
             ("Open settings", self._open_customize),
         ]
         try:
-            from core.titan_modes import TITAN_ORDER, get_titan
-            entries += [(f"Titan: {get_titan(t).name}, {get_titan(t).role}",
-                         lambda t=t: self._titan_btn._select_titan(t)) for t in TITAN_ORDER]
+            from core.unit_modes import UNIT_ORDER, get_unit
+            entries += [(f"unit: {get_unit(t).name}, {get_unit(t).role}",
+                         lambda t=t: self._unit_btn._select_unit(t)) for t in UNIT_ORDER]
         except Exception:
             pass
         try:
@@ -12535,7 +12423,7 @@ class MainWindow(QMainWindow):
         self._help_overlay = HelpOverlay(
             self.centralWidget(),
             summon=mgr.chord if mgr else "Alt+Shift+B",
-            summon_note=(f"Showing BT from anywhere is off right now. {mgr.status_message}"
+            summon_note=(f"Showing Hexvert from anywhere is off right now. {mgr.status_message}"
                          if mgr and mgr.scope != "global" else ""),
             on_diagnostics=lambda: self._on_cmd_palette_run("health"),
         )
@@ -12547,16 +12435,16 @@ class MainWindow(QMainWindow):
     def _apply_name_update(self, name: str, user_name: str, ui_color: str = "",
                            voice: str = ""):
         """Update all name/theme-dependent UI elements and persist to config."""
-        self._assistant_name = name.strip() or "BT-7274"
+        self._assistant_name = name.strip() or "Hexvert"
         display = self._assistant_name.upper()
-        self.setWindowTitle(f"SRS // {display} — {APP_PROTOCOL}")
+        self.setWindowTitle(f"{display} — {APP_PROTOCOL}")
         self._sync_ready_ui()
         self._title_lbl.setText(display)
         try:
-            from core.titan_modes import get_titan_manager
-            self._sub_lbl.setText(get_titan_manager().active.subtitle)
+            from core.unit_modes import get_unit_manager
+            self._sub_lbl.setText(get_unit_manager().active.subtitle)
         except Exception:
-            self._sub_lbl.setText("NEURAL LINK")
+            self._sub_lbl.setText("READY")
         self._log._ai_name_lc = self._assistant_name.lower()
         self.hud._assistant_name = display
 
@@ -12706,7 +12594,7 @@ class MainWindow(QMainWindow):
         ov.raise_()
         self._plugin_settings_overlay = ov   # keep a reference so it isn't GC'd
 
-    # ── Clipboard intelligence (Disabled — keeps PROTOCOL 3 clean) ─────────────────
+    # ── Clipboard intelligence (disabled) ─────────────────
 
     def _on_clipboard_changed(self):
         pass
@@ -12786,12 +12674,12 @@ class MainWindow(QMainWindow):
         try:
             if not QSystemTrayIcon.isSystemTrayAvailable():
                 return
-            icon_p = resource_path("config/bt-7274.ico")
+            icon_p = resource_path("config/hexvert.ico")
             if not icon_p.exists():
                 icon_p = resource_path("face.png")
             qicon = QIcon(str(icon_p)) if icon_p.exists() else self.windowIcon()
             tray = QSystemTrayIcon(qicon, self)
-            tray.setToolTip("BT-7274 // Desktop Assistant")
+            tray.setToolTip("Hexvert // Desktop Assistant")
 
             menu = QMenu(self)
             self._tray_menu = menu
@@ -12833,7 +12721,7 @@ class MainWindow(QMainWindow):
             menu.addAction(act_set)
             menu.addSeparator()
 
-            act_quit = QAction("Quit BT-7274", self)
+            act_quit = QAction("Quit Hexvert", self)
             act_quit.triggered.connect(self._quit_from_tray)
             menu.addAction(act_quit)
 
@@ -12849,9 +12737,9 @@ class MainWindow(QMainWindow):
             self._toggle_visibility_from_tray()
 
     def notify(self, title: str, text: str) -> None:
-        """A desktop notification, for when BT's window is not in view."""
+        """A desktop notification, for when Hexvert's window is not in view."""
         if self._tray_icon is not None:
-            self._tray_icon.showMessage(f"BT-7274: {title}", text, self.windowIcon(), 15_000)
+            self._tray_icon.showMessage(f"Hexvert: {title}", text, self.windowIcon(), 15_000)
 
     def show_update(self, version: str, page: str) -> None:
         self._update_btn.setText(f"Version {version} is out")
@@ -12883,7 +12771,7 @@ class MainWindow(QMainWindow):
                 on_trigger=lambda: self._hotkey_sig.emit(),
                 chord=chord,
                 name="summon",
-                description="Show or hide BT-7274",
+                description="Show or hide Hexvert",
                 on_status=self._on_hotkey_status,
             )
             scope, detail = mgr.start()
@@ -12909,12 +12797,12 @@ class MainWindow(QMainWindow):
         try:
             from core.hotkey import GlobalHotkeyManager
             sbt_mgr = GlobalHotkeyManager(
-                on_trigger=lambda: self._show_bt_hk_sig.emit(),
-                chord=_SHOW_BT_HOTKEY,
+                on_trigger=lambda: self._show_hexvert_hk_sig.emit(),
+                chord=_SHOW_HEXVERT_HOTKEY,
                 hotkey_id=0xB776,
             )
             sbt_mgr.start()
-            self._show_bt_hk_mgr = sbt_mgr
+            self._show_hexvert_hk_mgr = sbt_mgr
         except Exception:
             pass
         self._allow_portal_hotkeys()
@@ -12942,18 +12830,18 @@ class MainWindow(QMainWindow):
         """Runs on the portal thread, so only thread-safe things here."""
         self._set_hotkey_health(scope, detail)
 
-    def _on_show_bt_hotkey(self) -> None:
+    def _on_show_hexvert_hotkey(self) -> None:
         now = time.monotonic()
-        if now - getattr(self, "_last_show_bt_hk", 0.0) < 0.4:
+        if now - getattr(self, "_last_show_hexvert_hk", 0.0) < 0.4:
             return
-        self._last_show_bt_hk = now
-        self._trigger_show_bt()
+        self._last_show_hexvert_hk = now
+        self._trigger_show_hexvert()
 
-    def _trigger_show_bt(self) -> None:
+    def _trigger_show_hexvert(self) -> None:
         """Instant screen capture & Gemini 3 Flash Vision dispatch (self-excluded, zero stale cache)."""
-        if getattr(self, "_show_bt_inflight", False):
+        if getattr(self, "_show_hexvert_inflight", False):
             return
-        self._show_bt_inflight = True
+        self._show_hexvert_inflight = True
         if hasattr(self, "vision_card"):
             self.vision_card.set_busy(True, "CAPTURING...")
 
@@ -12985,32 +12873,32 @@ class MainWindow(QMainWindow):
                 if ctx.image_b64:
                     jpg_bytes = _b64.b64decode(ctx.image_b64)
                     if hasattr(self, "vision_card"):
-                        QTimer.singleShot(0, self, lambda: self.vision_card.set_show_bt_status("ANALYZING..."))
-                    self._show_bt_sig.emit(jpg_bytes, "")
+                        QTimer.singleShot(0, self, lambda: self.vision_card.set_show_hexvert_status("ANALYZING..."))
+                    self._show_hexvert_sig.emit(jpg_bytes, "")
                 else:
                     err = "; ".join(ctx.warnings) or "No visual frame captured."
-                    self._show_bt_sig.emit(None, err)
+                    self._show_hexvert_sig.emit(None, err)
             except Exception as exc:
-                self._show_bt_sig.emit(None, f"Screen capture failed: {exc}")
+                self._show_hexvert_sig.emit(None, f"Screen capture failed: {exc}")
 
-        threading.Thread(target=_snap_and_analyze, name="bt-show-bt-instant", daemon=True).start()
+        threading.Thread(target=_snap_and_analyze, name="hexvert-show-hexvert-instant", daemon=True).start()
 
-    def _on_show_bt_captured(self, jpg_bytes, err: str) -> None:
+    def _on_show_hexvert_captured(self, jpg_bytes, err: str) -> None:
         if not jpg_bytes:
-            self._show_bt_inflight = False
+            self._show_hexvert_inflight = False
             if hasattr(self, "vision_card"):
-                self.vision_card.set_busy(False, "SHOW BT")
-            self._log.append_log(f"WRN: SHOW BT capture unavailable ({err or 'no frame'}).")
+                self.vision_card.set_busy(False, "SHOW Hexvert")
+            self._log.append_log(f"WRN: SHOW Hexvert capture unavailable ({err or 'no frame'}).")
             return
 
         if not self.isVisible():
             self._summon_hud()
 
         prompt = "Analyze what is currently visible on my screen concisely and highlight any errors or key items."
-        self._send_screen_crop_image(bytes(jpg_bytes), "image/jpeg", prompt, label="SHOW BT")
-        self._show_bt_inflight = False
+        self._send_screen_crop_image(bytes(jpg_bytes), "image/jpeg", prompt, label="SHOW Hexvert")
+        self._show_hexvert_inflight = False
         if hasattr(self, "vision_card"):
-            self.vision_card.set_busy(False, "SHOW BT")
+            self.vision_card.set_busy(False, "SHOW Hexvert")
 
     def _send_screen_crop_image(self, jpg_bytes: bytes, mime: str, prompt: str, *, label: str = "POINT-TO-ASK") -> None:
         """Strictly dispatch desktop SCREEN CAPTURE bytes (never tagged as webcam)."""
@@ -13042,11 +12930,11 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 self._log_sig.emit(f"ERR: {label} failed — {exc}")
 
-        threading.Thread(target=_fallback, name="bt-p2a-screen-send", daemon=True).start()
+        threading.Thread(target=_fallback, name="hexvert-p2a-screen-send", daemon=True).start()
 
-    def _send_show_bt_image(self, jpg_bytes: bytes, mime: str, prompt: str) -> None:
-        self._show_bt_overlay = None
-        self._log.append_log(f"YOU [SHOW BT]: {prompt}")
+    def _send_show_hexvert_image(self, jpg_bytes: bytes, mime: str, prompt: str) -> None:
+        self._show_hexvert_overlay = None
+        self._log.append_log(f"YOU [SHOW Hexvert]: {prompt}")
         if self.on_rich_command:
             payload = {
                 "text": prompt,
@@ -13063,16 +12951,16 @@ class MainWindow(QMainWindow):
                 from memory.config_manager import DEFAULT_GEMINI_MODEL, get_gemini_key
                 g_key = get_gemini_key()
                 if not g_key:
-                    self._log_sig.emit("WRN: Configure a Gemini API key to analyze Show BT images.")
+                    self._log_sig.emit("WRN: Configure a Gemini API key to analyze Show Hexvert images.")
                     return
                 r = AIRouter(config_override={"provider": "gemini", "model": DEFAULT_GEMINI_MODEL, "api_key": g_key})
                 reply = r.generate_text(prompt, images=[(jpg_bytes, mime or "image/jpeg")])
                 if reply:
                     self._log_sig.emit(f"{self._assistant_name}: {reply}")
             except Exception as exc:
-                self._log_sig.emit(f"ERR: Show BT failed — {exc}")
+                self._log_sig.emit(f"ERR: Show Hexvert failed — {exc}")
 
-        threading.Thread(target=_fallback, name="bt-show-bt-send", daemon=True).start()
+        threading.Thread(target=_fallback, name="hexvert-show-hexvert-send", daemon=True).start()
 
     def _on_auto_pause_toggled(self, enabled: bool) -> None:
         try:
@@ -13085,9 +12973,9 @@ class MainWindow(QMainWindow):
                     ok = mon.start()
                     if not ok and hasattr(self, "vision_card"):
                         self.vision_card.set_status("NO CAMERA")
-                threading.Thread(target=_start, name="bt-auto-pause-start", daemon=True).start()
+                threading.Thread(target=_start, name="hexvert-auto-pause-start", daemon=True).start()
             else:
-                threading.Thread(target=mon.stop, name="bt-auto-pause-stop", daemon=True).start()
+                threading.Thread(target=mon.stop, name="hexvert-auto-pause-stop", daemon=True).start()
         except Exception:
             if hasattr(self, "vision_card"):
                 self.vision_card.set_status("NO CAMERA")
@@ -13277,7 +13165,7 @@ class MainWindow(QMainWindow):
                 self._log_sig.emit(f"ERR: Screen capture failed: {exc}")
                 self._external_restore_sig.emit()
 
-        threading.Thread(target=_worker, daemon=True, name="bt-screen-cap").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-screen-cap").start()
 
     def _on_vision_fallback(self, cur_model: str, alt_cfg: dict, retry_text: str, retry_images):
         label = str((alt_cfg or {}).get("label") or alt_cfg.get("provider") or "Vision Model")
@@ -13551,7 +13439,7 @@ class MainWindow(QMainWindow):
         try:
             from core.terminal_agent import get_terminal_agent
             get_terminal_agent().abort("HUD ABORT / STOP")
-            self.hud.show_gesture_feedback("■ EXECUTION ABORTED BY PILOT")
+            self.hud.show_gesture_feedback("■ EXECUTION ABORTED BY OWNER")
         except Exception:
             pass
 
@@ -13561,7 +13449,7 @@ class MainWindow(QMainWindow):
             threading.Thread(
                 target=get_terminal_agent().approve_enter,
                 daemon=True,
-                name="bt-term-approve",
+                name="hexvert-term-approve",
             ).start()
         except Exception:
             pass
@@ -13572,7 +13460,7 @@ class MainWindow(QMainWindow):
             def _worker():
                 msg = get_terminal_agent().send_ctrl_c()
                 self._log_sig.emit(f"SYS: {msg}")
-            threading.Thread(target=_worker, daemon=True, name="bt-term-ctrlc").start()
+            threading.Thread(target=_worker, daemon=True, name="hexvert-term-ctrlc").start()
         except Exception:
             pass
 
@@ -13589,7 +13477,7 @@ class MainWindow(QMainWindow):
         try:
             from core.platform import get_platform_adapter
             if get_platform_adapter().set_clipboard_text(cmd):
-                self._log.append_log("SYS: Fallback command copied to clipboard by Pilot request.")
+                self._log.append_log("SYS: Fallback command copied to clipboard by User request.")
         except Exception:
             pass
 
@@ -13617,7 +13505,7 @@ class MainWindow(QMainWindow):
                 self._log_sig.emit(f"SYS: {res.get('message', 'Opened file.')}")
             except Exception as exc:
                 self._log_sig.emit(f"ERR: Open failed: {exc}")
-        threading.Thread(target=_worker, daemon=True, name="bt-open-file").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-open-file").start()
 
     def _on_file_card_reveal(self, path: str):
         if not path:
@@ -13629,7 +13517,7 @@ class MainWindow(QMainWindow):
                 self._log_sig.emit(f"SYS: {res.get('message', 'Revealed in folder.')}")
             except Exception as exc:
                 self._log_sig.emit(f"ERR: Reveal failed: {exc}")
-        threading.Thread(target=_worker, daemon=True, name="bt-reveal-file").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-reveal-file").start()
 
     def _on_file_card_undo(self, backup_id: str, path: str):
         def _worker():
@@ -13657,7 +13545,7 @@ class MainWindow(QMainWindow):
                     ))
             except Exception as exc:
                 self._log_sig.emit(f"ERR: Undo failed: {exc}")
-        threading.Thread(target=_worker, daemon=True, name="bt-undo-file").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-undo-file").start()
 
     def _send(self):
         txt = self._input.text().strip()
@@ -13666,7 +13554,7 @@ class MainWindow(QMainWindow):
         if not txt and not ctx and not img:
             return
         if not getattr(self, "_ready", True):
-            self._log.append_log("SYS: Finish setup first, then BT can answer. Your text is still in the box.")
+            self._log.append_log("SYS: Finish setup first, then Hexvert can answer. Your text is still in the box.")
             if self._overlay is not None:
                 self._overlay.raise_()
             return
@@ -13774,9 +13662,9 @@ class MainWindow(QMainWindow):
         self._sync_ready_ui()
         self._apply_state("MUTED" if self._muted else "LISTENING")
         self._allow_portal_hotkeys()
-        self._assistant_name = _read_full_config().get("assistant_name", "BT-7274") or "BT-7274"
+        self._assistant_name = _read_full_config().get("assistant_name", "Hexvert") or "Hexvert"
         self._log.append_log(
-            f"SYS: BT-7274 ONLINE — Backend={provider.upper()} ({model or 'default'}), OS={os_name.upper()}."
+            f"SYS: Hexvert ONLINE — Backend={provider.upper()} ({model or 'default'}), OS={os_name.upper()}."
         )
         if callable(self.on_backend_changed):
             self.on_backend_changed()
@@ -13808,7 +13696,7 @@ class _RootShim:
         pass
 
 
-class BTUI:
+class HexvertUI:
     def __init__(self, face_path: str, size=None, splash=None):
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
@@ -13854,8 +13742,8 @@ class BTUI:
     def show_update(self, version: str, page: str) -> None:
         self._win._run_sig.emit(lambda: self._win.show_update(version, page))
 
-    def switch_titan(self, titan_id: str) -> None:
-        self._win._run_sig.emit(lambda: self._win._titan_btn._select_titan(titan_id))
+    def switch_unit(self, unit_id: str) -> None:
+        self._win._run_sig.emit(lambda: self._win._unit_btn._select_unit(unit_id))
 
     @property
     def on_rich_command(self):
@@ -13903,20 +13791,20 @@ class BTUI:
         except Exception:
             pass
 
-    def apply_titan_theme(self, titan_id: str, *, notify: bool = False) -> None:
-        """Thread-safe auto/voice Titan chassis switch routed onto the Qt UI thread."""
+    def apply_unit_theme(self, unit_id: str, *, notify: bool = False) -> None:
+        """Thread-safe auto/voice unit switch routed onto the Qt UI thread."""
         try:
-            self._win._titan_switch_sig.emit(str(titan_id or "vanguard"))
+            self._win._unit_switch_sig.emit(str(unit_id or "hexvert"))
         except Exception:
             pass
 
     def stream_log_start(self, prefix: str = "", stream_id: int | None = None) -> int:
         if not prefix:
             try:
-                from core.titan_modes import get_titan_manager
-                prefix = f"{get_titan_manager().active.hud_name}: "
+                from core.unit_modes import get_unit_manager
+                prefix = f"{get_unit_manager().active.hud_name}: "
             except Exception:
-                prefix = "BT-7274: "
+                prefix = "Hexvert: "
         try:
             return self._win._log.start_stream(prefix, stream_id=stream_id)
         except Exception:
@@ -13959,12 +13847,12 @@ class BTUI:
         self._win.on_audio_device_change = cb
 
     @property
-    def on_titan_changed(self):
-        return getattr(self._win, "on_titan_changed", None)
+    def on_unit_changed(self):
+        return getattr(self._win, "on_unit_changed", None)
 
-    @on_titan_changed.setter
-    def on_titan_changed(self, cb):
-        self._win.on_titan_changed = cb
+    @on_unit_changed.setter
+    def on_unit_changed(self, cb):
+        self._win.on_unit_changed = cb
 
     def show_confirm(self, title: str, detail: str) -> None:
         """Thread-safe: raise the irreversible-action gate. Called from action
@@ -14050,7 +13938,7 @@ class BTUI:
 
     def push_visemes(self, frames, hop: float, at: float) -> None:
         """Thread-safe: post a schedule of (level, openness, width) mouth frames
-        for BT's own speech. `at` is the wall-clock time the batch begins to
+        for Hexvert's own speech. `at` is the wall-clock time the batch begins to
         sound, not the time of the call. See HudCanvas.push_visemes()."""
         try:
             self._win.hud.push_visemes(frames, hop, at)
@@ -14137,7 +14025,7 @@ class BTUI:
 
         `grade(question, given)` decides each answer — the plugin supplies it so
         the marking rules live with the questions rather than being duplicated
-        here. Returning None from it means "BT should judge this one", which
+        here. Returning None from it means "Hexvert should judge this one", which
         is how open answers and near-miss gap-fills are handled.
 
         Returns immediately: the user answers at their own pace and the finished
@@ -14188,7 +14076,7 @@ class BTUI:
             self.set_state("LISTENING")
 
     def toggle_webcam_pip(self, enable: bool = None) -> bool:
-        """Thread-safe: toggle or set the top-center PIP pilot webcam feed."""
+        """Thread-safe: toggle or set the top-center PIP user webcam feed."""
         return self._win._toggle_webcam_pip(enable)
 
     def toggle_gestures(self, enable: bool = None) -> bool:
@@ -14198,17 +14086,17 @@ class BTUI:
         except Exception:
             return False
 
-    def reset_pilot(self) -> None:
-        """Thread-safe: reset Pilot Lock so the next clear steady face locks."""
+    def reset_owner(self) -> None:
+        """Thread-safe: reset Owner Lock so the next clear steady face locks."""
         try:
-            self._win.reset_pilot()
+            self._win.reset_owner()
         except Exception:
             pass
 
-    def set_pilot_lock(self, enabled: bool) -> None:
-        """Thread-safe: turn Pilot Lock on or off."""
+    def set_owner_lock(self, enabled: bool) -> None:
+        """Thread-safe: turn Owner Lock on or off."""
         try:
-            self._win.set_pilot_lock(bool(enabled))
+            self._win.set_owner_lock(bool(enabled))
         except Exception:
             pass
 
@@ -14269,5 +14157,5 @@ class BTUI:
 
 
 # Backward-compatible alias
-# BTUI is the primary interface
+# HexvertUI is the primary interface
 

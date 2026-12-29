@@ -1,5 +1,5 @@
 """
-plugins/media_control.py — Cross-platform media & audio controller for BT-7274.
+plugins/media_control.py — Cross-platform media & audio controller for Hexvert.
 """
 from __future__ import annotations
 

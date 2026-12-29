@@ -4,9 +4,9 @@ core/trace_telemetry.py — Local Eval & Interaction Trace Ring-Buffer.
 Records structured telemetry for debugging & optimization (strictly local, zero
 external reporting):
   - event_type (turn, tool_call, failover, memory_hit, error)
-  - active Titan chassis, model used, latency ms, token estimate, ok flag
+  - active unit, model used, latency ms, token estimate, ok flag
   - Aggregated summary stats (hit rate, p95/avg latency, failover counts,
-    per-Titan usage)
+    per-unit usage)
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from typing import Any, Optional
 class TraceEvent:
     event_type: str
     name: str
-    titan_id: str = "vanguard"
+    unit_id: str = "hexvert"
     model: str = ""
     latency_ms: float = 0.0
     tokens_est: int = 0
@@ -45,7 +45,7 @@ class TraceTelemetry:
         event_type: str,
         name: str,
         *,
-        titan_id: str = "vanguard",
+        unit_id: str = "hexvert",
         model: str = "",
         latency_ms: float = 0.0,
         tokens_est: int = 0,
@@ -55,7 +55,7 @@ class TraceTelemetry:
         ev = TraceEvent(
             event_type=str(event_type or "turn"),
             name=str(name or ""),
-            titan_id=str(titan_id or "vanguard"),
+            unit_id=str(unit_id or "hexvert"),
             model=str(model or ""),
             latency_ms=max(0.0, float(latency_ms)),
             tokens_est=max(0, int(tokens_est)),
@@ -84,7 +84,7 @@ class TraceTelemetry:
         with self._lock:
             items = list(self._buf)
         if not items:
-            return {"total": 0, "ok_rate": 1.0, "avg_latency_ms": 0.0, "failovers": 0, "by_titan": {}, "by_model": {}}
+            return {"total": 0, "ok_rate": 1.0, "avg_latency_ms": 0.0, "failovers": 0, "by_unit": {}, "by_model": {}}
         lats = sorted(e.latency_ms for e in items if e.latency_ms > 0)
         ok_cnt = sum(1 for e in items if e.ok)
         failovers = sum(1 for e in items if e.event_type == "failover")
@@ -96,7 +96,7 @@ class TraceTelemetry:
             "p95_latency_ms": round(p95, 2),
             "tokens_est_total": sum(e.tokens_est for e in items),
             "failovers": failovers,
-            "by_titan": dict(Counter(e.titan_id for e in items)),
+            "by_unit": dict(Counter(e.unit_id for e in items)),
             "by_model": dict(Counter(e.model for e in items if e.model)),
         }
 

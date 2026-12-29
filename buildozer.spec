@@ -1,7 +1,7 @@
 [app]
 
 # (str) Title of your application
-title = MARK LIV
+title = Hexvert
 
 # (str) Package name
 package.name = markliv
@@ -21,7 +21,7 @@ source.include_exts = py,png,jpg,kv,atlas,json,txt,obj,ico
 source.exclude_dirs = tests, bin, .venv, .git, .github
 
 # (str) Application versioning (method 1)
-version = 1.1.0
+version = 1.2.0
 
 # (list) Application requirements
 # comma separated e.g. requirements = sqlite3,kivy

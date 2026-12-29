@@ -200,7 +200,7 @@ class RoutineTests(unittest.TestCase):
 
     def test_only_harmless_steps_are_allowed(self):
         for bad in ("run rm -rf ~", "open /bin/sh", "open --help", "open a; b", "web file:///etc/passwd",
-                    "web javascript:alert(1)", "volume 900", "timer 0", "titan bob", "say", "send hi"):
+                    "web javascript:alert(1)", "volume 900", "timer 0", "unit bob", "say", "send hi"):
             with self.assertRaises(ValueError, msg=bad):
                 routines.check_step(bad)
         self.assertEqual(routines.check_step("web example.com/a"), ("web", "https://example.com/a"))

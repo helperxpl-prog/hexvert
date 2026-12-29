@@ -169,7 +169,7 @@ TOOL = {
             },
             "session_mode": {
                 "type": "STRING",
-                "description": "auto (focus existing terminal or launch one), existing, or dedicated (open new BT-7274 terminal).",
+                "description": "auto (focus existing terminal or launch one), existing, or dedicated (open new Hexvert terminal).",
             },
             "preferred_terminal": {
                 "type": "STRING",

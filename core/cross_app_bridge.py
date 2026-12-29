@@ -27,7 +27,7 @@ from core.workspace_engine import resolve_user_path
 from core.workspace_safety import LockStatus, check_file_lock
 from memory.config_manager import get_workspace_output_dir
 
-log = logging.getLogger("bt7274.cross_app_bridge")
+log = logging.getLogger("hexvert.cross_app_bridge")
 
 _DOC_EXTS = (".docx", ".pptx", ".xlsx", ".xlsm", ".pdf", ".md", ".txt", ".csv", ".odt", ".ods", ".odp")
 
@@ -191,7 +191,7 @@ def _resolve_local_file_from_process_or_title(title: str, app_name: str, pid: in
 
 
 def inspect_active_app() -> ActiveAppContext:
-    """Detect what desktop or web app the user has active (ignoring BT-7274 itself if focused)."""
+    """Detect what desktop or web app the user has active (ignoring Hexvert itself if focused)."""
     adapter = get_platform_adapter()
     title = ""
     app_name = ""
@@ -205,9 +205,9 @@ def inspect_active_app() -> ActiveAppContext:
     except Exception:
         pass
 
-    # If BT-7274 currently has focus, pull cached last external window from context_router
+    # If Hexvert currently has focus, pull cached last external window from context_router
     hay_self = f"{title} {app_name}".lower()
-    if not hay_self.strip() or "bt-7274" in hay_self:
+    if not hay_self.strip() or "hexvert" in hay_self:
         try:
             from core.context_router import get_last_external_context
             ext_ctx = get_last_external_context()
@@ -291,8 +291,8 @@ def type_into_active_app(
     """Zero-popup direct character-by-character typing into the target external window.
 
     - Never writes to clipboard.
-    - Never types into BT-7274 itself: hides HUD -> restores focus to `last_external_window`
-      -> waits 180ms -> verifies foreground window is NOT BT-7274 (or waits up to 5s with
+    - Never types into Hexvert itself: hides HUD -> restores focus to `last_external_window`
+      -> waits 180ms -> verifies foreground window is NOT Hexvert (or waits up to 5s with
       non-blocking toast 'Click the target window to type').
     - Strict no-auto-execute: `allow_execute=False` by default strips trailing CR/LF,
       guards terminal targets against embedded newlines, and never sends final Enter.
@@ -347,7 +347,7 @@ def type_into_active_app(
                 }
             cur_win = adapter.get_active_window()
 
-        # If foreground is still BT-7274, show non-blocking toast and wait up to 5s for external focus
+        # If foreground is still Hexvert, show non-blocking toast and wait up to 5s for external focus
         if is_self_window(cur_win) and wait_for_external_focus_s > 0:
             _emit_status("Click the target window to type")
             deadline = time.monotonic() + float(wait_for_external_focus_s)
@@ -373,7 +373,7 @@ def type_into_active_app(
                 "status": "no_external_focus",
                 "chars_typed": 0,
                 "total_chars": len(clean.rstrip("\r\n")),
-                "target_app": "BT-7274",
+                "target_app": "Hexvert",
                 "message": "Click the target window to type",
                 "setup_hint": "",
             }

@@ -1,5 +1,5 @@
 """
-core/tasks — Interruptible multi-step background Mission Control runner for BT-7274.
+core/tasks — Interruptible multi-step background Mission Control runner for Hexvert.
 """
 from core.tasks.mission_control import (
     Mission,

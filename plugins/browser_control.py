@@ -116,7 +116,7 @@ def run(parameters: dict, **kwargs) -> str:
     adapter = get_platform_adapter()
     browser, _ = _focus_browser(adapter)
     if not browser:
-        return "No open browser window detected on the desktop, Pilot."
+        return "No open browser window detected on the desktop."
 
     is_gecko = browser in ("zen", "firefox", "floorp")
 
@@ -133,7 +133,7 @@ def run(parameters: dict, **kwargs) -> str:
 
         if action in ("find_tab", "search_tab"):
             if not value:
-                return "Specify which open tab you want to switch to, Pilot."
+                return "Specify which open tab you want to switch to."
             _, msg = _find_open_tab(adapter, value)
             return msg
 

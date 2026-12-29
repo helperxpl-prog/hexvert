@@ -1,5 +1,5 @@
 """
-core/habitat_iot.py — BT-7274 Smart Home & IoT Bridge (Home Assistant + MQTT-lite).
+core/habitat_iot.py — Hexvert Smart Home & IoT Bridge (Home Assistant + MQTT-lite).
 
 Gracefully opt-in:
   - Uses Home Assistant REST API via stdlib `urllib` (zero extra dependencies)
@@ -19,7 +19,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-log = logging.getLogger("bt7274.habitat_iot")
+log = logging.getLogger("hexvert.habitat_iot")
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ DEFAULT_SCENES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-# What BT may switch. Locks, covers, alarms and the like stay out of reach.
+# What Hexvert may switch. Locks, covers, alarms and the like stay out of reach.
 SAFE_DOMAINS = ("light", "switch", "fan", "media_player", "scene", "input_boolean")
 
 _PCT_RE = re.compile(r"\b(\d{1,3})\s*%")
@@ -131,8 +131,8 @@ class HabitatIoTBridge:
         aliases: Optional[dict[str, str]] = None,
         http_poster: Optional[Callable[[str, dict[str, Any], dict[str, str]], dict[str, Any]]] = None,
     ) -> None:
-        self._base_url = (base_url if base_url is not None else os.getenv("BT_HA_URL", "")).rstrip("/")
-        self._token = token if token is not None else os.getenv("BT_HA_TOKEN", "")
+        self._base_url = (base_url if base_url is not None else os.getenv("HEXVERT_HA_URL", "")).rstrip("/")
+        self._token = token if token is not None else os.getenv("HEXVERT_HA_TOKEN", "")
         self._aliases = dict(aliases or {})
         self._http_poster = http_poster
         self._lock = threading.RLock()
@@ -156,7 +156,7 @@ class HabitatIoTBridge:
                 message=f"[{mode}] {cmd.domain}.{cmd.service} -> {cmd.entity_id} {cmd.payload}",
             )
         if cmd.domain not in SAFE_DOMAINS:
-            return HabitatResult(False, cmd, False, f"BT does not control '{cmd.domain}' devices. It can switch: "
+            return HabitatResult(False, cmd, False, f"Hexvert does not control '{cmd.domain}' devices. It can switch: "
                                  + ", ".join(SAFE_DOMAINS) + ".")
         url = f"{self._base_url}/api/services/{cmd.domain}/{cmd.service}"
         headers = {
@@ -191,7 +191,7 @@ class HabitatIoTBridge:
                 self._devices = None
 
     def devices(self) -> dict[str, str]:
-        """entity id -> friendly name of everything BT may switch, from Home Assistant."""
+        """entity id -> friendly name of everything Hexvert may switch, from Home Assistant."""
         with self._lock:
             known = getattr(self, "_devices", None)
             if known and time.monotonic() - known[0] < 60:
@@ -235,7 +235,7 @@ class HabitatIoTBridge:
             return None
         if not dry_run and not self.configured:
             return HabitatResult(False, cmd, False, "Smart home is not set up. Add the Home Assistant address and "
-                                 "token in Settings, System, Titans, notes, smart home.")
+                                 "token in Settings, System, units, notes, smart home.")
         if not dry_run and self._http_poster is None:
             match = self._match_device(cmd)
             if isinstance(match, HabitatResult):
@@ -263,11 +263,11 @@ def get_habitat_bridge() -> HabitatIoTBridge:
         if _DEFAULT_HABITAT is None:
             _DEFAULT_HABITAT = HabitatIoTBridge()
         try:        # the address and token saved in Settings; the environment wins
-            from core.bt_suite_tab import load_bt_suite_prefs
+            from core.suite_tab import load_suite_prefs
             from core.secrets_store import get_secret
             _DEFAULT_HABITAT.configure(
-                os.getenv("BT_HA_URL", "") or str(load_bt_suite_prefs().get("ha_url") or ""),
-                os.getenv("BT_HA_TOKEN", "") or get_secret("ha_token"))
+                os.getenv("HEXVERT_HA_URL", "") or str(load_suite_prefs().get("ha_url") or ""),
+                os.getenv("HEXVERT_HA_TOKEN", "") or get_secret("ha_token"))
         except Exception as exc:
             log.debug("Smart home settings not read: %s", exc)
         return _DEFAULT_HABITAT

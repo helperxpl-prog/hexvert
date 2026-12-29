@@ -1,5 +1,5 @@
 """
-core/gesture_tracker.py — BT-7274 Real-Time Webcam Hand Gesture Controller
+core/gesture_tracker.py — Hexvert Real-Time Webcam Hand Gesture Controller
 
 Low-latency, low-resource hand tracking using OpenCV + MediaPipe Hands.
 Runs smoothly on CPU/integrated GPU at ~30 FPS (640x480).
@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-_GESTURE_LOG = logging.getLogger("bt7274.gestures")
+_GESTURE_LOG = logging.getLogger("hexvert.gestures")
 
 # ── Centralized Single-Hand Gesture Configuration (single source of truth) ──
 GESTURE_CONFIG: dict[str, float | int] = {
@@ -507,13 +507,13 @@ class GestureTracker:
         on_disable: Optional[Callable[[], None]] = None,
         on_state: Optional[Callable[[str, str], None]] = None,
         camera_manager=None,
-        pilot_lock: bool = True,
+        owner_lock: bool = True,
         point_to_ask=None,
     ):
         self.camera_index = camera_index
-        # Pilot Lock: only the first verified face can trigger gestures (RAM-only embedding).
-        self._pilot_enabled: bool = bool(pilot_lock)
-        self._pilot = None
+        # Owner Lock: only the first verified face can trigger gestures (RAM-only embedding).
+        self._owner_enabled: bool = bool(owner_lock)
+        self._owner = None
         self._p2a = point_to_ask
         self._current_profile: str = "balanced"
         self.on_feedback = on_feedback
@@ -659,66 +659,66 @@ class GestureTracker:
         return self._running
 
     @property
-    def pilot_lock_enabled(self) -> bool:
-        return bool(self._pilot_enabled)
+    def owner_lock_enabled(self) -> bool:
+        return bool(self._owner_enabled)
 
-    def set_pilot_lock(self, enabled: bool) -> None:
-        """Turn Pilot Lock on or off while gestures run. Off lets any hand control gestures."""
+    def set_owner_lock(self, enabled: bool) -> None:
+        """Turn Owner Lock on or off while gestures run. Off lets any hand control gestures."""
         enabled = bool(enabled)
-        if enabled == self._pilot_enabled:
+        if enabled == self._owner_enabled:
             return
-        self._pilot_enabled = enabled
+        self._owner_enabled = enabled
         if not enabled:
-            self._stop_pilot()
-            self._pilot = None
-            self._trigger_feedback("◈ PILOT LOCK: OFF")
+            self._stop_owner()
+            self._owner = None
+            self._trigger_feedback("◈ OWNER LOCK: OFF")
         else:
             # Created on the gesture thread on the next frame (no UI-thread model load).
-            self._trigger_feedback("◈ PILOT LOCK: ON — LOOK AT CAMERA")
+            self._trigger_feedback("◈ OWNER LOCK: ON — LOOK AT CAMERA")
 
-    def reset_pilot(self) -> None:
-        """Forget the locked Pilot. The next clear, steady face locks again."""
-        pv = self._pilot
+    def reset_owner(self) -> None:
+        """Forget the locked Owner. The next clear, steady face locks again."""
+        pv = self._owner
         if pv is not None:
             try:
-                pv.reset_pilot()
+                pv.reset_owner()
             except Exception:
                 pass
-            self._trigger_feedback("◈ PILOT LOCK RESET — LOOK AT CAMERA")
+            self._trigger_feedback("◈ OWNER LOCK RESET — LOOK AT CAMERA")
             self._on_no_hand()
 
-    def _stop_pilot(self) -> None:
-        """Stop the Pilot Lock face worker thread (used on gesture tracker stop)."""
-        pv = self._pilot
+    def _stop_owner(self) -> None:
+        """Stop the Owner Lock face worker thread (used on gesture tracker stop)."""
+        pv = self._owner
         if pv is not None:
             try:
                 pv.stop()
             except Exception:
                 pass
 
-    def _ensure_pilot(self) -> None:
-        if not self._pilot_enabled or self._pilot is not None:
+    def _ensure_owner(self) -> None:
+        if not self._owner_enabled or self._owner is not None:
             return
         try:
-            from core.pilot_verifier import PilotVerifier
-            self._pilot = PilotVerifier(on_event=self._trigger_feedback)
+            from core.owner_verifier import OwnerVerifier
+            self._owner = OwnerVerifier(on_event=self._trigger_feedback)
             # The verifier prints one console warning itself when it cannot start.
         except Exception as exc:
-            self._pilot = None
-            print(f"[PilotLock] Disabled: {exc}", flush=True)
+            self._owner = None
+            print(f"[OwnerLock] Disabled: {exc}", flush=True)
 
-    def _pilot_gate(self, frame: np.ndarray, landmarks) -> bool:
-        """Verify the Pilot and bind the hand to the Pilot. True when a gesture may fire.
+    def _owner_gate(self, frame: np.ndarray, landmarks) -> bool:
+        """Verify the Owner and bind the hand to the Owner. True when a gesture may fire.
 
         `frame` is the already-mirrored frame (cv2.flip done once, before both face
         detection and hand tracking). Face box and hand points are both in pixels
         of this same frame.
         """
-        if not self._pilot_enabled:
+        if not self._owner_enabled:
             return True
-        if self._pilot is None:
-            self._ensure_pilot()
-        pv = self._pilot
+        if self._owner is None:
+            self._ensure_owner()
+        pv = self._owner
         if pv is None or not getattr(pv, "available", False):
             return True
         points = None
@@ -739,14 +739,14 @@ class GestureTracker:
         except Exception:
             return True
 
-    def _pilot_blocked_text(self) -> str:
-        pv = self._pilot
+    def _owner_blocked_text(self) -> str:
+        pv = self._owner
         if pv is None:
-            return "PILOT LOCK"
+            return "OWNER LOCK"
         try:
-            return pv.gesture_blocked_reason() or "PILOT LOCK"
+            return pv.gesture_blocked_reason() or "OWNER LOCK"
         except Exception:
-            return "PILOT LOCK"
+            return "OWNER LOCK"
 
     @property
     def camera_state(self) -> str:
@@ -2035,7 +2035,7 @@ class GestureTracker:
         self._thread = threading.Thread(
             target=self._worker_loop,
             daemon=True,
-            name="bt-gesture-tracker",
+            name="hexvert-gesture-tracker",
         )
         self._thread.start()
         return True
@@ -2061,7 +2061,7 @@ class GestureTracker:
             except Exception:
                 pass
         self._thread = None
-        self._stop_pilot()
+        self._stop_owner()
         self._emit_state("idle", "")
         self._smooth_x = None
         self._smooth_y = None
@@ -2125,7 +2125,7 @@ class GestureTracker:
 
     def _worker_loop(self) -> None:
         mgr = self._get_cam_manager()
-        self._ensure_pilot()
+        self._ensure_owner()
         try:
             if _USE_TASKS_API:
                 self._run_tasks_loop()
@@ -2153,7 +2153,7 @@ class GestureTracker:
             except Exception:
                 pass
             self._release_pinch()
-            self._stop_pilot()
+            self._stop_owner()
             self._thread = None
 
     def _run_tasks_loop(self) -> None:
@@ -2219,7 +2219,7 @@ class GestureTracker:
                             handedness = getattr(h_list[0][0], "category_name", None)
                     except Exception:
                         handedness = None
-                    allowed = self._pilot_gate(frame, landmarks)
+                    allowed = self._owner_gate(frame, landmarks)
                     if landmarks is not None and allowed:
                         fh, fw = frame.shape[:2]
                         self._process_hand_landmarks(
@@ -2229,15 +2229,15 @@ class GestureTracker:
                             frame, landmarks, self._detected_gesture_name, self._hold_progress, self._hold_label
                         )
                     elif landmarks is not None and not allowed:
-                        # Hand belongs to someone else or Pilot is not verified: block and release safely.
+                        # Hand belongs to someone else or Owner is not verified: block and release safely.
                         if self._p2a is not None and getattr(self._p2a, "debug", False):
                             last_blk = getattr(self, "_p2a_blk_last_t", 0.0)
                             now_blk = time.monotonic()
                             if (now_blk - last_blk) >= 0.5:
                                 self._p2a_blk_last_t = now_blk
-                                print(f"[P2A] BLOCKED_BY=pilot_lock ({self._pilot_blocked_text()})", flush=True)
+                                print(f"[P2A] BLOCKED_BY=owner_lock ({self._owner_blocked_text()})", flush=True)
                         self._on_no_hand()
-                        annotated = self._render_annotated_frame(frame, None, self._pilot_blocked_text(), 0.0, "")
+                        annotated = self._render_annotated_frame(frame, None, self._owner_blocked_text(), 0.0, "")
                     else:
                         if self._is_mouse_down or self._is_pinching:
                             self._no_hand_frames += 1
@@ -2247,9 +2247,9 @@ class GestureTracker:
                             self._on_no_hand()
                         annotated = self._render_annotated_frame(frame, None, "SEARCHING FOR HAND...", 0.0, "")
 
-                    if self._pilot is not None:
+                    if self._owner is not None:
                         try:
-                            self._pilot.draw_overlay(annotated)
+                            self._owner.draw_overlay(annotated)
                         except Exception:
                             pass
 
@@ -2311,7 +2311,7 @@ class GestureTracker:
                             handedness = mh[0].classification[0].label
                     except Exception:
                         handedness = None
-                    allowed = self._pilot_gate(frame, landmarks)
+                    allowed = self._owner_gate(frame, landmarks)
                     if landmarks is not None and allowed:
                         fh, fw = frame.shape[:2]
                         self._process_hand_landmarks(
@@ -2321,15 +2321,15 @@ class GestureTracker:
                             frame, landmarks, self._detected_gesture_name, self._hold_progress, self._hold_label
                         )
                     elif landmarks is not None and not allowed:
-                        # Hand belongs to someone else or Pilot is not verified: block and release safely.
+                        # Hand belongs to someone else or Owner is not verified: block and release safely.
                         if self._p2a is not None and getattr(self._p2a, "debug", False):
                             last_blk = getattr(self, "_p2a_blk_last_t", 0.0)
                             now_blk = time.monotonic()
                             if (now_blk - last_blk) >= 0.5:
                                 self._p2a_blk_last_t = now_blk
-                                print(f"[P2A] BLOCKED_BY=pilot_lock ({self._pilot_blocked_text()})", flush=True)
+                                print(f"[P2A] BLOCKED_BY=owner_lock ({self._owner_blocked_text()})", flush=True)
                         self._on_no_hand()
-                        annotated = self._render_annotated_frame(frame, None, self._pilot_blocked_text(), 0.0, "")
+                        annotated = self._render_annotated_frame(frame, None, self._owner_blocked_text(), 0.0, "")
                     else:
                         if self._is_mouse_down or self._is_pinching:
                             self._no_hand_frames += 1
@@ -2339,9 +2339,9 @@ class GestureTracker:
                             self._on_no_hand()
                         annotated = self._render_annotated_frame(frame, None, "SEARCHING FOR HAND...", 0.0, "")
 
-                    if self._pilot is not None:
+                    if self._owner is not None:
                         try:
-                            self._pilot.draw_overlay(annotated)
+                            self._owner.draw_overlay(annotated)
                         except Exception:
                             pass
 
@@ -2366,7 +2366,7 @@ class GestureTracker:
     def _render_annotated_frame(
         self, frame: np.ndarray, landmarks, gesture_text: str, hold_progress: float = 0.0, hold_label: str = ""
     ) -> np.ndarray:
-        """Render glowing cyan hand skeleton and tactical HUD feedback badge on video feed."""
+        """Render glowing cyan hand skeleton and HUD feedback badge on video feed."""
         annotated = frame.copy()
         h, w = frame.shape[:2]
 
@@ -2385,7 +2385,7 @@ class GestureTracker:
 
             # Draw joints
             for idx, pt in enumerate(pts):
-                if idx in (4, 8, 12, 16, 20):  # Fingertips (amber/orange tactical marker)
+                if idx in (4, 8, 12, 16, 20):  # Fingertips (amber/orange marker)
                     cv2.circle(annotated, pt, 5, (0, 140, 255), -1, cv2.LINE_AA)
                     cv2.circle(annotated, pt, 7, (0, 230, 255), 1, cv2.LINE_AA)
                 elif idx == 0:  # Wrist base
@@ -2393,7 +2393,7 @@ class GestureTracker:
                 else:  # Finger joint
                     cv2.circle(annotated, pt, 3, (255, 230, 0), -1, cv2.LINE_AA)
 
-            # Draw tactical pinch targeting reticle when user pinches thumb + index
+            # Draw pinch targeting reticle when user pinches thumb + index
             if self._is_pinching and len(pts) > 8:
                 mx = (pts[4][0] + pts[8][0]) // 2
                 my = (pts[4][1] + pts[8][1]) // 2
@@ -2405,7 +2405,7 @@ class GestureTracker:
                 cv2.putText(annotated, reticle_lbl, (mx + 15, my + 5),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.44, reticle_col, 1, cv2.LINE_AA)
 
-        # Tactical HUD Header Banner (semi-transparent dark bar)
+        # HUD Header Banner (semi-transparent dark bar)
         banner_h = 28
         cv2.rectangle(annotated, (0, 0), (w, banner_h), (8, 14, 20), -1)
         cv2.line(annotated, (0, banner_h), (w, banner_h), (255, 230, 0), 1)
@@ -2639,7 +2639,7 @@ class GestureTracker:
                     )
 
         # ── CENTRAL ARBITER TIER 2: 3-FINGER POINT-TO-ASK PINCH ─────────────
-        # Runs strictly after Pilot Lock gate and before ALL existing gestures.
+        # Runs strictly after Owner Lock gate and before ALL existing gestures.
         # Pre-empts active 1-finger mouseDown & scroll cleanly and enforces 400ms exit cooldown.
         if self._p2a is not None:
             decision = self._p2a.on_three_finger_frame(

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
-log = logging.getLogger("bt7274.permissions")
+log = logging.getLogger("hexvert.permissions")
 
 MAX_TIMED_ALLOW_SECONDS = 3600.0
 DEFAULT_MAX_TOOL_RETRIES = 3

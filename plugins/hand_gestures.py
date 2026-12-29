@@ -1,11 +1,11 @@
 """
-bt_gestures.py - Real-Time Webcam Hand Gesture & Pilot Optic PIP Controller plugin for BT-7274.
-Triggered when the pilot asks to enable, disable, or toggle webcam hand gestures or the PIP video feed.
+hand_gestures.py - Real-Time Webcam Hand Gesture & Camera preview Controller plugin for Hexvert.
+Triggered when the user asks to enable, disable, or toggle webcam hand gestures or the PIP video feed.
 """
 from __future__ import annotations
 
 PLUGIN = {
-    "name": "bt_gestures",
+    "name": "hand_gestures",
     "description": (
         "Control webcam hand gesture tracking. Call this IMMEDIATELY when the user asks to "
         "enable, start, turn on, disable, stop, turn off, or toggle hand gestures or gesture controls "
@@ -44,11 +44,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if player and hasattr(player, "ui") and hasattr(player.ui, "toggle_webcam_pip"):
             res = player.ui.toggle_webcam_pip(target_state)
             state_str = "ONLINE" if res else "OFFLINE"
-            return f"Pilot optic PIP video feed is now {state_str}, Pilot."
+            return f"Camera preview is now {state_str}."
         elif player and hasattr(player, "toggle_webcam_pip"):
             res = player.toggle_webcam_pip(target_state)
             state_str = "ONLINE" if res else "OFFLINE"
-            return f"Pilot optic PIP video feed is now {state_str}, Pilot."
+            return f"Camera preview is now {state_str}."
 
     # Gesture control target
     handler = None
@@ -63,6 +63,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         res = handler(target_state)
         final_state = target_state if target_state is not None else res
         state_str = "ACTIVE" if final_state else "OFFLINE"
-        return f"Webcam gesture tracking is now {state_str}, Pilot."
+        return f"Webcam gesture tracking is now {state_str}."
 
     return "Gesture tracking interface unavailable."

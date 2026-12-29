@@ -1,5 +1,5 @@
 """
-core/platform_adapter.py — Unified facade over BT-7274's `core/platform/` package.
+core/platform_adapter.py — Unified facade over Hexvert's `core/platform/` package.
 
 Reuses the existing OS-specific adapters (`linux`, `windows`, `darwin`) without
 duplicating Win32/Linux implementations, and adds safe session-type detection,
@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 from core.platform import ActiveWindowInfo, PlatformAdapter, get_platform_adapter
 
-log = logging.getLogger("bt7274.platform_adapter")
+log = logging.getLogger("hexvert.platform_adapter")
 
 
 @dataclass

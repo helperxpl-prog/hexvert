@@ -1,5 +1,5 @@
 """
-core/vision/selection_overlay.py — Crisp, zero-jitter BT-7274 Point-to-Ask HUD overlay.
+core/vision/selection_overlay.py — Crisp, zero-jitter Hexvert Point-to-Ask HUD overlay.
 
 Features:
   - Translucent outer dim (`rgba(0, 8, 16, 45)`) with crisp even-odd cutout inside the box

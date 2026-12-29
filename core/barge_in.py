@@ -1,12 +1,12 @@
 """
-core/barge_in.py — Interrupting BT by talking over it.
+core/barge_in.py — Interrupting Hexvert by talking over it.
 
-`core.echo.EchoGuard` tells a person's voice from BT's own coming back through
+`core.echo.EchoGuard` tells a person's voice from Hexvert's own coming back through
 the microphone, one block at a time. This decides when enough blocks agree to
-stop BT, and keeps the last moments of sound so the first words are not lost.
+stop Hexvert, and keeps the last moments of sound so the first words are not lost.
 
 Off by default and meant for headphones: when the room's echo is too strong to
-tell the two voices apart, it does nothing rather than cut BT off at random.
+tell the two voices apart, it does nothing rather than cut Hexvert off at random.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def set_enabled(on: bool) -> None:
 
 
 class BargeIn:
-    """Fed from the microphone callback only while BT is speaking."""
+    """Fed from the microphone callback only while Hexvert is speaking."""
 
     def __init__(self, guard) -> None:
         self._guard = guard
@@ -62,7 +62,7 @@ class BargeIn:
         return True
 
     def take(self) -> list[bytes]:
-        """BT is quiet again: what the user said while interrupting, else []."""
+        """Hexvert is quiet again: what the user said while interrupting, else []."""
         said = list(self._kept) if self._fired else []
         self._kept.clear()
         self._run, self._fired = 0, False

@@ -194,7 +194,7 @@ def prune_capture_files(captures_dir: Path, keep_max: int = 10) -> int:
 
 
 class PlatformAdapter(ABC):
-    """Unified OS abstraction interface for BT-7274."""
+    """Unified OS abstraction interface for Hexvert."""
 
     os_name: str = "unknown"
 
@@ -364,7 +364,7 @@ class PlatformAdapter(ABC):
         working_dir: Optional[str] = None,
         preferred: str = "",
         shell: str = "",
-        title: str = "BT-7274 // Ops Terminal",
+        title: str = "Hexvert // Ops Terminal",
     ) -> ActionResult:
         """Open a visible native OS terminal window cleanly."""
         return ActionResult(False, f"launch_terminal not implemented for {self.os_name}.")
@@ -515,8 +515,17 @@ class PlatformAdapter(ABC):
     def is_autostart_enabled(self) -> bool:
         ...
 
+    def replace_old_autostart(self, script_path: Path) -> None:
+        """Point a login entry made before the rename at this app."""
+        if self._drop_old_autostart():
+            self.set_autostart(True, script_path)
+
+    def _drop_old_autostart(self) -> bool:
+        """Remove the old login entry; True if there was one."""
+        return False
+
     @abstractmethod
-    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "BT-7274") -> ActionResult:
+    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
         ...
 
     @abstractmethod

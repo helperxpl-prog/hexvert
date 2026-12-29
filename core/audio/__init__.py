@@ -1,5 +1,5 @@
 """
-core/audio — Smart TTS audio ducking & active call/mic detection for BT-7274.
+core/audio — Smart TTS audio ducking & active call/mic detection for Hexvert.
 """
 from core.audio.ducking_guard import (
     CALL_APPS,

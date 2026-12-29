@@ -233,7 +233,7 @@ def _format_text_report(
     page_url:    str,
 ) -> str:
     lines = [
-        "BT-7274 — Flight Search Results",
+        "Hexvert — Flight Search Results",
         "─" * 50,
         f"Route     : {origin} → {destination}",
         f"Date      : {date}",

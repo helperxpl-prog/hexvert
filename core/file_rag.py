@@ -1,5 +1,5 @@
 """
-core/file_rag.py — Incremental Local Document & File "Brain" (RAG) for BT-7274.
+core/file_rag.py — Incremental Local Document & File "Brain" (RAG) for Hexvert.
 
 Features:
   - Indexes user-selected folders across ``.pdf``, ``.md``, ``.txt``, ``.py``,
@@ -27,7 +27,7 @@ from typing import Optional, Sequence
 
 from core.memory_store import cosine_similarity, embed_text_local
 
-log = logging.getLogger("bt7274.file_rag")
+log = logging.getLogger("hexvert.file_rag")
 
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
     ".pdf", ".md", ".txt", ".py", ".ino", ".json", ".csv",
@@ -42,9 +42,9 @@ _PRIVATE_NAME = re.compile(r"(?i)(secret|passw|token|credential|api[_-]?key|priv
 def _default_rag_db_path() -> Path:
     try:
         from core.paths import get_user_data_dir
-        return get_user_data_dir() / "data" / "bt_file_rag.db"
+        return get_user_data_dir() / "data" / "hexvert_file_rag.db"
     except Exception:
-        return Path.home() / ".local" / "share" / "bt-7274" / "data" / "bt_file_rag.db"
+        return Path.home() / ".local" / "share" / "hexvert" / "data" / "hexvert_file_rag.db"
 
 
 @dataclass(frozen=True)
@@ -245,7 +245,7 @@ class LocalFileRAG:
                 except Exception as exc:
                     log.debug("Background RAG index error for %s: %s", folder, exc)
 
-        threading.Thread(target=_worker, daemon=True, name="bt-file-rag-indexer").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-file-rag-indexer").start()
 
     def search_local_docs(
         self,
@@ -299,12 +299,12 @@ def get_file_rag() -> LocalFileRAG:
 
 
 def document_folders() -> list[Path]:
-    """The folders BT may search: the ones chosen in Settings, else BT's own
+    """The folders Hexvert may search: the ones chosen in Settings, else Hexvert's own
     document folder, plus the notes folder."""
     out: list[Path] = []
     try:
-        from core.bt_suite_tab import load_bt_suite_prefs
-        out = [Path(f).expanduser() for f in load_bt_suite_prefs().get("doc_folders") or []]
+        from core.suite_tab import load_suite_prefs
+        out = [Path(f).expanduser() for f in load_suite_prefs().get("doc_folders") or []]
     except Exception:
         pass
     if not out:
@@ -319,7 +319,7 @@ def find_in_documents(query: str, top_k: int = 5) -> str:
     """Search the user's folders, after picking up new and changed files."""
     folders = document_folders()
     if not folders:
-        return "There is no folder to search yet. The user can choose one in Settings, System, Titans, notes, smart home."
+        return "There is no folder to search yet. The user can choose one in Settings, System, units, notes, smart home."
     rag = get_file_rag()
     for f in folders:
         rag.index_folder(f)

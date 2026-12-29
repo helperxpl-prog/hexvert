@@ -20,19 +20,19 @@ SAY = (
     ("Control the computer", "“Open Spotify.”  “Turn the volume down.”  “Take a note: buy milk.”"),
     ("Work with files", "Drop a file on the window, or: “Find where my notes talk about entropy.”"),
     ("Routines", "“Start study mode.”  “Make a routine called movie night.”"),
-    ("Change Titan", "“Switch to Northstar.”"),
+    ("Change unit", "“Switch to Quill.”"),
 )
 
 _SHORTCUTS = (
     ("F1", "This help"),
     ("Ctrl+K", "Find any action, setting, skill or recent message"),
-    ("Esc", "Stop BT talking or working (or just talk, when that is on in Settings)"),
+    ("Esc", "Stop Hexvert talking or working (or just talk, when that is on in Settings)"),
     ("F4  or  Alt+Shift+M", "Microphone on or off"),
     ("Ctrl+Space (hold)", "Push to talk, when it is on in Settings"),
     ("Ctrl+B", "Show or hide the side panels"),
     ("Ctrl+H", "Past conversations"),
-    ("Ctrl+Shift+T", "Next Titan"),
-    ("Ctrl+Shift+B", "Show BT something with the camera"),
+    ("Ctrl+Shift+T", "Next unit"),
+    ("Ctrl+Shift+B", "Show Hexvert something with the camera"),
     ("Ctrl+Shift+D", "Dictation on or off"),
     ("F8", "Hand gestures off, right away"),
     ("F11", "Full screen"),
@@ -40,7 +40,7 @@ _SHORTCUTS = (
 
 
 def shortcuts(summon: str) -> tuple[tuple[str, str], ...]:
-    return ((summon, "Show or hide BT from anywhere"),) + _SHORTCUTS
+    return ((summon, "Show or hide Hexvert from anywhere"),) + _SHORTCUTS
 
 
 class HelpOverlay(QWidget):
@@ -57,7 +57,7 @@ class HelpOverlay(QWidget):
         lay.setContentsMargins(18, 12, 18, 14)
         lay.setSpacing(8)
         top = QHBoxLayout()
-        top.addWidget(self._text(f"HELP  ·  BT-7274 {__version__}", "#ffffff", 12, True))
+        top.addWidget(self._text(f"HELP  ·  Hexvert {__version__}", "#ffffff", 12, True))
         top.addStretch()
         x = QPushButton("✕")
         x.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -73,17 +73,17 @@ class HelpOverlay(QWidget):
         col = QVBoxLayout(body)
         col.setContentsMargins(0, 0, 8, 0)
         col.setSpacing(10)
-        col.addWidget(self._text("Talk to BT, or type. Things you can say:", "#00e5ff", 10, True))
+        col.addWidget(self._text("Talk to Hexvert, or type. Things you can say:", "#00e5ff", 10, True))
         col.addWidget(self._table(SAY))
         col.addWidget(self._text(
-            "Messages, code and other risky steps wait for your click before BT carries them out.",
+            "Messages, code and other risky steps wait for your click before Hexvert carries them out.",
             "#ffaa00", 9))
         col.addWidget(self._text("Shortcuts", "#00e5ff", 10, True))
         col.addWidget(self._table(shortcuts(summon), keys=True))
         if summon_note:
             col.addWidget(self._text(summon_note, "#6ba3b8", 9))
         if on_diagnostics is not None:
-            b = QPushButton("Something not working? Check BT's systems")
+            b = QPushButton("Something not working? Check Hexvert's systems")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setFont(QFont("Segoe UI", 9))
             _set_style(b, "QPushButton { background: #031220; color: #e0f7fc; border: 1px solid #144460; "

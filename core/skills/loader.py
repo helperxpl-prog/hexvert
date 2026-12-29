@@ -19,7 +19,7 @@ try:
 except Exception:  # pragma: no cover - fallback parser handles minimal YAML
     yaml = None
 
-log = logging.getLogger("bt7274.skills.loader")
+log = logging.getLogger("hexvert.skills.loader")
 
 SKILL_NAME_RE = re.compile(r"^[a-z0-9_]{2,48}$")
 MAX_PROMPT_CHARS_HARD_CAP = 6000
@@ -60,28 +60,22 @@ def get_user_skills_dir(argv: Optional[Sequence[str]] = None) -> Path:
     if is_portable_mode(argv):
         app_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent.parent
         d = app_dir / "skills_user"
-    elif sys.platform == "win32":
-        base = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming"))
-        d = base / "BT-7274" / "skills"
-    elif sys.platform == "darwin":
-        d = Path.home() / "Library" / "Application Support" / "BT-7274" / "skills"
     else:
-        xdg_data = os.environ.get("XDG_DATA_HOME")
-        base = Path(xdg_data) if xdg_data else (Path.home() / ".local" / "share")
-        d = base / "bt7274" / "skills"
+        from core.paths import get_user_config_dir, get_user_data_dir
+        d = (get_user_config_dir() if sys.platform in ("win32", "darwin") else get_user_data_dir()) / "skills"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 def get_skills_settings_path() -> Path:
-    """Path to BT-7274's settings.json storing skill overrides (outside bundle)."""
+    """Path to Hexvert's settings.json storing skill overrides (outside bundle)."""
     from core.paths import get_user_config_dir
 
     return get_user_config_dir() / "settings.json"
 
 
 def _default_binary_probe(bin_name: str) -> Optional[str]:
-    """Locate a required binary using shutil.which plus known BT-7274 tool paths."""
+    """Locate a required binary using shutil.which plus known Hexvert tool paths."""
     found = shutil.which(bin_name)
     if found:
         return found

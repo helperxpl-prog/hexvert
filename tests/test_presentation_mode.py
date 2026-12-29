@@ -1,5 +1,5 @@
 """
-tests/test_presentation_mode.py — Comprehensive simulation tests for BT-7274's
+tests/test_presentation_mode.py — Comprehensive simulation tests for Hexvert's
 chaptered live self-presentation, smart early/late beat re-queueing, voice
 navigation controls, chapter-aware auto-resume, and proactive silence gate.
 """
@@ -49,7 +49,7 @@ class TestLivePresentationSystem(unittest.TestCase):
                 "intro",
                 "ai_voice_brain",
                 "gestures_vision",
-                "pilot_lock",
+                "owner_lock",
                 "context_plugins",
                 "architecture_closing",
             ],
@@ -79,7 +79,7 @@ class TestLivePresentationSystem(unittest.TestCase):
         self.assertEqual(parse_presentation_trigger("explain every part of your app"), ("full", None))
         self.assertEqual(parse_presentation_trigger("introduce yourself"), ("quick", None))
         self.assertEqual(parse_presentation_trigger("quick intro"), ("quick", None))
-        self.assertEqual(parse_presentation_trigger("explain Pilot Lock in detail"), ("chapter", "pilot_lock"))
+        self.assertEqual(parse_presentation_trigger("explain Owner Lock in detail"), ("chapter", "owner_lock"))
         self.assertEqual(parse_presentation_trigger("present your gesture system"), ("chapter", "gestures_vision"))
         self.assertEqual(parse_presentation_trigger("walk through your plugins"), ("chapter", "context_plugins"))
         self.assertEqual(parse_presentation_trigger("explain your AI architecture"), ("chapter", "ai_voice_brain"))
@@ -91,7 +91,7 @@ class TestLivePresentationSystem(unittest.TestCase):
         self.assertEqual(parse_presentation_control("hold on"), ("pause", None))
         self.assertEqual(parse_presentation_control("continue"), ("resume", None))
         self.assertEqual(parse_presentation_control("repeat that"), ("repeat", None))
-        self.assertEqual(parse_presentation_control("jump to Pilot Lock"), ("jump", "pilot_lock"))
+        self.assertEqual(parse_presentation_control("jump to Owner Lock"), ("jump", "owner_lock"))
         self.assertEqual(parse_presentation_control("skip to gestures"), ("jump", "gestures_vision"))
         self.assertEqual(parse_presentation_control("talk about plugins"), ("jump", "context_plugins"))
 
@@ -122,7 +122,7 @@ class TestLivePresentationSystem(unittest.TestCase):
         )
         try:
             s_early.enqueue_chapters(
-                [("pilot_lock", "Pilot Lock Security", "First beat."), ("pilot_lock", "Pilot Lock Security", "Second beat.")],
+                [("owner_lock", "Owner Lock Security", "First beat."), ("owner_lock", "Owner Lock Security", "Second beat.")],
             )
             self.assertTrue(entered_early.wait(timeout=1.0))
             clock_early.advance(0.8)  # early (< 2.0s)
@@ -142,7 +142,7 @@ class TestLivePresentationSystem(unittest.TestCase):
         try:
             short_beat = "Short beat one here."  # 4 words -> est 1.54s
             s_late.enqueue_chapters(
-                [("pilot_lock", "Pilot Lock Security", short_beat), ("pilot_lock", "Pilot Lock Security", "Second beat.")],
+                [("owner_lock", "Owner Lock Security", short_beat), ("owner_lock", "Owner Lock Security", "Second beat.")],
             )
             self.assertTrue(entered_late.wait(timeout=1.0))
             clock_late.advance(2.5)  # late (>= 2.0s and > 40%)
@@ -172,7 +172,7 @@ class TestLivePresentationSystem(unittest.TestCase):
             items = [
                 ("intro", "Identity and Mission", "Intro beat one."),
                 ("intro", "Identity and Mission", "Intro beat two."),
-                ("pilot_lock", "Pilot Lock Security", "Pilot beat one."),
+                ("owner_lock", "Owner Lock Security", "User beat one."),
                 ("context_plugins", "Active-Window Awareness and Plugins", "Plugins beat one."),
             ]
             stack.enqueue_chapters(items)
@@ -210,8 +210,8 @@ class TestLivePresentationSystem(unittest.TestCase):
             self.assertEqual(spoken[-1], "Plugins beat one.")
 
             # Jump reorders directly to requested chapter
-            self.assertEqual(stack.handle_user_utterance("jump to Pilot Lock", start_async=False), "jumped")
-            self.assertIn(CHAPTER_BY_ID["pilot_lock"].beats[0], " ".join(spoken))
+            self.assertEqual(stack.handle_user_utterance("jump to Owner Lock", start_async=False), "jumped")
+            self.assertIn(CHAPTER_BY_ID["owner_lock"].beats[0], " ".join(spoken))
 
             # Stop clears everything
             stack.enqueue_chapters(items)
@@ -240,10 +240,10 @@ class TestLivePresentationSystem(unittest.TestCase):
         try:
             # Queue and pause presentation -> proactive MUST stay silent!
             stack._remaining_queue = [  # noqa: SLF001
-                ("pilot_lock", "Pilot Lock Security", "Offline face verification."),
+                ("owner_lock", "Owner Lock Security", "Offline face verification."),
             ]
-            stack._active_chapter_id = "pilot_lock"  # noqa: SLF001
-            stack._active_chapter_label = "Pilot Lock Security"  # noqa: SLF001
+            stack._active_chapter_id = "owner_lock"  # noqa: SLF001
+            stack._active_chapter_label = "Owner Lock Security"  # noqa: SLF001
             stack._interrupted = True  # noqa: SLF001
             stack._interrupted_at = clock()  # noqa: SLF001
             clock.advance(20.0)
@@ -254,7 +254,7 @@ class TestLivePresentationSystem(unittest.TestCase):
             resumed = stack.schedule_resume_after_reply(silence_sec=0.02, run_async=False)
             self.assertTrue(resumed)
             expected_prefixes = tuple(
-                tmpl.format(chapter_label="Pilot Lock Security") for tmpl in CHAPTER_RESUME_BRIDGES
+                tmpl.format(chapter_label="Owner Lock Security") for tmpl in CHAPTER_RESUME_BRIDGES
             )
             self.assertTrue(
                 any(spoken[-1].startswith(p) for p in expected_prefixes),

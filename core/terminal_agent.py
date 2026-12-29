@@ -38,7 +38,7 @@ from core.live_typer import LiveTypeResult, LiveTyper
 from core.platform import get_platform_adapter
 from core.terminal_controller import DEDICATED_TERMINAL_TITLE, TerminalController
 
-log = logging.getLogger("bt7274.terminal_agent")
+log = logging.getLogger("hexvert.terminal_agent")
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
@@ -324,7 +324,7 @@ def _default_rollback_hint(command: str) -> str:
         return "Revert by starting/re-enabling the service or restarting the affected process."
     if "reg " in low or "set-itemproperty" in low:
         return "Export the target registry key before executing (`reg export`) to enable full restore."
-    return "Verify command arguments carefully; BT-7274 holds before Enter so you remain in full control."
+    return "Verify command arguments carefully; Hexvert holds before Enter so you remain in full control."
 
 
 def classify_command(command: str, os_name: str = "") -> RiskAssessment:
@@ -638,7 +638,7 @@ class TerminalAgent:
         self._emit(
             phase="ABORTED",
             countdown_sec=0.0,
-            explanation=f"Execution aborted by Pilot ({reason}).",
+            explanation=f"Execution aborted by the user ({reason}).",
         )
 
     def dismiss_card(self) -> None:
@@ -659,7 +659,7 @@ class TerminalAgent:
 
     def abort(self, reason: str = "HUD STOP button") -> str:
         self._ks.trigger(reason)
-        return "Execution aborted by Pilot."
+        return "Execution aborted by the user."
 
     def send_ctrl_c(self) -> str:
         res = self._controller.send_ctrl_c()
@@ -688,7 +688,7 @@ class TerminalAgent:
                 target=self._post_enter_verify_and_adapt,
                 args=(pv,),
                 daemon=True,
-                name="bt-term-verify",
+                name="hexvert-term-verify",
             ).start()
             return "Approved and pressed Enter — verifying command outcome."
 
@@ -733,7 +733,7 @@ class TerminalAgent:
         error_ctx: dict[str, str],
     ) -> list[str]:
         prompt = (
-            "You are BT-7274's Terminal Diagnostic Planner.\n"
+            "You are Hexvert's Terminal Diagnostic Planner.\n"
             f"{format_env_prompt(fp, error_ctx)}\n\n"
             f"TASK / ERROR TO INVESTIGATE:\n{goal}\n\n"
             "Return STRICT JSON with key `diagnostics`: a list of 1 to 3 SAFE READ-ONLY shell inspection commands "
@@ -767,9 +767,9 @@ class TerminalAgent:
         hist_block = "\n".join(attempt_history) if attempt_history else "(none yet)"
 
         prompt = (
-            "You are BT-7274's Cross-Platform Terminal Fix Planner.\n"
+            "You are Hexvert's Cross-Platform Terminal Fix Planner.\n"
             f"{format_env_prompt(fp, error_ctx)}\n\n"
-            f"PILOT GOAL / ISSUE:\n{goal}\n\n"
+            f"OWNER GOAL / ISSUE:\n{goal}\n\n"
             f"ACTUAL READ-ONLY DIAGNOSTIC OUTPUT:\n{diag_block}\n\n"
             f"PREVIOUS FIX ATTEMPTS:\n{hist_block}\n\n"
             "Produce a SINGLE minimal, reversible fix command appropriate for the detected OS and shell.\n"
@@ -896,7 +896,7 @@ class TerminalAgent:
                 kill_switch=self._ks,
             )
             if self._ks.is_triggered():
-                return {"ok": False, "status": "aborted", "message": "Execution aborted by Pilot."}
+                return {"ok": False, "status": "aborted", "message": "Execution aborted by the user."}
             if not focus_res.ok:
                 self._emit(
                     phase="FALLBACK_HUD",
@@ -1053,7 +1053,7 @@ class TerminalAgent:
             diag_results: list[DiagnosticResult] = []
             for dcmd in diag_cmds:
                 if self._ks.is_triggered():
-                    return {"ok": False, "status": "aborted", "message": "Execution aborted by Pilot."}
+                    return {"ok": False, "status": "aborted", "message": "Execution aborted by the user."}
                 diag_results.append(run_readonly_diagnostic(dcmd, cwd=fp.cwd))
 
             diag_summary = " | ".join(
@@ -1062,11 +1062,11 @@ class TerminalAgent:
             self._emit(phase="PLANNING", diagnostic_summary=diag_summary, explanation="Analyzing real diagnostic output...")
 
             if self._ks.is_triggered():
-                return {"ok": False, "status": "aborted", "message": "Execution aborted by Pilot."}
+                return {"ok": False, "status": "aborted", "message": "Execution aborted by the user."}
 
             plan = self._plan_fix(goal, fp, err_ctx, diag_results, history)
             if self._ks.is_triggered():
-                return {"ok": False, "status": "aborted", "message": "Execution aborted by Pilot."}
+                return {"ok": False, "status": "aborted", "message": "Execution aborted by the user."}
 
             if bool(plan.get("resolved")):
                 diag_msg = str(plan.get("diagnosis") or "Diagnostics indicate issue is already resolved.")
@@ -1125,7 +1125,7 @@ class TerminalAgent:
                 kill_switch=self._ks,
             )
             if self._ks.is_triggered():
-                return {"ok": False, "status": "aborted", "message": "Execution aborted by Pilot."}
+                return {"ok": False, "status": "aborted", "message": "Execution aborted by the user."}
             if not focus_res.ok:
                 self._emit(
                     phase="FALLBACK_HUD",
@@ -1216,7 +1216,7 @@ class TerminalAgent:
             # Executed via Tier 2 countdown -> run Verify & Adapt (up to max_retries=3)
             self._emit(phase="VERIFYING", countdown_sec=0.0, explanation=f"Verifying via: {verify_cmd or 'status check'}")
             if self._ks.wait_abortable(1.2):
-                return {"ok": False, "status": "aborted", "message": "Execution aborted by Pilot."}
+                return {"ok": False, "status": "aborted", "message": "Execution aborted by the user."}
 
             v_ok, v_res = self._verify_outcome(verify_cmd, goal, fp)
             if v_ok:
@@ -1263,7 +1263,7 @@ class TerminalAgent:
                 "attempts": attempt + 1,
                 "max_retries": cap_retries,
                 "verify_error": new_err,
-                "message": f"Reached max {cap_retries} troubleshooting retries; pausing for Pilot input.",
+                "message": f"Reached max {cap_retries} troubleshooting retries; pausing for User input.",
             }
         finally:
             self._ks.disarm(seq)

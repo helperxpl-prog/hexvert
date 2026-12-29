@@ -6,15 +6,15 @@ Features:
   1. Typed schema: category, canonical `key` slug, content, embedding vector,
      confidence (0..1), importance (1..5), access_count, last_accessed_at,
      created_at, updated_at, source_session, pinned, status (active/superseded/
-     forgotten), superseded_by, titan_scope.
+     forgotten), superseded_by, unit_scope.
   2. Automatic post-turn extraction & upsert/superseding (background thread).
      Secret filtering rejects API keys, tokens, passwords, and .env secrets.
-  3. Explicit corrections ("No, call me Pilot", "I switched to X", "Stop doing
+  3. Explicit corrections ("No, call me User", "I switched to X", "Stop doing
      Y", "Forget Z") immediately supersede or mark forgotten.
-     Default address seeded as "Pilot" (never "helper").
+     Default address seeded as "Operator" (never "helper").
   4. Hybrid salience retrieval within strict token/char budget:
      score = semantic_similarity + fts5_keyword_match + recency_decay
-             + importance_boost + pinned_bonus + titan_scope_boost
+             + importance_boost + pinned_bonus + unit_scope_boost
   5. Style & habit adaptation loop tracking repeated behavioral signals.
   6. Memory Inspector API (search/filter, add, edit, pin, forget, delete,
      export/import JSON, clear unpinned).
@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-log = logging.getLogger("bt7274.adaptive_memory")
+log = logging.getLogger("hexvert.adaptive_memory")
 
 VALID_CATEGORIES = (
     "profile",
@@ -49,7 +49,7 @@ VALID_CATEGORIES = (
 VALID_STATUSES = ("active", "superseded", "forgotten")
 VALID_SCOPES = ("global", "coding", "study", "system", "research")
 
-DEFAULT_ADDRESS = "Pilot"
+DEFAULT_ADDRESS = "Operator"
 _BANNED_DEFAULT_NAMES = {"helper", "user", "unknown", "none", "null"}
 
 _EMBED_DIM = 48
@@ -139,9 +139,9 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 def _default_db_path() -> Path:
     try:
         from core.paths import get_data_dir
-        return Path(get_data_dir()) / "bt_memory.db"
+        return Path(get_data_dir()) / "adaptive_memory.db"
     except Exception:
-        return Path("data") / "bt_memory.db"
+        return Path("data") / "adaptive_memory.db"
 
 
 @dataclass
@@ -160,7 +160,7 @@ class AdaptiveMemoryRecord:
     pinned: bool
     status: str
     superseded_by: Optional[int]
-    titan_scope: str
+    unit_scope: str
     embedding: Optional[list[float]] = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -179,7 +179,7 @@ class AdaptiveMemoryRecord:
             "pinned": self.pinned,
             "status": self.status,
             "superseded_by": self.superseded_by,
-            "titan_scope": self.titan_scope,
+            "unit_scope": self.unit_scope,
         }
 
 
@@ -240,7 +240,7 @@ def extract_facts_heuristic(user_text: str) -> list[dict[str, Any]]:
                 "confidence": 0.96,
                 "importance": 5,
                 "pinned": True,
-                "titan_scope": "global",
+                "unit_scope": "global",
             })
 
     m_stop = _STOP_DOING_RE.search(text)
@@ -253,7 +253,7 @@ def extract_facts_heuristic(user_text: str) -> list[dict[str, Any]]:
                 "content": f"Avoid / stop: {clause}",
                 "confidence": 0.92,
                 "importance": 4,
-                "titan_scope": "global",
+                "unit_scope": "global",
             })
 
     m_sw = _SWITCHED_TO_RE.search(text)
@@ -280,7 +280,7 @@ def extract_facts_heuristic(user_text: str) -> list[dict[str, Any]]:
             "content": target,
             "confidence": 0.88,
             "importance": 4,
-            "titan_scope": scope,
+            "unit_scope": scope,
         })
 
     m_proj = _WORKING_ON_RE.search(text)
@@ -292,7 +292,7 @@ def extract_facts_heuristic(user_text: str) -> list[dict[str, Any]]:
             "content": val,
             "confidence": 0.82,
             "importance": 4,
-            "titan_scope": "coding",
+            "unit_scope": "coding",
         })
 
     m_goal = _EXAM_GOAL_RE.search(text)
@@ -305,7 +305,7 @@ def extract_facts_heuristic(user_text: str) -> list[dict[str, Any]]:
             "content": val,
             "confidence": 0.85,
             "importance": 4,
-            "titan_scope": "study",
+            "unit_scope": "study",
         })
 
     m_pref = _PREFER_RE.search(text)
@@ -317,7 +317,7 @@ def extract_facts_heuristic(user_text: str) -> list[dict[str, Any]]:
             "content": val,
             "confidence": 0.80,
             "importance": 3,
-            "titan_scope": "global",
+            "unit_scope": "global",
         })
 
     m_rem = _REMEMBER_RE.search(text)
@@ -329,25 +329,25 @@ def extract_facts_heuristic(user_text: str) -> list[dict[str, Any]]:
             "content": val,
             "confidence": 0.90,
             "importance": 4,
-            "titan_scope": "global",
+            "unit_scope": "global",
         })
 
     return out
 
 
 # ---------------------------------------------------------------------------
-# Titan scope affinities for hybrid salience retrieval
+# unit scope affinities for hybrid salience retrieval
 # ---------------------------------------------------------------------------
 
-_TITAN_SCOPE_BOOSTS: dict[str, dict[str, float]] = {
-    "vanguard": {"global": 0.08, "profile": 0.08, "project": 0.06, "preference": 0.06},
-    "ion": {"research": 0.25, "fact": 0.20, "study": 0.14},
-    "scorch": {"coding": 0.28, "project": 0.24, "system": 0.14, "correction": 0.14},
-    "northstar": {"study": 0.28, "goal": 0.25, "research": 0.18},
-    "ronin": {"system": 0.22, "workflow": 0.22, "preference": 0.14, "habit": 0.12},
-    "tone": {"habit": 0.26, "workflow": 0.26, "goal": 0.18},
-    "legion": {"coding": 0.26, "project": 0.26, "workflow": 0.16, "system": 0.14},
-    "monarch": {"habit": 0.22, "workflow": 0.24, "preference": 0.20, "correction": 0.20, "project": 0.14, "study": 0.14},
+_UNIT_SCOPE_BOOSTS: dict[str, dict[str, float]] = {
+    "hexvert": {"global": 0.08, "profile": 0.08, "project": 0.06, "preference": 0.06},
+    "prism": {"research": 0.25, "fact": 0.20, "study": 0.14},
+    "kiln": {"coding": 0.28, "project": 0.24, "system": 0.14, "correction": 0.14},
+    "quill": {"study": 0.28, "goal": 0.25, "research": 0.18},
+    "dart": {"system": 0.22, "workflow": 0.22, "preference": 0.14, "habit": 0.12},
+    "tempo": {"habit": 0.26, "workflow": 0.26, "goal": 0.18},
+    "anvil": {"coding": 0.26, "project": 0.26, "workflow": 0.16, "system": 0.14},
+    "loom": {"habit": 0.22, "workflow": 0.24, "preference": 0.20, "correction": 0.20, "project": 0.14, "study": 0.14},
 }
 
 
@@ -387,7 +387,7 @@ class AdaptiveMemoryEngine:
                     pinned INTEGER NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'active',
                     superseded_by INTEGER,
-                    titan_scope TEXT NOT NULL DEFAULT 'global'
+                    unit_scope TEXT NOT NULL DEFAULT 'global'
                 )
                 """
             )
@@ -442,7 +442,7 @@ class AdaptiveMemoryEngine:
             pass
 
     def _seed_defaults(self) -> None:
-        """Seed default address rule 'Pilot' if no preferred_address record exists yet."""
+        """Seed default address rule 'Operator' if no preferred_address record exists yet."""
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT id, content FROM adaptive_memories WHERE key = 'user.preferred_address' AND status = 'active' LIMIT 1"
@@ -466,7 +466,7 @@ class AdaptiveMemoryEngine:
             importance=5,
             pinned=True,
             source_session="system_seed",
-            titan_scope="global",
+            unit_scope="global",
         )
 
     def _row_to_record(self, row: sqlite3.Row) -> AdaptiveMemoryRecord:
@@ -492,12 +492,12 @@ class AdaptiveMemoryEngine:
             pinned=bool(row["pinned"]),
             status=str(row["status"]),
             superseded_by=int(row["superseded_by"]) if row["superseded_by"] is not None else None,
-            titan_scope=str(row["titan_scope"]),
+            unit_scope=str(row["unit_scope"]),
             embedding=emb,
         )
 
     def get_preferred_address(self) -> str:
-        """Return saved preferred user address, defaulting strictly to 'Pilot' (never 'helper')."""
+        """Return saved preferred user address, defaulting strictly to 'Operator' (never 'helper')."""
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT content FROM adaptive_memories WHERE key = 'user.preferred_address' AND status = 'active' "
@@ -523,7 +523,7 @@ class AdaptiveMemoryEngine:
         importance: int = 3,
         source_session: str = "default",
         pinned: bool = False,
-        titan_scope: str = "global",
+        unit_scope: str = "global",
         embedding: Optional[list[float]] = None,
     ) -> tuple[Optional[AdaptiveMemoryRecord], str]:
         """Insert or supersede an active memory by canonical `key`. Rejects secrets & junk."""
@@ -536,7 +536,7 @@ class AdaptiveMemoryEngine:
         cat = str(category or "fact").strip().lower()
         if cat not in VALID_CATEGORIES:
             cat = "fact"
-        scope = str(titan_scope or "global").strip().lower()
+        scope = str(unit_scope or "global").strip().lower()
         if scope not in VALID_SCOPES:
             scope = "global"
         canon_key = _slugify(key or clean_content[:32], default="fact")
@@ -567,7 +567,7 @@ class AdaptiveMemoryEngine:
                 """
                 INSERT INTO adaptive_memories
                 (category, key, content, embedding_json, confidence, importance, access_count,
-                 last_accessed_at, created_at, updated_at, source_session, pinned, status, superseded_by, titan_scope)
+                 last_accessed_at, created_at, updated_at, source_session, pinned, status, superseded_by, unit_scope)
                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'active', NULL, ?)
                 """,
                 (
@@ -633,7 +633,7 @@ class AdaptiveMemoryEngine:
         assistant_text: str = "",
         *,
         session_id: str = "default",
-        titan_id: str = "vanguard",
+        unit_id: str = "hexvert",
         structured_facts: Optional[Iterable[dict[str, Any]]] = None,
     ) -> list[dict[str, Any]]:
         """Extract durable facts/corrections/forgets from a turn and upsert/supersede."""
@@ -664,7 +664,7 @@ class AdaptiveMemoryEngine:
                 importance=int(fact.get("importance", 3)),
                 source_session=session_id,
                 pinned=bool(fact.get("pinned", False)),
-                titan_scope=str(fact.get("titan_scope") or "global"),
+                unit_scope=str(fact.get("unit_scope") or "global"),
             )
             actions.append({"action": st, "key": key, "id": rec.id if rec else None})
 
@@ -674,8 +674,8 @@ class AdaptiveMemoryEngine:
             self.record_signal("style.concise", "Prefers shorter, direct replies", "Prefers short direct replies without filler intros")
         if any(p in low for p in ("code block", "just the code", "give me code")):
             self.record_signal("style.code_first", "Prefers code blocks first", "Prefers direct copyable code blocks")
-        if titan_id and titan_id != "vanguard" and any(p in low for p in ("bug", "error", "traceback", "fix")):
-            self.record_signal(f"habit.titan_{titan_id}", f"Uses {titan_id} for debugging", f"Often prefers {titan_id.upper()} loadout for debugging")
+        if unit_id and unit_id != "hexvert" and any(p in low for p in ("bug", "error", "traceback", "fix")):
+            self.record_signal(f"habit.unit_{unit_id}", f"Uses {unit_id.title()} for debugging", f"Often prefers {unit_id.title()} for debugging")
 
         return actions
 
@@ -685,19 +685,19 @@ class AdaptiveMemoryEngine:
         assistant_text: str = "",
         *,
         session_id: str = "default",
-        titan_id: str = "vanguard",
+        unit_id: str = "hexvert",
     ) -> None:
         t = threading.Thread(
             target=self._safe_extract,
-            args=(user_text, assistant_text, session_id, titan_id),
+            args=(user_text, assistant_text, session_id, unit_id),
             daemon=True,
-            name="bt-adaptive-mem",
+            name="hexvert-adaptive-mem",
         )
         t.start()
 
-    def _safe_extract(self, user_text: str, assistant_text: str, session_id: str, titan_id: str) -> None:
+    def _safe_extract(self, user_text: str, assistant_text: str, session_id: str, unit_id: str) -> None:
         try:
-            self.extract_and_upsert_turn(user_text, assistant_text, session_id=session_id, titan_id=titan_id)
+            self.extract_and_upsert_turn(user_text, assistant_text, session_id=session_id, unit_id=unit_id)
         except Exception as exc:
             log.debug("Adaptive memory background extraction skipped: %s", exc)
 
@@ -751,7 +751,7 @@ class AdaptiveMemoryEngine:
                 confidence=0.78,
                 importance=3,
                 source_session="habit_loop",
-                titan_scope="global",
+                unit_scope="global",
             )
         return promote
 
@@ -763,20 +763,20 @@ class AdaptiveMemoryEngine:
         self,
         query: str,
         *,
-        titan_id: str = "vanguard",
+        unit_id: str = "hexvert",
         limit: int = 8,
         touch: bool = True,
     ) -> list[tuple[AdaptiveMemoryRecord, float]]:
         """
         Return top-K active memories scored by:
           semantic_similarity + fts5_keyword_match + recency_decay
-          + importance_boost + pinned_bonus + titan_scope_boost
+          + importance_boost + pinned_bonus + unit_scope_boost
         """
         q = str(query or "").strip()
         q_emb = compute_local_embedding(q) if q else None
         q_tokens = set(re.findall(r"[a-z0-9_]{2,}", q.lower()))
         now = time.time()
-        boosts = _TITAN_SCOPE_BOOSTS.get(str(titan_id or "vanguard").lower(), _TITAN_SCOPE_BOOSTS["vanguard"])
+        boosts = _UNIT_SCOPE_BOOSTS.get(str(unit_id or "hexvert").lower(), _UNIT_SCOPE_BOOSTS["hexvert"])
 
         with self._lock, self._connect() as conn:
             fts_ids: set[int] = set()
@@ -811,7 +811,7 @@ class AdaptiveMemoryEngine:
                 recency = 0.22 * math.exp(-age_days / 30.0)
                 importance = 0.07 * rec.importance
                 pinned = 0.28 if rec.pinned else 0.0
-                scope_boost = boosts.get(rec.titan_scope, 0.0) + boosts.get(rec.category, 0.0)
+                scope_boost = boosts.get(rec.unit_scope, 0.0) + boosts.get(rec.category, 0.0)
                 score = sem * 0.45 + fts_hit + recency + importance + pinned + scope_boost
                 scored.append((rec, round(score, 4)))
 
@@ -831,12 +831,12 @@ class AdaptiveMemoryEngine:
         self,
         query: str,
         *,
-        titan_id: str = "vanguard",
+        unit_id: str = "hexvert",
         max_chars: int = 1000,
         limit: int = 8,
     ) -> str:
         """Render a compact, token-budgeted [ADAPTIVE MEMORY] block."""
-        items = self.retrieve(query, titan_id=titan_id, limit=limit, touch=True)
+        items = self.retrieve(query, unit_id=unit_id, limit=limit, touch=True)
         if not items:
             return ""
         lines = ["[ADAPTIVE MEMORY]"]
@@ -887,7 +887,7 @@ class AdaptiveMemoryEngine:
         key: str = "",
         importance: int = 3,
         pinned: bool = False,
-        titan_scope: str = "global",
+        unit_scope: str = "global",
     ) -> tuple[Optional[AdaptiveMemoryRecord], str]:
         return self.upsert_memory(
             key=key or f"{category}.{_slugify(content[:28])}",
@@ -897,7 +897,7 @@ class AdaptiveMemoryEngine:
             importance=importance,
             source_session="manual",
             pinned=pinned,
-            titan_scope=titan_scope,
+            unit_scope=unit_scope,
         )
 
     def edit_memory(
@@ -908,7 +908,7 @@ class AdaptiveMemoryEngine:
         category: Optional[str] = None,
         importance: Optional[int] = None,
         pinned: Optional[bool] = None,
-        titan_scope: Optional[str] = None,
+        unit_scope: Optional[str] = None,
     ) -> bool:
         if content is not None and contains_secret(content):
             return False
@@ -921,12 +921,12 @@ class AdaptiveMemoryEngine:
             new_cat = row["category"] if (category is None or category not in VALID_CATEGORIES) else category
             new_imp = row["importance"] if importance is None else max(1, min(5, int(importance)))
             new_pin = row["pinned"] if pinned is None else (1 if pinned else 0)
-            new_scope = row["titan_scope"] if (titan_scope is None or titan_scope not in VALID_SCOPES) else titan_scope
+            new_scope = row["unit_scope"] if (unit_scope is None or unit_scope not in VALID_SCOPES) else unit_scope
             new_emb = json.dumps(compute_local_embedding(f"{row['key']} {new_content}"))
             conn.execute(
                 """
                 UPDATE adaptive_memories
-                SET content=?, category=?, importance=?, pinned=?, titan_scope=?, embedding_json=?, updated_at=?
+                SET content=?, category=?, importance=?, pinned=?, unit_scope=?, embedding_json=?, updated_at=?
                 WHERE id=?
                 """,
                 (new_content, new_cat, new_imp, new_pin, new_scope, new_emb, now, int(mem_id)),
@@ -992,7 +992,7 @@ class AdaptiveMemoryEngine:
                 importance=int(item.get("importance", 3)),
                 source_session=str(item.get("source_session") or "import"),
                 pinned=bool(item.get("pinned", False)),
-                titan_scope=str(item.get("titan_scope") or "global"),
+                unit_scope=str(item.get("unit_scope") or "global"),
             )
             if rec is not None and st in ("inserted", "superseded"):
                 imported += 1

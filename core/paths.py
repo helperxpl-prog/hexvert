@@ -1,5 +1,5 @@
 """
-core/paths.py — Centralized asset and user-data path resolution for BT-7274.
+core/paths.py — Centralized asset and user-data path resolution for Hexvert.
 
 Read-only bundled assets (UI icons, prompts, 3D meshes, MediaPipe models,
 static web dashboard files, default templates) are resolved via:
@@ -8,7 +8,7 @@ which checks `sys._MEIPASS` first (PyInstaller frozen builds) and falls back
 to the project root (development mode).
 
 All user-writable files (API keys, `.env`, settings, memory, logs, caches,
-runtime certs/plugins) live under `~/.config/bt-7274/` on Linux (created
+runtime certs/plugins) live under `~/.config/hexvert/` on Linux (created
 automatically on first launch) so the application never fails with
 `PermissionError` or `FileNotFoundError` when run from `/usr/local/bin`,
 `/opt`, or a read-only AppImage/bundle.
@@ -21,6 +21,8 @@ import platform
 import shutil
 import sys
 from pathlib import Path
+
+from core.carry_over import app_folder, bring_project_data
 
 
 def get_project_root() -> Path:
@@ -62,26 +64,26 @@ def resource_path(relative_path: str | Path) -> Path:
 
 def get_user_config_dir() -> Path:
     """
-    Return the user-writable configuration directory (`~/.config/bt-7274/` on Linux,
-    `%APPDATA%\\BT-7274` on Windows), creating it automatically if it does not exist.
+    Return the user-writable configuration directory (`~/.config/hexvert/` on Linux,
+    `%APPDATA%\\Hexvert` on Windows), creating it automatically if it does not exist.
     """
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming")))
-        cfg_dir = base / "BT-7274"
+        cfg_dir = app_folder(base / "Hexvert")
     elif sys.platform == "darwin":
-        cfg_dir = Path.home() / "Library" / "Application Support" / "BT-7274"
+        cfg_dir = app_folder(Path.home() / "Library" / "Application Support" / "Hexvert")
     else:
         xdg_cfg = os.environ.get("XDG_CONFIG_HOME")
         base = Path(xdg_cfg) if xdg_cfg else (Path.home() / ".config")
-        cfg_dir = base / "bt-7274"
+        cfg_dir = app_folder(base / "hexvert")
     cfg_dir.mkdir(parents=True, exist_ok=True)
     return cfg_dir
 
 
 def get_user_data_dir() -> Path:
     """
-    Return the user-writable application data directory (`~/.local/share/bt-7274/` on Linux,
-    `%LOCALAPPDATA%\\BT-7274` or `%APPDATA%\\BT-7274` on Windows).
+    Return the user-writable application data directory (`~/.local/share/hexvert/` on Linux,
+    `%LOCALAPPDATA%\\Hexvert` or `%APPDATA%\\Hexvert` on Windows).
     """
     if sys.platform == "win32":
         base = Path(
@@ -89,15 +91,24 @@ def get_user_data_dir() -> Path:
             or os.environ.get("APPDATA")
             or str(Path.home() / "AppData" / "Local")
         )
-        data_dir = base / "BT-7274"
+        data_dir = app_folder(base / "Hexvert")
     elif sys.platform == "darwin":
-        data_dir = Path.home() / "Library" / "Application Support" / "BT-7274" / "data"
+        data_dir = app_folder(Path.home() / "Library" / "Application Support" / "Hexvert") / "data"
     else:
         xdg_data = os.environ.get("XDG_DATA_HOME")
         base = Path(xdg_data) if xdg_data else (Path.home() / ".local" / "share")
-        data_dir = base / "bt-7274"
+        data_dir = app_folder(base / "hexvert")
     data_dir.mkdir(parents=True, exist_ok=True)
     return data_dir
+
+
+def get_data_dir() -> Path:
+    """The folder for databases and other files the app keeps for itself."""
+    d = get_user_data_dir() / "data"
+    d.mkdir(parents=True, exist_ok=True)
+    if not getattr(sys, "frozen", False):
+        bring_project_data(get_project_root() / "data", d)
+    return d
 
 
 def get_api_keys_path() -> Path:
@@ -129,20 +140,11 @@ def get_memory_path() -> Path:
 def get_memory_db_path() -> Path:
     """OS-agnostic persistent SQLite memory database path.
 
-    - Linux:   ~/.local/share/bt-7274/memory.db (respects XDG_DATA_HOME)
-    - Windows: %APPDATA%\\BT-7274\\memory.db
-    - macOS:   ~/Library/Application Support/BT-7274/memory.db
+    - Linux:   ~/.local/share/hexvert/memory.db (respects XDG_DATA_HOME)
+    - Windows: %APPDATA%\\Hexvert\\memory.db
+    - macOS:   ~/Library/Application Support/Hexvert/memory.db
     """
-    if sys.platform == "win32":
-        base = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming"))
-        d = base / "BT-7274"
-    elif sys.platform == "darwin":
-        d = Path.home() / "Library" / "Application Support" / "BT-7274"
-    else:
-        xdg_data = os.environ.get("XDG_DATA_HOME")
-        base = Path(xdg_data) if xdg_data else (Path.home() / ".local" / "share")
-        d = base / "bt-7274"
-    d.mkdir(parents=True, exist_ok=True)
+    d = get_user_data_dir() if sys.platform not in ("win32", "darwin") else get_user_config_dir()
     return d / "memory.db"
 
 
@@ -195,14 +197,14 @@ def get_reminders_dir() -> Path:
 
 def get_backups_dir() -> Path:
     """Return cross-platform backup directory:
-    - Linux: ~/.local/share/bt-7274/backups/
-    - Windows: %APPDATA%\\BT-7274\\backups\\
-    - macOS: ~/Library/Application Support/BT-7274/backups/
+    - Linux: ~/.local/share/hexvert/backups/
+    - Windows: %APPDATA%\\Hexvert\\backups\\
+    - macOS: ~/Library/Application Support/Hexvert/backups/
     """
     if sys.platform == "win32":
         d = get_user_config_dir() / "backups"
     elif sys.platform == "darwin":
-        d = Path.home() / "Library" / "Application Support" / "BT-7274" / "backups"
+        d = Path.home() / "Library" / "Application Support" / "Hexvert" / "backups"
     else:
         d = get_user_data_dir() / "backups"
     d.mkdir(parents=True, exist_ok=True)
@@ -214,7 +216,7 @@ def get_default_workspace_dir() -> Path:
     docs = Path.home() / "Documents"
     desk = Path.home() / "Desktop"
     base = docs if docs.is_dir() else (desk if desk.is_dir() else Path.home())
-    out = base / "BT-7274"
+    out = base / "Hexvert"
     out.mkdir(parents=True, exist_ok=True)
     return out
 
@@ -251,7 +253,7 @@ _INITIALIZED = False
 
 def ensure_user_config_initialized() -> None:
     """
-    Ensure `~/.config/bt-7274/` and default config templates exist on first launch.
+    Ensure `~/.config/hexvert/` and default config templates exist on first launch.
     Safe and idempotent; never raises.
     """
     global _INITIALIZED
@@ -270,12 +272,15 @@ def ensure_user_config_initialized() -> None:
         env_path = get_env_path()
         if not env_path.exists():
             env_path.write_text(
-                "# BT-7274 User Environment Configuration\n"
-                "# You can optionally set GEMINI_API_KEY here or in the BT-7274 Setup UI.\n"
+                "# Hexvert User Environment Configuration\n"
+                "# You can optionally set GEMINI_API_KEY here or in the Hexvert Setup UI.\n"
                 "# GEMINI_API_KEY=\n",
                 encoding="utf-8",
             )
         _load_dotenv_file(env_path)
+        for name, value in list(os.environ.items()):      # names used before version 1.2
+            if name.startswith("BT_"):
+                os.environ.setdefault("HEXVERT_" + name[3:], value)
 
         # 2. Seed api_keys.json if missing
         api_keys_path = get_api_keys_path()
@@ -298,8 +303,8 @@ def ensure_user_config_initialized() -> None:
                         data = {}
                 data.setdefault("gemini_api_key", "")
                 data["os_system"] = platform.system() or "Linux"
-                data.setdefault("assistant_name", "BT-7274")
-                data.setdefault("user_name", "Pilot")
+                data.setdefault("assistant_name", "Hexvert")
+                data.setdefault("user_name", "Operator")
                 data.setdefault("voice_name", "Charon")
                 data.setdefault("hud_style", "face")
                 api_keys_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
@@ -329,7 +334,7 @@ def check_optional_linux_integrations() -> dict[str, bool]:
     """
     Probe optional Linux system tools and hardware devices without raising.
     Logs a clear non-fatal [INFO] notice for anything missing so the rest of
-    BT-7274 continues running smoothly.
+    Hexvert continues running smoothly.
     """
     status: dict[str, bool] = {}
     if sys.platform != "linux":

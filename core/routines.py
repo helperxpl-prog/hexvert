@@ -5,7 +5,7 @@ A routine is a name and a list of steps, each a short line of text that a
 person can read and edit:
 
     open spotify          silence on        timer 25
-    web https://…         volume 30         titan northstar
+    web https://…         volume 30         unit quill
     lights turn on lamp   say Good luck.
 
 Only these steps exist. A routine cannot run commands, send messages or press
@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Optional
 
-log = logging.getLogger("bt7274.routines")
+log = logging.getLogger("hexvert.routines")
 
 MAX_STEPS = 20
 
@@ -31,7 +31,7 @@ STARTERS: dict[str, list[str]] = {
 }
 
 STEP_HELP = ("open <app>", "web <address>", "timer <minutes> or timer off", "silence on or off",
-             "volume <0-100>", "titan <name>", "lights <what to do>", "say <words>")
+             "volume <0-100>", "unit <name>", "lights <what to do>", "say <words>")
 
 _lock = threading.RLock()
 
@@ -71,11 +71,12 @@ def check_step(line: str) -> tuple[str, str]:
         if not re.match(r"^\d{1,3}%?$", arg) or int(arg.rstrip("%")) > 100:
             raise ValueError("volume goes from 0 to 100")
         arg = arg.rstrip("%")
-    elif verb == "titan":
-        from core.titan_modes import TITAN_ORDER
-        arg = {"bt": "vanguard", "bt-7274": "vanguard"}.get(arg.lower(), arg.lower())
-        if arg not in TITAN_ORDER:
-            raise ValueError(f"there is no Titan called '{arg}'")
+    elif verb == "unit":
+        from core.unit_modes import unit_id_for
+        found = unit_id_for(arg)
+        if found is None:
+            raise ValueError(f"there is no unit called '{arg}'")
+        arg = found
     elif verb in ("lights", "say"):
         if not arg:
             raise ValueError(f"{verb} needs some text after it")
@@ -189,9 +190,9 @@ def run(name: str, *, player=None, say: Optional[Callable[[str], None]] = None) 
             elif verb == "volume":
                 res = get_platform_adapter().volume_control("set", arg)
                 (done if res.ok else failed).append(res.message)
-            elif verb == "titan":
-                if player is not None and hasattr(player, "switch_titan"):
-                    player.switch_titan(arg)
+            elif verb == "unit":
+                if player is not None and hasattr(player, "switch_unit"):
+                    player.switch_unit(arg)
                 done.append(f"Switched to {arg.title()}")
             elif verb == "lights":
                 from core.habitat_iot import get_habitat_bridge

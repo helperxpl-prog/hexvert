@@ -1,5 +1,5 @@
 """
-core/tools/router.py — Typed ToolResult & Safe Tool Dispatcher for BT-7274.
+core/tools/router.py — Typed ToolResult & Safe Tool Dispatcher for Hexvert.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional
 
 from core.tools.schemas import validate_tool_args
 
-log = logging.getLogger("bt7274.tools.router")
+log = logging.getLogger("hexvert.tools.router")
 
 
 @dataclass
@@ -99,7 +99,7 @@ class ToolRouter:
 
 
 def build_default_router(*, player=None, say: Optional[Callable[[str], None]] = None) -> ToolRouter:
-    """Build a ToolRouter wired to BT-7274's standard tool handlers.
+    """Build a ToolRouter wired to Hexvert's standard tool handlers.
     `player` is the UI and `say` speaks a line; routines use both."""
     from core.qol.gaming_mode import get_system_thermals, run_gaming_mode
     from core.tools.arduino_tool import arduino_compile_and_upload, arduino_list_boards
@@ -232,7 +232,7 @@ def build_default_router(*, player=None, say: Optional[Callable[[str], None]] = 
         from core.notif_radar import get_notification_radar
         if not notif_watch.listening():
             return ToolResult(False, "notification_digest", {}, stderr=(
-                "BT is not collecting notifications. The user can switch it on in Settings, System, Titans, notes, smart home."
+                "Hexvert is not collecting notifications. The user can switch it on in Settings, System, units, notes, smart home."
                 if notif_watch.supported() else "Reading notifications only works on Linux."))
         msg = get_notification_radar().summarize_missed(mark_read=bool(args.get("mark_read", True)))
         return ToolResult(True, "notification_digest", {"summary": msg}, stdout=msg)

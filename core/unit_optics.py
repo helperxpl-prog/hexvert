@@ -1,21 +1,16 @@
 """
-core/titan_optics.py — Unique Vector SVG & PyQt6 Optical Sensor Renderers
-for all 8 Titanfall 2 Titan Chassis.
+core/unit_optics.py — The eye, backdrop and emblem of each unit, for the main
+screen and for small widgets, plus plain SVG versions of the eyes.
 
-Guarantees:
-  - Identical 1:1 square container geometry (`viewBox="0 0 120 120"` / square
-    widget sizing) so switching Titans NEVER shifts surrounding UI panels.
-  - Pure crisp vector geometry — zero raster assets, perfect at any DPI/Wayland scale.
-  - Full 6-state machine: IDLE, LISTENING, THINKING, SPEAKING, BACKGROUND_TASK, ALERT.
-  - Heavy animation timer pauses automatically when hidden/minimized.
-  - Import-safe in headless environments without PyQt6.
+Every eye uses the same square, so switching units never moves the panels around
+it. The widget's timer stops while it is hidden. Import-safe without PyQt6.
 """
 from __future__ import annotations
 
 import math
 from typing import Optional
 
-from core.titan_modes import OpticState, TITAN_LOADOUTS, get_titan
+from core.unit_modes import OpticState, UNITS, get_unit
 
 try:
     from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
@@ -54,18 +49,18 @@ def _with_alpha(hex_color: str, alpha: int):
     return QColor(r, g, b, max(0, min(255, int(alpha))))
 
 
-def _effective_accent(titan_id: str, state: OpticState) -> tuple[str, str]:
-    ch = get_titan(titan_id)
+def _effective_accent(unit_id: str, state: OpticState) -> tuple[str, str]:
+    ch = get_unit(unit_id)
     if state == OpticState.ALERT:
         return _ALERT_AMBER, "#EF4444"
     return ch.palette.primary, ch.palette.secondary
 
 
-def paint_titan_backdrop(p, titan_id: str, width: float, height: float, phase: float = 0.0) -> None:
-    """Paint a distinct, subtle per-Titan geometric watermark/grid (zero hardcoded blue)."""
+def paint_unit_backdrop(p, unit_id: str, width: float, height: float, phase: float = 0.0) -> None:
+    """Paint a distinct, subtle per-unit geometric watermark/grid (zero hardcoded blue)."""
     if not _QT_OK:
         return
-    ch = get_titan(titan_id)
+    ch = get_unit(unit_id)
     pri = ch.palette.primary
     sec = ch.palette.secondary
     bg = QColor(ch.palette.bg)
@@ -77,8 +72,8 @@ def paint_titan_backdrop(p, titan_id: str, width: float, height: float, phase: f
 
     p.save()
     p.setBrush(Qt.BrushStyle.NoBrush)
-    if style == "thermal_shutter":
-        # Scorch: industrial thermal diamond lattice & furnace heat bands
+    if style == "ember":
+        # Kiln: diamond lattice and heat bands
         step = 36.0
         p.setPen(QPen(_with_alpha(pri, 20), 1.0))
         x = -height
@@ -89,7 +84,7 @@ def paint_titan_backdrop(p, titan_id: str, width: float, height: float, phase: f
         p.setPen(QPen(_with_alpha(sec, 24), 1.2, Qt.PenStyle.DashLine))
         for rr in (min_dim * 0.34, min_dim * 0.48):
             p.drawEllipse(QRectF(cx - rr, cy - rr, rr * 2, rr * 2))
-    elif style == "hex_laser":
+    elif style == "hexagon":
         # Ion: crisp precision hex-grid optics backdrop
         from PyQt6.QtCore import QPointF
         from PyQt6.QtGui import QPolygonF
@@ -110,8 +105,8 @@ def paint_titan_backdrop(p, titan_id: str, width: float, height: float, phase: f
                         for a in range(0, 360, 60)
                     ]
                     p.drawPolygon(QPolygonF(pts))
-    elif style == "sniper_reticle":
-        # Northstar: aerial elevation grid + rangefinder compass lines
+    elif style == "compass":
+        # Quill: map grid and compass lines
         p.setPen(QPen(_with_alpha(pri, 18), 1.0))
         for gx in range(0, int(width), 48):
             p.drawLine(gx, 0, gx, int(height))
@@ -120,15 +115,15 @@ def paint_titan_backdrop(p, titan_id: str, width: float, height: float, phase: f
         p.setPen(QPen(_with_alpha(sec, 26), 1.0, Qt.PenStyle.DotLine))
         p.drawLine(0, int(cy), int(width), int(cy))
         p.drawLine(int(cx), 0, int(cx), int(height))
-    elif style == "phase_visor":
-        # Ronin: sleek diagonal katana/phase slash grid (zero circles!)
+    elif style == "visor":
+        # Dart: diagonal speed lines
         p.setPen(QPen(_with_alpha(pri, 22), 1.1))
         for off in range(-int(height), int(width + height), 34):
             p.drawLine(off, 0, off - int(height * 0.45), int(height))
         p.setPen(QPen(_with_alpha(sec, 18), 1.0))
         p.drawLine(0, int(cy), int(width), int(cy - 18))
-    elif style == "sonar_ring":
-        # Tone: concentric range-finding radar rings
+    elif style == "sweep":
+        # Tone: radar rings
         p.setPen(QPen(_with_alpha(pri, 24), 1.0))
         for k in range(1, 6):
             rr = min_dim * 0.11 * k
@@ -136,16 +131,16 @@ def paint_titan_backdrop(p, titan_id: str, width: float, height: float, phase: f
         p.setPen(QPen(_with_alpha(sec, 16), 1.0))
         p.drawLine(0, int(cy), int(width), int(cy))
         p.drawLine(int(cx), 0, int(cx), int(height))
-    elif style == "gun_shield":
-        # Legion: heavy armored horizontal bunker plates & vertical struts
+    elif style == "bastion":
+        # Anvil: heavy horizontal plates and struts
         p.setPen(QPen(_with_alpha(pri, 18), 1.2))
         for gy in range(0, int(height), 28):
             p.drawLine(0, gy, int(width), gy)
         p.setPen(QPen(_with_alpha(sec, 20), 2.0))
         p.drawLine(int(cx - min_dim * 0.44), 0, int(cx - min_dim * 0.44), int(height))
         p.drawLine(int(cx + min_dim * 0.44), 0, int(cx + min_dim * 0.44), int(height))
-    elif style == "upgrade_core":
-        # Monarch: subtle orbital triangular upgrade-node lattice
+    elif style == "orbit":
+        # Loom: orbits and connecting lines
         p.setPen(QPen(_with_alpha(pri, 20), 1.0))
         for k in range(1, 4):
             rr = min_dim * 0.18 * k
@@ -155,23 +150,32 @@ def paint_titan_backdrop(p, titan_id: str, width: float, height: float, phase: f
             p.setPen(QPen(_with_alpha(sec, 26), 1.2, Qt.PenStyle.DashLine))
             p.drawLine(int(cx), int(cy), int(cx + math.cos(rad) * min_dim * 0.55), int(cy + math.sin(rad) * min_dim * 0.55))
     else:
-        # Vanguard: tactical blueprint square grid + subtle reticle
-        p.setPen(QPen(_with_alpha(pri, 16), 1.0))
-        for gx in range(0, int(width), 40):
-            p.drawLine(gx, 0, gx, int(height))
-        for gy in range(0, int(height), 40):
-            p.drawLine(0, gy, int(width), gy)
+        # Hexvert: a honeycomb that fades in from the left, behind a large mark
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtGui import QPolygonF
+        size = max(26.0, min_dim * 0.062)
+        for col in range(int(width / (size * 1.5)) + 2):
+            x = col * size * 1.5
+            fade = max(0.0, 1.0 - x / (width * 0.62))
+            if fade <= 0.02:
+                break
+            p.setPen(QPen(_with_alpha(pri, int(30 * fade)), 1.0))
+            for row in range(int(height / (size * 1.732)) + 2):
+                y = (row + (col % 2) * 0.5) * size * 1.732
+                p.drawPolygon(QPolygonF([
+                    QPointF(x + math.cos(math.radians(d)) * size * 0.92, y + math.sin(math.radians(d)) * size * 0.92)
+                    for d in range(0, 360, 60)]))
     p.restore()
 
 
-def paint_titan_emblem(p, rect, titan_id: str) -> None:
-    """Paint a themed geometric crest/emblem in the active Titan's primary/secondary colors."""
+def paint_unit_emblem(p, rect, unit_id: str) -> None:
+    """Paint a themed geometric crest/emblem in the active unit's primary/secondary colors."""
     if not _QT_OK:
         return
     from PyQt6.QtCore import QPointF
     from PyQt6.QtGui import QBrush, QLinearGradient, QPolygonF
 
-    ch = get_titan(titan_id)
+    ch = get_unit(unit_id)
     pri = ch.palette.primary
     sec = ch.palette.secondary
     style = ch.optic_style
@@ -195,8 +199,8 @@ def paint_titan_emblem(p, rect, titan_id: str) -> None:
     g_sec.setColorAt(0.0, _blend_qcolor(sec, "#FFFFFF", 0.4))
     g_sec.setColorAt(1.0, QColor(sec))
 
-    if style == "thermal_shutter":
-        # Scorch: heavy flame-shield hexagon crest
+    if style == "ember":
+        # Kiln: hexagon with a flame
         p.setBrush(QBrush(g_main))
         p.drawPolygon(poly([(128, 18), (226, 74), (226, 182), (128, 238), (30, 182), (30, 74)]))
         p.setBrush(QBrush(QColor(ch.palette.bg)))
@@ -204,66 +208,65 @@ def paint_titan_emblem(p, rect, titan_id: str) -> None:
         p.setBrush(QBrush(g_sec))
         p.drawPolygon(poly([(128, 66), (170, 152), (144, 152), (128, 120), (112, 152), (86, 152)]))
         p.drawPolygon(poly([(128, 164), (156, 180), (128, 198), (100, 180)]))
-    elif style == "hex_laser":
-        # Ion: triangular laser-prism crest
+    elif style == "hexagon":
+        # Ion: a prism
         p.setBrush(QBrush(g_main))
         p.drawPolygon(poly([(128, 22), (232, 208), (24, 208)]))
         p.setBrush(QBrush(QColor(ch.palette.bg)))
         p.drawPolygon(poly([(128, 68), (188, 178), (68, 178)]))
         p.setBrush(QBrush(g_sec))
         p.drawEllipse(QRectF(ox + 100 * sx, oy + 118 * sy, 56 * sx, 56 * sy))
-    elif style == "phase_visor":
-        # Ronin: twin crossed diamond phase blades
+    elif style == "visor":
+        # Dart: a dart and a diamond
         p.setBrush(QBrush(g_main))
         p.drawPolygon(poly([(34, 212), (196, 36), (224, 44), (62, 220)]))
         p.setBrush(QBrush(g_sec))
         p.drawPolygon(poly([(128, 70), (174, 128), (128, 186), (82, 128)]))
-    elif style == "sniper_reticle":
-        # Northstar: winged flight/overwatch chevron
+    elif style == "compass":
+        # Quill: a pen nib over an open page
         p.setBrush(QBrush(g_main))
         p.drawPolygon(poly([(128, 30), (236, 134), (198, 148), (128, 86), (58, 148), (20, 134)]))
         p.setBrush(QBrush(g_sec))
         p.drawPolygon(poly([(128, 112), (176, 188), (128, 168), (80, 188)]))
-    elif style == "sonar_ring":
-        # Tone: concentric tracker diamond + pulse bar
+    elif style == "sweep":
+        # Tone: a ring and a beat
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(pri), max(2.0, 14.0 * sx)))
         p.drawEllipse(QRectF(ox + 40 * sx, oy + 40 * sy, 176 * sx, 176 * sy))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g_sec))
         p.drawPolygon(poly([(128, 72), (184, 128), (128, 184), (72, 128)]))
-    elif style == "gun_shield":
-        # Legion: broad armored gun-shield emblem
+    elif style == "bastion":
+        # Anvil: an anvil-shaped shield
         p.setBrush(QBrush(g_main))
         p.drawPolygon(poly([(36, 40), (220, 40), (236, 140), (128, 226), (20, 140)]))
         p.setBrush(QBrush(QColor(ch.palette.bg)))
         p.drawPolygon(poly([(64, 68), (192, 68), (202, 134), (128, 194), (54, 134)]))
         p.setBrush(QBrush(g_sec))
         p.drawRect(QRectF(ox + 92 * sx, oy + 96 * sy, 72 * sx, 56 * sy))
-    elif style == "upgrade_core":
-        # Monarch: triple-tier crown chevron
+    elif style == "orbit":
+        # Loom: woven peaks
         p.setBrush(QBrush(g_main))
         p.drawPolygon(poly([(128, 24), (228, 212), (196, 212), (128, 86), (60, 212), (28, 212)]))
         p.setBrush(QBrush(g_sec))
         p.drawPolygon(poly([(128, 114), (166, 192), (128, 170), (90, 192)]))
         p.drawEllipse(QRectF(ox + 112 * sx, oy + 52 * sy, 32 * sx, 32 * sy))
     else:
-        # Vanguard: SRS geometric triangle-chevron crest in active Titan colors
-        p.setBrush(QBrush(_with_alpha(pri, 200)))
-        p.drawPolygon(poly([(108, 34), (10, 218), (16, 218), (114, 34)]))
-        p.drawPolygon(poly([(148, 34), (246, 218), (240, 218), (142, 34)]))
+        # Hexvert: the app's mark, a hexagon split along a slanted seam around a lens
+        def mark(pts):      # drawn on the logo's 512 grid
+            return poly([((x - 256) * 0.72 + 128, (y - 256) * 0.72 + 128) for x, y in pts])
         p.setBrush(QBrush(g_main))
-        p.drawPolygon(poly([(118, 24), (125, 24), (125, 84), (53, 218), (24, 218)]))
-        p.drawPolygon(poly([(138, 24), (131, 24), (131, 84), (203, 218), (232, 218)]))
+        p.drawPolygon(mark([(242, 92), (114, 166), (114, 346), (176, 382), (176, 338), (152, 324), (152, 188), (242, 136)]))
+        p.drawPolygon(mark([(270, 420), (398, 346), (398, 166), (336, 130), (336, 174), (360, 188), (360, 324), (270, 376)]))
         p.setBrush(QBrush(g_sec))
-        p.drawPolygon(poly([(73, 196), (116, 196), (105, 218), (61, 218)]))
-        p.drawPolygon(poly([(183, 196), (140, 196), (151, 218), (195, 218)]))
+        p.drawPolygon(mark([(270, 92), (308, 114), (308, 158), (270, 136)]))
+        p.drawPolygon(mark([(242, 420), (204, 398), (204, 354), (242, 376)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(pri), max(1.0, 10 * sx)))
+        p.drawEllipse(QRectF(ox + 74 * sx, oy + 74 * sy, 108 * sx, 108 * sy))
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(_blend_qcolor(pri, "#FFFFFF", 0.72)))
-        p.drawPolygon(poly([(128, 100), (172, 182), (150, 182), (128, 140), (106, 182), (84, 182)]))
-        p.setBrush(QBrush(QColor(255, 255, 255, 240)))
-        p.drawPolygon(poly([(128, 156), (141, 182), (115, 182)]))
-        p.drawPolygon(poly([(128, 192), (138, 207), (128, 218), (118, 207)]))
-
+        p.drawEllipse(QRectF(ox + 96 * sx, oy + 96 * sy, 64 * sx, 64 * sy))
     p.restore()
 
 
@@ -333,7 +336,7 @@ def _draw_cardinal_crosshairs(p, cx: float, cy: float, dist: float, hex_col: str
         p.drawLine(QPointF(px, py - size), QPointF(px, py + size))
 
 
-def _draw_vanguard_grade_lens(
+def _draw_lens(
     p,
     cx: float,
     cy: float,
@@ -354,7 +357,7 @@ def _draw_vanguard_grade_lens(
     is_think: bool = False,
     draw_vertical_slit: bool = False,
 ) -> None:
-    """Multi-layer glass optical barrel matching BT-7274 Vanguard's exact visual fidelity."""
+    """Multi-layer glass optical barrel shared by every round eye."""
     from PyQt6.QtCore import QPointF
     from PyQt6.QtGui import QBrush, QPainterPath, QRadialGradient
 
@@ -432,7 +435,7 @@ def _draw_vanguard_grade_lens(
                 QPointF(cx + math.cos(pa) * (r_collim + 4.0), cy + math.sin(pa) * (r_collim + 4.0)),
             )
 
-    # Dark recessed pupil ring + blazing diode hotspot (or vertical furnace slit for Scorch)
+    # Dark recessed pupil ring + blazing diode hotspot (or vertical furnace slit for Kiln)
     r_pup = r_shutter * (0.16 + 0.08 * eye_open)
     p.setPen(QPen(_blend_qcolor(pri_hex, "#000000", 0.72), 1.3))
     p.setBrush(QBrush(QColor(pupil_dark)))
@@ -494,9 +497,9 @@ def _draw_vanguard_grade_lens(
     p.drawEllipse(QRectF(cx - r_shutter, cy - r_shutter, r_shutter * 2, r_shutter * 2))
 
 
-def paint_titan_optic(
+def paint_unit_optic(
     p,
-    titan_id: str,
+    unit_id: str,
     cx: float,
     cy: float,
     r: float,
@@ -511,13 +514,13 @@ def paint_titan_optic(
     upgrade_tier: int = 1,
     sleeping: bool = False,
 ) -> None:
-    """Paint the central non-Vanguard Titan optics at full BT-7274 Vanguard HUD fidelity."""
+    """Paint a unit's eye on the main screen. Hexvert's own is drawn in ui.py."""
     if not _QT_OK:
         return
     from PyQt6.QtCore import QPointF
     from PyQt6.QtGui import QBrush, QFont, QLinearGradient, QPainterPath, QPolygonF, QRadialGradient
 
-    ch = get_titan(titan_id)
+    ch = get_unit(unit_id)
     style = ch.optic_style
     st = str(state or "IDLE").upper()
     is_alert = (st == "ALERT")
@@ -536,8 +539,8 @@ def paint_titan_optic(
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-    if style == "hex_laser":
-        # ── ION (ATLAS-01): Razor Hexagonal Precision Shroud + Splitter Capacitor HUD Bars + Glass Laser Barrel ──
+    if style == "hexagon":
+        # ── PRISM: Razor Hexagonal Precision Shroud + Splitter Capacitor HUD Bars + Glass Laser Barrel ──
         _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
 
         # Outer 6-segment beveled hexagonal arc shroud (transparent HUD rings, NO chunky solid slab!)
@@ -563,7 +566,7 @@ def paint_titan_optic(
             p.setPen(QPen(_with_alpha(pri_hex, int(alpha * ret_dim)), wd))
             p.drawPolygon(hp)
 
-        # Precision 72-tick Atlas dial & inner dashed ring
+        # Precision 72-tick dial & inner dashed ring
         _draw_tick_dial(p, cx, cy, r * 0.80, count=72, rot_deg=dial_rot, color_hex=pri_hex, dim=ret_dim, cardinal_every=12)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(_with_alpha(sec_hex if is_alert else pri_hex, int(155 * ret_dim)), 1.2, Qt.PenStyle.DashLine))
@@ -598,8 +601,8 @@ def paint_titan_optic(
                 p.setBrush(QBrush(_with_alpha(sc, int((235 if active else 38) * ret_dim))))
                 p.drawRoundedRect(QRectF(bx, by, 10.0, seg_h), 1.5, 1.5)
 
-        # Vanguard-grade multi-layer cyan glass laser lens barrel
-        _draw_vanguard_grade_lens(
+        # Multi-layer cyan glass laser lens barrel
+        _draw_lens(
             p, cx, cy, r * 0.35,
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
@@ -607,11 +610,11 @@ def paint_titan_optic(
             pupil_dark="#011222", is_think=is_think,
         )
 
-    elif style == "thermal_shutter":
-        # ── SCORCH (OGRE-02): Heavy Segmented Thermal Rings + Precision Furnace Louvers + Molten Optical Barrel (ZERO BLUE!) ──
+    elif style == "ember":
+        # ── KILN: Heavy Segmented Thermal Rings + Precision Furnace Louvers + Molten Optical Barrel (ZERO BLUE!) ──
         _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
 
-        # Heavy chamfered outer segmented Ogre arc ring (thick armored arcs)
+        # Heavy chamfered outer segmented arc ring (thick armored arcs)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(_with_alpha(pri_hex, int(235 * ret_dim)), 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
         for a_deg in (18, 108, 198, 288):
@@ -658,8 +661,8 @@ def paint_titan_optic(
             p.setPen(QPen(_with_alpha(sec_hex, int((1.0 - rp) * 110 * ret_dim)), 1.4))
             p.drawEllipse(QRectF(cx - rr, cy - rr, rr * 2, rr * 2))
 
-        # Vanguard-grade molten-amber glass barrel with vertical furnace slit iris (zero blue!)
-        _draw_vanguard_grade_lens(
+        # Molten-amber glass barrel with vertical furnace slit iris (zero blue!)
+        _draw_lens(
             p, cx, cy, r * 0.36,
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
@@ -667,8 +670,8 @@ def paint_titan_optic(
             pupil_dark="#1B0A04", is_think=is_think, draw_vertical_slit=True,
         )
 
-    elif style == "sniper_reticle":
-        # ── NORTHSTAR (STRYDER-01): Ultra-Fine Plasma Railgun Compass Dial + Mil-Dot Crosshairs + VTOL Horizon ──
+    elif style == "compass":
+        # ── QUILL: Ultra-Fine Plasma Railgun Compass Dial + Mil-Dot Crosshairs + VTOL Horizon ──
         # Extended razor mil-dot crosshairs
         p.setPen(QPen(_with_alpha(sec_hex, int(135 * ret_dim)), 1.0))
         p.drawLine(QPointF(cx - r * 1.24, cy), QPointF(cx - r * 0.56, cy))
@@ -718,8 +721,8 @@ def paint_titan_optic(
             p.drawLine(QPointF(r * 0.42, p_off), QPointF(r * 0.50, p_off))
         p.restore()
 
-        # Vanguard-grade ice-blue plasma sniper glass barrel
-        _draw_vanguard_grade_lens(
+        # Ice-blue plasma sniper glass barrel
+        _draw_lens(
             p, cx, cy, r * 0.32,
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
@@ -727,9 +730,9 @@ def paint_titan_optic(
             pupil_dark="#030B18", is_think=is_think,
         )
 
-    elif style == "phase_visor":
-        # ── RONIN (STRYDER-02): Razor-Sharp Tactical Samurai HUD Visor Frame + Phase Scanline Sweep (NO BIG CIRCLE!) ──
-        # Swept multi-layer translucent HUD wireframe mask (echoing Vanguard's crisp delicacy!)
+    elif style == "visor":
+        # ── DART: Razor-Sharp Visor Frame + Phase Scanline Sweep (NO BIG CIRCLE!) ──
+        # Swept multi-layer translucent HUD wireframe mask
         def _visor_poly(sx: float, sy: float):
             return QPolygonF([
                 QPointF(cx, cy - r * 0.56 * sy),
@@ -748,7 +751,7 @@ def paint_titan_optic(
         p.setPen(QPen(_with_alpha(pri_hex, int(235 * ret_dim)), 2.2))
         p.drawPolygon(_visor_poly(1.0, 1.0))
 
-        # Inner dashed tactical frame
+        # Inner dashed frame
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(_with_alpha(sec_hex, int(115 * ret_dim)), 1.1, Qt.PenStyle.DashLine))
         p.drawPolygon(_visor_poly(0.92, 0.88))
@@ -825,8 +828,8 @@ def paint_titan_optic(
         # Dramatic horizontal anamorphic phase streak
         _draw_lens_flare(p, cx + gx * 0.5, cy + gy * 0.2, r * (1.28 + 0.35 * amp), 3.2 + amp * 5.0, pri_hex, int((155 + amp * 95) * ret_dim))
 
-    elif style == "sonar_ring":
-        # ── TONE (ATLAS-02): Razor Sonar Lock Dish + 72-Tick Azimuth Dial + Salvo Lock Pips + Glass Radar Barrel ──
+    elif style == "sweep":
+        # ── TEMPO: Razor Sonar Lock Dish + 72-Tick Azimuth Dial + Salvo Lock Pips + Glass Radar Barrel ──
         _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
 
         # Outer segmented radar arc ring
@@ -835,7 +838,7 @@ def paint_titan_optic(
         for a_deg in (15, 105, 195, 285):
             p.drawArc(QRectF(cx - r * 1.00, cy - r * 1.00, r * 2.00, r * 2.00), int(a_deg * 16), int(60 * 16))
 
-        # 3-segment Signature Tone Salvo Tracker Lock pips at top
+        # 3-segment Signature Tempo Salvo Tracker Lock pips at top
         locks_lit = 3 if (is_think or amp > 0.08) else (1 + int(now * 0.85) % 3)
         for li in range(3):
             lx = cx - 44.0 + li * 31.0
@@ -880,8 +883,8 @@ def paint_titan_optic(
             p.drawLine(QPointF(bx, by), QPointF(bx - sx_c * bl, by))
             p.drawLine(QPointF(bx, by), QPointF(bx, by - sy_c * bl))
 
-        # Vanguard-grade teal glass radar barrel
-        _draw_vanguard_grade_lens(
+        # Teal glass radar barrel
+        _draw_lens(
             p, cx, cy, r * 0.34,
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
@@ -889,8 +892,8 @@ def paint_titan_optic(
             pupil_dark="#031617", is_think=is_think,
         )
 
-    elif style == "gun_shield":
-        # ── LEGION (OGRE-03): Heavy Quadrant Gun-Shield HUD Frame + 48-Tick Smart-Core Dial + Crimson Glass Barrel ──
+    elif style == "bastion":
+        # ── ANVIL: Heavy Quadrant Gun-Shield HUD Frame + 48-Tick Smart-Core Dial + Crimson Glass Barrel ──
         _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
 
         # Heavy segmented quadrant gun-shield outer arcs (steel-gold & crimson!)
@@ -899,7 +902,7 @@ def paint_titan_optic(
             p.setPen(QPen(_with_alpha(sec_hex if q_i % 2 else pri_hex, int(230 * ret_dim)), 4.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
             p.drawArc(QRectF(cx - r * 1.02, cy - r * 1.02, r * 2.04, r * 2.04), int(a_deg * 16), int(50 * 16))
 
-        # Flanking tactical curved gun-shield chevron brackets (left & right)
+        # Flanking curved gun-shield chevron brackets (left & right)
         p.setPen(QPen(_with_alpha(sec_hex, int(195 * ret_dim)), 2.4))
         for side in (-1, 1):
             fx = cx + side * r * 1.14
@@ -931,8 +934,8 @@ def paint_titan_optic(
         p.setPen(QPen(_with_alpha(pri_hex, int(130 * ret_dim)), 1.4))
         p.drawRoundedRect(QRectF(cx - r * 0.88, cy - r * 0.44, r * 1.76, r * 0.88), 8, 8)
 
-        # Vanguard-grade commanding crimson glass barrel
-        _draw_vanguard_grade_lens(
+        # Commanding crimson glass barrel
+        _draw_lens(
             p, cx, cy, r * 0.35,
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
@@ -940,8 +943,8 @@ def paint_titan_optic(
             pupil_dark="#1A0507", is_think=is_think,
         )
 
-    elif style == "upgrade_core":
-        # ── MONARCH (VANGUARD-MK2): BT-7274 Sibling Precision Iris + 3 Glowing Upgrade-Core Arcs ──
+    elif style == "orbit":
+        # ── LOOM: Precision Iris + 3 Glowing Upgrade-Core Arcs ──
         tier = max(1, min(3, int(upgrade_tier)))
         _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
 
@@ -964,7 +967,7 @@ def paint_titan_optic(
         p.setPen(QPen(_with_alpha(pri_hex, int(105 * ret_dim)), 1.0))
         p.drawEllipse(QRectF(cx - r * 0.93, cy - r * 0.93, r * 1.86, r * 1.86))
 
-        # Exact BT-7274 sibling 72-tick rotating precision dial
+        # Exact Hexvert sibling 72-tick rotating precision dial
         _draw_tick_dial(p, cx, cy, r * 0.81, count=72, rot_deg=dial_rot, color_hex=pri_hex, dim=ret_dim)
 
         # Inner dashed neural-link ring (gold accent!)
@@ -972,8 +975,8 @@ def paint_titan_optic(
         p.setPen(QPen(_with_alpha(sec_hex, int(165 * ret_dim)), 1.2, Qt.PenStyle.DashLine))
         p.drawEllipse(QRectF(cx - r * 0.66, cy - r * 0.66, r * 1.32, r * 1.32))
 
-        # Vanguard-grade royal indigo/gold glass barrel
-        _draw_vanguard_grade_lens(
+        # Royal indigo/gold glass barrel
+        _draw_lens(
             p, cx, cy, r * 0.35,
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
@@ -984,7 +987,7 @@ def paint_titan_optic(
     p.restore()
 
 def render_optic_svg(
-    titan_id: str,
+    unit_id: str,
     state: OpticState | str = OpticState.IDLE,
     *,
     amplitude: float = 0.0,
@@ -992,12 +995,12 @@ def render_optic_svg(
     upgrade_tier: int = 1,
     size: int = 120,
 ) -> str:
-    """Return a crisp, self-contained 1:1 vector SVG string for `titan_id`."""
-    ch = get_titan(titan_id)
+    """Return a crisp, self-contained 1:1 vector SVG string for `unit_id`."""
+    ch = get_unit(unit_id)
     st = OpticState(state) if not isinstance(state, OpticState) else state
     amp = max(0.0, min(1.0, float(amplitude)))
     prog = max(0.0, min(1.0, float(progress)))
-    p, s = _effective_accent(ch.titan_id, st)
+    p, s = _effective_accent(ch.unit_id, st)
     bg = ch.palette.bg
     border = ch.palette.border
     cx = cy = 60.0
@@ -1016,8 +1019,8 @@ def render_optic_svg(
         )
 
     style = ch.optic_style
-    if style == "armored_iris":
-        # Vanguard: multi-ring concentric armored circular optic + 4 bezel notches
+    if style == "aperture":
+        # Hexvert: multi-ring concentric armored circular optic + 4 bezel notches
         inner = (
             f'<circle cx="{cx}" cy="{cy}" r="42" fill="{bg}" stroke="{border}" stroke-width="5"/>'
             f'<circle cx="{cx}" cy="{cy}" r="32" fill="none" stroke="{s}" stroke-width="2" opacity="0.8"/>'
@@ -1025,8 +1028,8 @@ def render_optic_svg(
             f'<circle cx="{cx}" cy="{cy}" r="8" fill="#E0F2FE"/>'
             f'<path d="M60 12v8M60 100v8M12 60h8M100 60h8" stroke="{s}" stroke-width="3"/>'
         )
-    elif style == "hex_laser":
-        # Ion: beveled hexagonal housing + tight laser aperture + side energy ticks
+    elif style == "hexagon":
+        # Prism: beveled hexagonal housing + tight laser aperture + side energy ticks
         bars = "".join(
             f'<rect x="{x}" y="{42 + i * 9}" width="6" height="5" rx="1" fill="{p}" opacity="{0.9 if i < 2 + int(amp*2) else 0.3}"/>'
             for x in (14, 100)
@@ -1038,8 +1041,8 @@ def render_optic_svg(
             f'<circle cx="{cx}" cy="{cy}" r="7" fill="{p}" opacity="{pulse_op:.2f}"/>'
             f'{bars}'
         )
-    elif style == "thermal_shutter":
-        # Scorch: heavy louver vents around deep molten-amber core
+    elif style == "ember":
+        # Kiln: heavy louver vents around deep molten-amber core
         louvers = "".join(
             f'<line x1="20" y1="{y}" x2="100" y2="{y}" stroke="{border}" stroke-width="4"/>'
             for y in (26, 36, 84, 94)
@@ -1051,8 +1054,8 @@ def render_optic_svg(
             f'<circle cx="{cx}" cy="{cy}" r="{iris_r - 2.0:.1f}" fill="{p}" opacity="{pulse_op:.2f}"/>'
             f'<circle cx="{cx}" cy="{cy}" r="8" fill="{s}"/>'
         )
-    elif style == "sniper_reticle":
-        # Northstar: razor-fine crosshair / rangefinder reticle + horizon line
+    elif style == "compass":
+        # Quill: razor-fine crosshair / rangefinder reticle + horizon line
         inner = (
             f'<circle cx="{cx}" cy="{cy}" r="42" fill="{bg}" stroke="{p}" stroke-width="1.5" opacity="0.85"/>'
             f'<line x1="12" y1="60" x2="108" y2="60" stroke="{s}" stroke-width="1" opacity="0.5"/>'
@@ -1061,16 +1064,16 @@ def render_optic_svg(
             f'<circle cx="{cx}" cy="{cy}" r="{iris_r - 3.0:.1f}" fill="none" stroke="{p}" stroke-width="2"/>'
             f'<circle cx="{cx}" cy="{cy}" r="6" fill="{p}" opacity="{pulse_op:.2f}"/>'
         )
-    elif style == "phase_visor":
-        # Ronin: razor-narrow angled horizontal visor slit + phase scanline
+    elif style == "visor":
+        # Dart: razor-narrow angled horizontal visor slit + phase scanline
         slit_h = 10.0 + amp * 6.0
         inner = (
             f'<polygon points="10,48 110,42 110,72 10,78" fill="{bg}" stroke="{border}" stroke-width="3"/>'
             f'<rect x="18" y="{60 - slit_h / 2:.1f}" width="84" height="{slit_h:.1f}" rx="3" fill="{p}" opacity="{pulse_op:.2f}"/>'
             f'<line x1="28" y1="60" x2="92" y2="60" stroke="{s}" stroke-width="2" opacity="0.9"/>'
         )
-    elif style == "sonar_ring":
-        # Tone: sonar circular lens + sweeping arc + cardinal lock brackets
+    elif style == "sweep":
+        # Tempo: sonar circular lens + sweeping arc + cardinal lock brackets
         inner = (
             f'<circle cx="{cx}" cy="{cy}" r="40" fill="{bg}" stroke="{border}" stroke-width="3"/>'
             f'<circle cx="{cx}" cy="{cy}" r="26" fill="none" stroke="{p}" stroke-width="1.5" opacity="0.6"/>'
@@ -1078,8 +1081,8 @@ def render_optic_svg(
             f'<path d="M22 30h-6v10M98 30h6v10M22 90h-6v-10M98 90h6v-10" stroke="{s}" stroke-width="2.5" fill="none"/>'
             f'<circle cx="{cx}" cy="{cy}" r="8" fill="{p}" opacity="{pulse_op:.2f}"/>'
         )
-    elif style == "gun_shield":
-        # Legion: broad armored visor + segmented quadrant targeting ring
+    elif style == "bastion":
+        # Anvil: broad armored visor + segmented quadrant targeting ring
         inner = (
             f'<rect x="10" y="24" width="100" height="72" rx="8" fill="{bg}" stroke="{border}" stroke-width="5"/>'
             f'<path d="M60 28 A32 32 0 0 1 90 56" fill="none" stroke="{p}" stroke-width="4"/>'
@@ -1089,7 +1092,7 @@ def render_optic_svg(
             f'<circle cx="{cx}" cy="{cy}" r="{iris_r - 2.0:.1f}" fill="{p}" opacity="{pulse_op:.2f}"/>'
         )
     else:
-        # Monarch: Vanguard-lineage iris + royal indigo/gold core + 3 curved upgrade arcs
+        # Loom: round iris + royal indigo/gold core + 3 curved upgrade arcs
         tier = max(1, min(3, int(upgrade_tier)))
         arcs = "".join(
             f'<path d="{d}" fill="none" stroke="{s if i < tier else border}" stroke-width="4" stroke-linecap="round"/>'
@@ -1108,7 +1111,7 @@ def render_optic_svg(
 
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" '
-        f'width="{int(size)}" height="{int(size)}" data-titan="{ch.titan_id}" data-state="{st.value}">'
+        f'width="{int(size)}" height="{int(size)}" data-unit="{ch.unit_id}" data-state="{st.value}">'
         f'<rect width="120" height="120" rx="16" fill="{bg}"/>'
         f'{inner}'
         f'{task_pip}'
@@ -1117,17 +1120,17 @@ def render_optic_svg(
 
 
 def all_optic_svgs(state: OpticState = OpticState.IDLE) -> dict[str, str]:
-    """Generate SVG markup for all 8 Titan chassis."""
-    return {tid: render_optic_svg(tid, state) for tid in TITAN_LOADOUTS}
+    """Generate SVG markup for all 8 units."""
+    return {tid: render_optic_svg(tid, state) for tid in UNITS}
 
 
 if _QT_OK:
-    class TitanOpticWidget(QWidget):  # type: ignore[misc]
-        """Fixed 1:1 square animated Titan optic widget (60 FPS, pauses when hidden)."""
+    class UnitOpticWidget(QWidget):  # type: ignore[misc]
+        """Fixed 1:1 square animated unit optic widget (60 FPS, pauses when hidden)."""
 
-        def __init__(self, titan_id: str = "vanguard", size: int = 44, parent=None) -> None:
+        def __init__(self, unit_id: str = "hexvert", size: int = 44, parent=None) -> None:
             super().__init__(parent)
-            self._titan_id = get_titan(titan_id).titan_id
+            self._unit_id = get_unit(unit_id).unit_id
             self._state = OpticState.IDLE
             self._phase = 0.0
             self._amplitude = 0.0
@@ -1138,8 +1141,8 @@ if _QT_OK:
             self._timer.setInterval(16)  # ~60 FPS
             self._timer.timeout.connect(self._tick)
 
-        def set_titan(self, titan_id: str) -> None:
-            self._titan_id = get_titan(titan_id).titan_id
+        def set_unit(self, unit_id: str) -> None:
+            self._unit_id = get_unit(unit_id).unit_id
             self.update()
 
         def set_optic_state(self, state: OpticState | str, *, amplitude: float = 0.0, progress: float = 0.0) -> None:
@@ -1172,8 +1175,8 @@ if _QT_OK:
         def paintEvent(self, _event) -> None:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            ch = get_titan(self._titan_id)
-            primary_hex, sec_hex = _effective_accent(ch.titan_id, self._state)
+            ch = get_unit(self._unit_id)
+            primary_hex, sec_hex = _effective_accent(ch.unit_id, self._state)
             bg = QColor(ch.palette.bg)
             border = QColor(ch.palette.border)
             prim = QColor(primary_hex)
@@ -1190,15 +1193,15 @@ if _QT_OK:
             p.setBrush(bg)
             p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 6, 6)
 
-            if ch.optic_style == "phase_visor":
-                # Ronin: angled horizontal visor slit
+            if ch.optic_style == "visor":
+                # Dart: angled horizontal visor slit
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(prim)
                 sh = max(3.0, r * 0.30 * (0.8 + 0.3 * pulse))
                 p.drawRoundedRect(QRectF(cx - r * 0.90, cy - sh / 2.0, r * 1.8, sh), 2, 2)
                 p.setPen(QPen(sec, 1.2))
                 p.drawLine(int(cx - r * 0.6), int(cy + 1), int(cx + r * 0.6), int(cy - 1))
-            elif ch.optic_style == "hex_laser":
+            elif ch.optic_style == "hexagon":
                 from PyQt6.QtCore import QPointF
                 from PyQt6.QtGui import QPolygonF
                 pts = [QPointF(cx + math.cos(math.radians(a)) * r * 0.92, cy + math.sin(math.radians(a)) * r * 0.92) for a in (30, 90, 150, 210, 270, 330)]
@@ -1208,7 +1211,7 @@ if _QT_OK:
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(prim)
                 p.drawEllipse(QRectF(cx - core_r * 0.7, cy - core_r * 0.7, core_r * 1.4, core_r * 1.4))
-            elif ch.optic_style == "thermal_shutter":
+            elif ch.optic_style == "ember":
                 p.setPen(QPen(border, 1.6))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(QRectF(cx - r * 0.85, cy - r * 0.78, r * 1.7, r * 1.56), 3, 3)
@@ -1217,7 +1220,7 @@ if _QT_OK:
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(prim)
                 p.drawEllipse(QRectF(cx - core_r, cy - core_r, core_r * 2, core_r * 2))
-            elif ch.optic_style == "gun_shield":
+            elif ch.optic_style == "bastion":
                 p.setPen(QPen(sec, 1.8))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(QRectF(cx - r * 0.92, cy - r * 0.64, r * 1.84, r * 1.28), 3, 3)
@@ -1225,37 +1228,37 @@ if _QT_OK:
                 p.setBrush(prim)
                 p.drawEllipse(QRectF(cx - core_r * 0.9, cy - core_r * 0.9, core_r * 1.8, core_r * 1.8))
             else:
-                p.setPen(QPen(sec if ch.optic_style == "upgrade_core" else border, 2.0))
+                p.setPen(QPen(sec if ch.optic_style == "orbit" else border, 2.0))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(prim)
                 p.drawEllipse(QRectF(cx - core_r, cy - core_r, core_r * 2, core_r * 2))
-                if ch.optic_style in ("sniper_reticle", "sonar_ring"):
+                if ch.optic_style in ("compass", "sweep"):
                     p.setPen(QPen(sec, 1.0))
                     p.drawLine(int(cx - r), int(cy), int(cx + r), int(cy))
                     p.drawLine(int(cx), int(cy - r), int(cx), int(cy + r))
             p.end()
 else:
-    class TitanOpticWidget:  # type: ignore[no-redef]
+    class UnitOpticWidget:  # type: ignore[no-redef]
         """Headless stub when PyQt6 is unavailable."""
 
-        def __init__(self, titan_id: str = "vanguard", size: int = 44, parent=None) -> None:
-            self._titan_id = get_titan(titan_id).titan_id
+        def __init__(self, unit_id: str = "hexvert", size: int = 44, parent=None) -> None:
+            self._unit_id = get_unit(unit_id).unit_id
             self._state = OpticState.IDLE
 
-        def set_titan(self, titan_id: str) -> None:
-            self._titan_id = get_titan(titan_id).titan_id
+        def set_unit(self, unit_id: str) -> None:
+            self._unit_id = get_unit(unit_id).unit_id
 
         def set_optic_state(self, state: OpticState | str, **_kw) -> None:
             self._state = OpticState(state) if not isinstance(state, OpticState) else state
 
 
 __all__ = [
-    "TitanOpticWidget",
+    "UnitOpticWidget",
     "all_optic_svgs",
-    "paint_titan_backdrop",
-    "paint_titan_emblem",
-    "paint_titan_optic",
+    "paint_unit_backdrop",
+    "paint_unit_emblem",
+    "paint_unit_optic",
     "render_optic_svg",
 ]

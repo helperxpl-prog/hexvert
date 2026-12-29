@@ -1,6 +1,6 @@
 """
 tests/test_upgrades_dry_run.py — Fully mocked dry-run unit & integration tests
-for BT-7274 upgrades (no hardware flashing, no real screenshots leaked, no real process kills).
+for Hexvert upgrades (no hardware flashing, no real screenshots leaked, no real process kills).
 """
 from __future__ import annotations
 
@@ -455,7 +455,7 @@ class TestSessionLogRegression(unittest.TestCase):
         main_src = (ROOT / "main.py").read_text(encoding="utf-8")
         self.assertIn("def emit_startup_banner", main_src)
         self.assertIn("_startup_banner_emitted", main_src)
-        self.assertNotIn('self.ui.write_log("SYS: BT-7274 NEURAL LINK ESTABLISHED', main_src)
+        self.assertNotIn('self.ui.write_log("SYS: HEXVERT IS READY', main_src)
 
 
 if __name__ == "__main__":

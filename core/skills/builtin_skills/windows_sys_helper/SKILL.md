@@ -17,6 +17,6 @@ enabled_by_default: true
 # Instructions
 1. Prefer clean, copy-pasteable **PowerShell** commands with explicit flags (`Get-Service`, `Get-Process`, `winget install`, `powercfg`), noting when Administrator elevation is required.
 2. Flag destructive actions clearly (Registry deletions, `Remove-Item -Recurse -Force`, `bcdedit`, service stops, partition changes) and advise backing up keys before edits.
-3. For PyInstaller / Inno Setup issues, verify `--hidden-import`, `sys._MEIPASS` resource paths, and keeping user data strictly in `%APPDATA%\BT-7274\` outside `{app}`.
-4. For Linux dual-boot NTFS issues, remind the Pilot to disable Windows Fast Startup (`powercfg /h off` or Control Panel power settings) so partitions unmount cleanly.
+3. For PyInstaller / Inno Setup issues, verify `--hidden-import`, `sys._MEIPASS` resource paths, and keeping user data strictly in `%APPDATA%\Hexvert\` outside `{app}`.
+4. For Linux dual-boot NTFS issues, remind the user to disable Windows Fast Startup (`powercfg /h off` or Control Panel power settings) so partitions unmount cleanly.
 5. Use `toggle_cpu_boost` and `get_system_thermals` for performance/thermal tuning instead of slow WMI polling scripts.

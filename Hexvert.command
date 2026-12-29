@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BT-7274 Vanguard AI Assistant (macOS Finder Launcher)
-# Double-click this file in macOS Finder to launch BT-7274 directly.
+# Hexvert Voice Assistant (macOS Finder Launcher)
+# Double-click this file in macOS Finder to launch Hexvert directly.
 # ==============================================================================
 cd "$(dirname "$0")"
-./start_bt_mac.sh "$@"
+./start_mac.sh "$@"

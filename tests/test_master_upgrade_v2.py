@@ -1,10 +1,10 @@
 """
 tests/test_master_upgrade_v2.py — Comprehensive unit & integration verification
-for all 5 phases of the BT-7274 Master Upgrade:
+for all 5 phases of the Hexvert Master Upgrade:
   - Phase 1: Permissions (Off/Ask First/Timed Allow, destructive guard, ToolBudget),
              Privacy (Relaxed/Guarded/Strict, regex + entropy secret redaction),
              Fast local shortcuts (zero LLM quota burn).
-  - Phase 2: All 8 authentic Titanfall 2 chassis configs, WCAG >= 4.5:1 contrast,
+  - Phase 2: All 8 unit configs, WCAG >= 4.5:1 contrast,
              8 unique SVG vector optics, 6 optic states, voice/slash parsing, persistence.
   - Phase 3: SQLite MemoryStore (dedupe, vector search, pin/edit/delete/wipe,
              fact extraction) & incremental LocalFileRAG (SHA-256 skip, citations).
@@ -43,16 +43,16 @@ from core.screen_context import get_accessibility_snapshot
 from core.search import SearchResult, format_cited_results, write_research_report
 from core.task_worker import BG_ACK_LINE, BackgroundTaskWorker, TaskStatus
 from core.telemetry import TelemetryMonitor, TelemetrySnapshot
-from core.titan_modes import (
-    DEFAULT_TITAN_ID,
+from core.unit_modes import (
+    DEFAULT_UNIT_ID,
     OpticState,
-    TITAN_LOADOUTS,
-    TITAN_ORDER,
-    TitanModeManager,
+    UNITS,
+    UNIT_ORDER,
+    UnitModeManager,
     contrast_ratio,
-    parse_titan_switch,
+    parse_unit_switch,
 )
-from core.titan_optics import all_optic_svgs, render_optic_svg
+from core.unit_optics import all_optic_svgs, render_optic_svg
 
 
 class _FakeClock:
@@ -118,7 +118,7 @@ class TestPhase1SafetyAndSpeed(unittest.TestCase):
     def test_fast_commands_dispatch_without_llm(self) -> None:
         self.assertEqual(match_fast_command("volume up"), ("volume_up", ""))
         self.assertEqual(match_fast_command("open firefox"), ("open_app", "firefox"))
-        self.assertEqual(match_fast_command("/titan ronin"), ("titan_switch", "ronin"))
+        self.assertEqual(match_fast_command("/unit dart"), ("unit_switch", "dart"))
         self.assertIsNone(match_fast_command("explain how MediaPipe palm normalization works"))
 
         res = try_execute_fast_command(
@@ -129,21 +129,21 @@ class TestPhase1SafetyAndSpeed(unittest.TestCase):
         self.assertEqual(res.reply, "Opened spotify.")
 
 
-class TestPhase2TitanModesAndOptics(unittest.TestCase):
-    def test_all_eight_titans_wcag_contrast_and_unique_optics(self) -> None:
-        self.assertEqual(DEFAULT_TITAN_ID, "vanguard")
-        self.assertEqual(len(TITAN_LOADOUTS), 8)
-        self.assertEqual(set(TITAN_LOADOUTS.keys()), set(TITAN_ORDER))
+class TestPhase2UnitModesAndOptics(unittest.TestCase):
+    def test_all_eight_units_wcag_contrast_and_unique_optics(self) -> None:
+        self.assertEqual(DEFAULT_UNIT_ID, "hexvert")
+        self.assertEqual(len(UNITS), 8)
+        self.assertEqual(set(UNITS.keys()), set(UNIT_ORDER))
 
         svgs = all_optic_svgs(OpticState.IDLE)
-        self.assertEqual(len(set(svgs.values())), 8)  # every Titan has a UNIQUE SVG eye!
-        for tid, ch in TITAN_LOADOUTS.items():
+        self.assertEqual(len(set(svgs.values())), 8)  # every unit has a UNIQUE SVG eye!
+        for tid, ch in UNITS.items():
             # Verify >= 4.5:1 WCAG contrast on both bg and surface
             self.assertGreaterEqual(contrast_ratio(ch.palette.text, ch.palette.bg), 4.5, tid)
             self.assertGreaterEqual(contrast_ratio(ch.palette.text, ch.palette.surface), 4.5, tid)
             self.assertGreaterEqual(contrast_ratio(ch.palette.text_muted, ch.palette.bg), 4.5, tid)
             css = ch.palette.css_root_block()
-            for tok in ("--bt-bg", "--bt-surface", "--bt-border", "--bt-accent", "--bt-accent-2", "--bt-glow"):
+            for tok in ("--hexvert-bg", "--hexvert-surface", "--hexvert-border", "--hexvert-accent", "--hexvert-accent-2", "--hexvert-glow"):
                 self.assertIn(tok, css)
             # All 6 states render valid 1:1 square SVGs
             for st in OpticState:
@@ -151,28 +151,28 @@ class TestPhase2TitanModesAndOptics(unittest.TestCase):
                 self.assertIn('viewBox="0 0 120 120"', svg)
                 self.assertIn(f'data-state="{st.value}"', svg)
 
-    def test_titan_switch_parser_and_persistence(self) -> None:
-        self.assertEqual(parse_titan_switch("BT, switch to Scorch"), "scorch")
-        self.assertEqual(parse_titan_switch("Activate Northstar"), "northstar")
-        self.assertEqual(parse_titan_switch("/titan ronin"), "ronin")
-        self.assertIsNone(parse_titan_switch("switch to firefox"))
+    def test_unit_switch_parser_and_persistence(self) -> None:
+        self.assertEqual(parse_unit_switch("Hexvert, switch to Kiln"), "kiln")
+        self.assertEqual(parse_unit_switch("Activate Quill"), "quill")
+        self.assertEqual(parse_unit_switch("/unit dart"), "dart")
+        self.assertIsNone(parse_unit_switch("switch to firefox"))
 
         with tempfile.TemporaryDirectory() as td:
             cfg = Path(td) / "api_keys.json"
-            m1 = TitanModeManager(config_path=cfg)
-            self.assertEqual(m1.active_id, "vanguard")
-            ch = m1.switch("monarch")
-            self.assertIn("Monarch", ch.switch_line)
-            m2 = TitanModeManager(config_path=cfg)
-            self.assertEqual(m2.active_id, "monarch")
+            m1 = UnitModeManager(config_path=cfg)
+            self.assertEqual(m1.active_id, "hexvert")
+            ch = m1.switch("loom")
+            self.assertIn("Loom", ch.switch_line)
+            m2 = UnitModeManager(config_path=cfg)
+            self.assertEqual(m2.active_id, "loom")
 
 
 class TestPhase3MemoryAndRAG(unittest.TestCase):
     def test_memory_store_dedupe_search_pin_edit_delete_wipe(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            store = MemoryStore(db_path=Path(td) / "bt_memory.db")
-            r1 = store.add("Working on BT-7274 Titanfall assistant with RTX 3050 GPU", category="project")
-            r2 = store.add("Working on BT-7274 Titanfall assistant with RTX 3050 GPU", category="project")
+            store = MemoryStore(db_path=Path(td) / "hexvert_memory.db")
+            r1 = store.add("Working on the Hexvert assistant with RTX 3050 GPU", category="project")
+            r2 = store.add("Working on the Hexvert assistant with RTX 3050 GPU", category="project")
             self.assertIsNotNone(r1)
             self.assertEqual(r1.memory_id, r2.memory_id)  # deduped!
 
@@ -181,8 +181,8 @@ class TestPhase3MemoryAndRAG(unittest.TestCase):
             self.assertEqual(hits[0].memory_id, r1.memory_id)
             self.assertTrue(hits[0].pinned)
 
-            self.assertTrue(store.update(r1.memory_id, "Updated RTX 3050 BT-7274 project"))
-            extracted = store.extract_and_store_facts("I prefer dark tactical themes and my physics exam is on Friday.")
+            self.assertTrue(store.update(r1.memory_id, "Updated RTX 3050 Hexvert project"))
+            extracted = store.extract_and_store_facts("I prefer dark compact themes and my physics exam is on Friday.")
             self.assertGreaterEqual(len(extracted), 1)
             self.assertIn("[RELEVANT LONG-TERM MEMORY]", store.format_top_k_for_prompt("RTX 3050"))
             self.assertTrue(store.delete(r1.memory_id))
@@ -243,15 +243,15 @@ class TestPhase4AutonomyAndTelemetry(unittest.TestCase):
 
 class TestPhase5SearchMCPAndAccessibility(unittest.TestCase):
     def test_search_formatter_mcp_stub_and_a11y_soft_fail(self) -> None:
-        res = [SearchResult("BT Docs", "https://example.com", "Sample snippet")]
+        res = [SearchResult("Hexvert Docs", "https://example.com", "Sample snippet")]
         txt = format_cited_results(res)
-        self.assertIn("[1] BT Docs", txt)
+        self.assertIn("[1] Hexvert Docs", txt)
         self.assertIn("https://example.com", txt)
 
         with tempfile.TemporaryDirectory() as td:
-            rp = write_research_report("Titan Optics", res, output_dir=Path(td))
+            rp = write_research_report("unit Optics", res, output_dir=Path(td))
             self.assertTrue(rp.is_file())
-            self.assertIn("Titan Optics", rp.read_text(encoding="utf-8"))
+            self.assertIn("unit Optics", rp.read_text(encoding="utf-8"))
 
         reg = MCPConnectorRegistry()
         reg.register(MCPServerConfig(name="github", command="npx", args=("-y", "mcp-server-github")))

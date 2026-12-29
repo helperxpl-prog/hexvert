@@ -1,9 +1,9 @@
 """
-core/vision/screen_capture.py — In-memory active-window capture ("Eyes") for BT-7274.
+core/vision/screen_capture.py — In-memory active-window capture ("Eyes") for Hexvert.
 
 Features:
   - Fast `mss` active-window bounding-box capture (zero disk writes; `io.BytesIO` only)
-  - BT-7274 self-window exclusion:
+  - Hexvert self-window exclusion:
       * Windows: `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` with hide/restore fallback
       * Linux: temporary hide/restore callback guaranteed inside `try...finally`
   - Pillow resize (longest edge <= 1280px) & JPEG compression (quality 78-82)
@@ -33,7 +33,7 @@ from core.platform_adapter import (
     set_window_exclude_from_capture,
 )
 
-log = logging.getLogger("bt7274.vision.screen_capture")
+log = logging.getLogger("hexvert.vision.screen_capture")
 
 DEFAULT_MAX_DIM = 1280
 DEFAULT_JPEG_QUALITY = 80
@@ -94,7 +94,7 @@ def _grab_with_spectacle(timeout: float = 4.0) -> Optional["object"]:
 
     tmp_path = ""
     try:
-        fd, tmp_path = tempfile.mkstemp(prefix="bt7274_eyes_", suffix=".png")
+        fd, tmp_path = tempfile.mkstemp(prefix="hexvert_eyes_", suffix=".png")
         os.close(fd)
         proc = subprocess.run(
             [spectacle, "-b", "-n", "-a", "-o", tmp_path],
@@ -151,7 +151,7 @@ def capture_active_screen(
     source_mode = "metadata_fallback"
 
     try:
-        # Step 1: Exclude BT-7274's own window before capturing
+        # Step 1: Exclude Hexvert's own window before capturing
         if self_hwnd and (is_windows() or exclude_fn is not None):
             try:
                 used_wda = bool(excl(int(self_hwnd), True))
@@ -194,7 +194,7 @@ def capture_active_screen(
                 warnings.append(f"spectacle fallback failed: {exc}")
 
     finally:
-        # Always restore BT-7274's window visibility / affinity even if capture raises
+        # Always restore Hexvert's window visibility / affinity even if capture raises
         if did_hide and restore_fn is not None:
             try:
                 restore_fn()

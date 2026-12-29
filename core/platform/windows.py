@@ -32,7 +32,7 @@ from core.platform.base import (
     compress_image_bytes,
 )
 
-log = logging.getLogger("bt7274.platform.windows")
+log = logging.getLogger("hexvert.platform.windows")
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
@@ -179,7 +179,7 @@ _WIN_EXTENDED_VKS = {
 
 
 class WindowsPlatformAdapter(PlatformAdapter):
-    """Unified Windows adapter for BT-7274."""
+    """Unified Windows adapter for Hexvert."""
 
     os_name = "windows"
 
@@ -402,7 +402,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
                 if pid <= 0 or pid == own_pid:
                     continue
                 pname = str(proc.info.get("name") or "").lower()
-                if "bt-7274" in pname:
+                if "hexvert" in pname:
                     continue
                 if stem in pname or target in pname:
                     proc.terminate()
@@ -613,7 +613,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
         # Preserve current clipboard, trigger Ctrl+C on active selection if requested,
         # read result, and restore prior clipboard cleanly if selection produced new text.
         prior = self.get_clipboard_text()
-        sentinel = f"__BT7274_SEL_PROBE_{time.monotonic_ns()}__"
+        sentinel = f"__Hexvert_SEL_PROBE_{time.monotonic_ns()}__"
         try:
             if self.set_clipboard_text(sentinel):
                 self.send_keys("ctrl", "c")
@@ -876,7 +876,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
             "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
             f"$xml.LoadXml('<toast><visual><binding template=\"ToastText02\"><text id=\"1\">{safe_t}</text><text id=\"2\">{safe_m}</text></binding></visual></toast>');"
             "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);"
-            "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('BT-7274').Show($toast)"
+            "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Hexvert').Show($toast)"
         )
         ok, _ = self._run_ps(ps, timeout=4.0)
         return ok
@@ -888,12 +888,12 @@ class WindowsPlatformAdapter(PlatformAdapter):
         hide_cb: Optional[Callable[[], list[int] | bool]],
         restore_cb: Optional[Callable[[], None]],
     ) -> None:
-        """Register callbacks to temporarily hide/restore BT windows during fallback captures."""
+        """Register callbacks to temporarily hide/restore Hexvert windows during fallback captures."""
         self._capture_hide_cb = hide_cb
         self._capture_restore_cb = restore_cb
 
     def set_window_exclude_from_capture(self, window_handle: int, exclude: bool = True) -> bool:
-        """Apply Win32 WDA_EXCLUDEFROMCAPTURE (Win10 2004+) so BT-7274 never appears in screenshots."""
+        """Apply Win32 WDA_EXCLUDEFROMCAPTURE (Win10 2004+) so Hexvert never appears in screenshots."""
         if sys.platform != "win32" or not window_handle:
             return False
         hwnd = int(window_handle)
@@ -909,13 +909,13 @@ class WindowsPlatformAdapter(PlatformAdapter):
         return ok
 
     def _has_active_capture_exclusion(self) -> bool:
-        """Return True iff every tracked BT window has WDA_EXCLUDEFROMCAPTURE applied."""
+        """Return True iff every tracked Hexvert window has WDA_EXCLUDEFROMCAPTURE applied."""
         if not self._wda_excluded_hwnds:
             return False
         return all(aff == WDA_EXCLUDEFROMCAPTURE for aff in self._wda_excluded_hwnds.values())
 
     def _hide_tracked_windows_for_capture(self) -> tuple[bool, list[int]]:
-        """Temporarily hide BT window(s) if WDA_EXCLUDEFROMCAPTURE is not active."""
+        """Temporarily hide Hexvert window(s) if WDA_EXCLUDEFROMCAPTURE is not active."""
         used_cb = False
         hidden_hwnds: list[int] = []
         if self._capture_hide_cb is not None:
@@ -989,7 +989,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
                 used_cb, hidden_hwnds = self._hide_tracked_windows_for_capture()
                 try:
                     if used_cb or hidden_hwnds:
-                        # Allow Windows DWM compositor to repaint without BT's window.
+                        # Allow Windows DWM compositor to repaint without Hexvert's window.
                         time.sleep(0.08)
                     img_bytes, mime = self._capture_mss(bbox=bbox, monitor_at_point=mon_pt)
                 finally:
@@ -1152,7 +1152,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
                 target = str(pythonw if pythonw.exists() else python)
                 args = str(script_path)
                 work_dir = str(script_path.parent)
-            lnk = str(desktop / "BT-7274.lnk")
+            lnk = str(desktop / "Hexvert.lnk")
             icon_loc = str(icon_path) if (icon_path and icon_path.exists()) else f"{target},0"
 
             try:
@@ -1162,7 +1162,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
                 sc.TargetPath = target
                 sc.Arguments = f'"{args}"' if args else ""
                 sc.WorkingDirectory = work_dir
-                sc.Description = "BT-7274 Vanguard AI Assistant"
+                sc.Description = "Hexvert voice assistant"
                 sc.IconLocation = icon_loc
                 sc.save()
                 return ActionResult(True, f"Desktop shortcut created at {lnk}.")
@@ -1175,7 +1175,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
                 f'sc.TargetPath = "{target}"',
                 f'sc.Arguments = "{args}"',
                 f'sc.WorkingDirectory = "{work_dir}"',
-                'sc.Description = "BT-7274 Vanguard AI Assistant"',
+                'sc.Description = "Hexvert voice assistant"',
                 f'sc.IconLocation = "{icon_loc}"',
                 "sc.Save",
             ])
@@ -1206,12 +1206,26 @@ class WindowsPlatformAdapter(PlatformAdapter):
                 0,
                 winreg.KEY_READ,
             ) as key:
-                winreg.QueryValueEx(key, "BT_AI")
+                winreg.QueryValueEx(key, "Hexvert_AI")
                 return True
         except Exception:
             return False
 
-    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "BT-7274") -> ActionResult:
+    def _drop_old_autostart(self) -> bool:
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                0,
+                winreg.KEY_ALL_ACCESS,
+            ) as reg:
+                winreg.DeleteValue(reg, "BT_AI")
+                return True
+        except Exception:
+            return False
+
+    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
         try:
             import winreg
             with winreg.OpenKey(
@@ -1222,7 +1236,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
             ) as reg:
                 if not enabled:
                     try:
-                        winreg.DeleteValue(reg, "BT_AI")
+                        winreg.DeleteValue(reg, "Hexvert_AI")
                     except FileNotFoundError:
                         pass
                     return ActionResult(True, "Auto-start disabled.")
@@ -1233,7 +1247,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
                     pythonw = Path(sys.executable).parent / "pythonw.exe"
                     exe = str(pythonw if pythonw.exists() else sys.executable)
                     run_cmd = f'"{exe}" "{script_path}"'
-                winreg.SetValueEx(reg, "BT_AI", 0, winreg.REG_SZ, run_cmd)
+                winreg.SetValueEx(reg, "Hexvert_AI", 0, winreg.REG_SZ, run_cmd)
                 return ActionResult(True, "Auto-start enabled.")
         except Exception as exc:
             return ActionResult(False, f"Auto-start failed: {exc}")
@@ -1376,7 +1390,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
         working_dir: Optional[str] = None,
         preferred: str = "",
         shell: str = "",
-        title: str = "BT-7274 // Ops Terminal",
+        title: str = "Hexvert // Ops Terminal",
     ) -> ActionResult:
         cwd = str(Path(working_dir).expanduser()) if working_dir else os.getcwd()
         if not os.path.isdir(cwd):
@@ -1421,7 +1435,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
 
     def focus_terminal(self, target_title: str = "", preferred: str = "") -> ActionResult:
         wins = self.list_windows()
-        term_keys = ["windows terminal", "windowsterminal", "cascadia", "pwsh", "powershell", "cmd.exe", "consolewindowclass", "bt-7274 // ops terminal"]
+        term_keys = ["windows terminal", "windowsterminal", "cascadia", "pwsh", "powershell", "cmd.exe", "consolewindowclass", "hexvert // ops terminal"]
         if preferred:
             term_keys.insert(0, preferred.strip().lower())
 

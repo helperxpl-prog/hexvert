@@ -3,7 +3,7 @@ core/mcp_client.py — Optional Model Context Protocol (MCP) Connector Registry.
 
 Gracefully degrades if the optional ``mcp`` Python package is not installed —
 never crashes startup. Lets users configure external MCP servers (Gmail,
-Calendar, GitHub, Drive, Notes) without hardcoding every API inside BT-7274.
+Calendar, GitHub, Drive, Notes) without hardcoding every API inside Hexvert.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-log = logging.getLogger("bt7274.mcp_client")
+log = logging.getLogger("hexvert.mcp_client")
 
 
 def is_mcp_installed() -> bool:

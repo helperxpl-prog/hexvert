@@ -1,5 +1,5 @@
 """
-tests/test_speech_stack.py — Focused mocked verification for BT-7274's
+tests/test_speech_stack.py — Focused mocked verification for Hexvert's
 unified persona, thread-safe SpeechStack (interrupt-and-resume), and
 ProactiveSpeechScheduler (5-point can_speak_now gate & battery hysteresis).
 """
@@ -45,7 +45,7 @@ class TestPersonaAndSpeechStack(unittest.TestCase):
         for p in (live, text):
             self.assertIn("1–2 crisp sentences", p)
             self.assertIn("gemini-helium", p)
-            self.assertIn("Pilot Lock", p)
+            self.assertIn("Owner Lock", p)
             self.assertIn("palm-normalized single-hand gesture", p.lower())
             self.assertIn("active-window awareness", p.lower())
             for plugin in (
@@ -53,7 +53,7 @@ class TestPersonaAndSpeechStack(unittest.TestCase):
                 "window_control",
                 "browser_tab_control",
                 "media_control",
-                "bt_tactical_suite",
+                "desktop_suite",
             ):
                 self.assertIn(plugin, p)
         self.assertNotIn("[TEXT / ROUTER MODE]", live)

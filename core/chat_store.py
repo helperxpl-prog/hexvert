@@ -1,7 +1,7 @@
 """
 core/chat_store.py — Past conversations, kept on this computer.
 
-What you said and what the assistant answered goes into `data/bt_chats.db`, so
+What you said and what the assistant answered goes into `data/hexvert_chats.db`, so
 it can be searched and exported later. Status lines are not stored. Saving can
 be turned off in the History window, and everything can be deleted there.
 """
@@ -16,12 +16,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-log = logging.getLogger("bt7274.chats")
+log = logging.getLogger("hexvert.chats")
 
 
 def _default_db_path() -> Path:
     from core.paths import get_user_data_dir
-    return get_user_data_dir() / "data" / "bt_chats.db"
+    return get_user_data_dir() / "data" / "hexvert_chats.db"
 
 
 @dataclass(frozen=True)

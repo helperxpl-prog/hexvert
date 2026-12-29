@@ -1,5 +1,5 @@
 """
-actions/workspace_tools.py — Multi-Tool Router Interface for BT-7274 Productivity & Cross-App Engine.
+actions/workspace_tools.py — Multi-Tool Router Interface for Hexvert Productivity & Cross-App Engine.
 
 Exposes structured tools auto-discovered by `core.action_loader`:
 - create_docx / edit_docx
@@ -241,7 +241,7 @@ TOOLS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "path": {"type": "STRING", "description": "Output filename or full path (relative names go cleanly into BT-7274 workspace)."},
+                "path": {"type": "STRING", "description": "Output filename or full path (relative names go cleanly into Hexvert workspace)."},
                 "title": {"type": "STRING", "description": "Document title."},
                 "subtitle": {"type": "STRING", "description": "Optional subtitle/date line."},
                 "sections": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "List of section objects: {heading, level, paragraphs, bullets, callout, table, image_path}."},

@@ -1,5 +1,5 @@
 """
-core/privacy.py — Secret-Redaction Privacy Modes for BT-7274.
+core/privacy.py — Secret-Redaction Privacy Modes for Hexvert.
 
 Three modes exposed in Settings and HUD:
   - ``relaxed`` — normal cloud requests (no redaction).
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
-log = logging.getLogger("bt7274.privacy")
+log = logging.getLogger("hexvert.privacy")
 
 _LOCAL_PROVIDERS: frozenset[str] = frozenset({"ollama", "lmstudio", "local", "llamacpp"})
 

@@ -11,10 +11,10 @@ import re
 import urllib.request
 from typing import Optional
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
-REPO_URL = "https://github.com/helperxpl-prog/bt-7274"
-_LATEST = "https://api.github.com/repos/helperxpl-prog/bt-7274/releases/latest"
+REPO_URL = "https://github.com/helperxpl-prog/hexvert"
+_LATEST = "https://api.github.com/repos/helperxpl-prog/hexvert/releases/latest"
 
 
 def parse(tag: str) -> tuple[int, ...]:
@@ -27,7 +27,7 @@ def newer_release(timeout: float = 8.0) -> Optional[tuple[str, str]]:
     """(version, page) of a newer published release, else None. Sends nothing
     about the user; any failure just means there is no news."""
     try:
-        req = urllib.request.Request(_LATEST, headers={"User-Agent": "bt-7274-app",
+        req = urllib.request.Request(_LATEST, headers={"User-Agent": "hexvert-app",
                                                        "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read(1_000_000).decode("utf-8"))

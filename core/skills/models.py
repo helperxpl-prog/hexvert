@@ -1,5 +1,5 @@
 """
-core/skills/models.py — Data models for the BT-7274 Modular Skills System.
+core/skills/models.py — Data models for the Hexvert Modular Skills System.
 """
 from __future__ import annotations
 

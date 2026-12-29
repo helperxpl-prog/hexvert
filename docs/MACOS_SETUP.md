@@ -1,18 +1,17 @@
-# SRS // BT-7274 MARK LV — macOS Platform Architecture & Setup Guide
+# Hexvert on macOS
 
-> **Protocol 3: Protect the Pilot.**
-> BT-7274 runs natively on macOS (Apple Silicon M1/M2/M3/M4 & Intel x86_64), preserving the complete Vanguard HUD interface, 3-point optic eye standby animations, voice neural link, gesture control, and local command routing without Linux or KDE dependencies.
+Hexvert runs on Apple Silicon and Intel Macs. This guide covers running it from the source code.
 
 ---
 
 ## 1. Quick Start
 
 ### Option A: Double-Click Launcher (Finder)
-Double-click `BT-7274.command` in the project root directory. This opens Terminal and executes `start_bt_mac.sh`.
+Double-click `Hexvert.command` in the project root directory. This opens Terminal and executes `start_mac.sh`.
 
 ### Option B: Terminal Command
 ```bash
-./start_bt_mac.sh
+./start_mac.sh
 ```
 
 ---
@@ -37,7 +36,7 @@ This script automatically:
 1. Creates a Python virtual environment at `./venv`.
 2. Installs required Python packages from `requirements.txt`.
 3. Verifies audio, camera, and input packages.
-4. Marks launchers (`BT-7274.command`, `start_bt_mac.sh`) as executable.
+4. Marks launchers (`Hexvert.command`, `start_mac.sh`) as executable.
 
 ---
 
@@ -47,7 +46,7 @@ macOS requires explicit user permissions in **System Settings** for assistive fe
 
 ### 1. Accessibility (Required for Gesture & Mouse Control)
 - **Path:** `System Settings` → `Privacy & Security` → `Accessibility`
-- **Action:** Toggle **ON** the terminal application you use to run BT-7274 (e.g. `Terminal`, `iTerm2`, `VSCode`, or `Alacritty`).
+- **Action:** Toggle **ON** the terminal application you use to run Hexvert (e.g. `Terminal`, `iTerm2`, `VSCode`, or `Alacritty`).
 - *Why:* CoreGraphics event simulation (`CGEventPost`) requires trusted accessibility status to move the cursor, click, drag, scroll, and switch windows.
 
 ### 2. Camera (Required for Hand Gesture Tracking)
@@ -80,7 +79,7 @@ macOS requires explicit user permissions in **System Settings** for assistive fe
 | **Audio & TTS** | PipeWire `wpctl` / EdgeTTS | CoreAudio volume control via `osascript`, native `say` (`MacSayTTSEngine`) & EdgeTTS |
 | **Webcam / Optic** | V4L2 (`/dev/video0`) | Apple `AVFoundation` (`cv2.CAP_AVFOUNDATION`) with clean standby shutdown |
 | **Screen Glance** | Spectacle / Grim | Native macOS `/usr/sbin/screencapture` |
-| **Logs Path** | `~/.local/share/bt7274/logs` | `~/Library/Application Support/BT-7274/logs` |
+| **Logs Path** | `~/.local/share/hexvert/logs` | `~/Library/Application Support/Hexvert/logs` |
 | **Browser History** | `~/.mozilla/firefox` | `~/Library/Application Support/Firefox/Profiles` |
 
 ---

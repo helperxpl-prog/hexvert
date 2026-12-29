@@ -1,5 +1,5 @@
 """
-core/user_mixes.py — User-Personalized YouTube Mix Engine for BT-7274 MARK LV.
+core/user_mixes.py — User-Personalized YouTube Mix Engine for Hexvert.
 
 Directly surfaces the personalized "My Mix" and auto-generated Mixes that YouTube
 creates for the user (identified by playlist ID prefix 'RD...', 'RDMM...', 'RDGMEM...'
@@ -28,7 +28,7 @@ from urllib.parse import quote_plus
 
 import requests
 
-log = logging.getLogger("bt7274.user_mixes")
+log = logging.getLogger("hexvert.user_mixes")
 
 HEADERS = {
     "User-Agent": (

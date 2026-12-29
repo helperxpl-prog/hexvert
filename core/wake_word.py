@@ -1,5 +1,5 @@
 """
-Local wake-word detection for BT ("Hey BT").
+Local wake-word detection.
 
 Design goals:
   • ZERO cost when the feature is off — openwakeword is imported ONLY inside
@@ -13,23 +13,39 @@ Design goals:
     network call except the one-time model download the user triggers from the UI.
 
 openwakeword ships small ONNX models (a few MB each) and runs comfortably on a
-CPU. The pretrained wake phrase used here is "Hey BT".
+CPU. There is no ready-made model for "Hey Hexvert", so out of the box the phrase
+is "Hey Marvin". A model trained for another phrase takes over when its .onnx
+file is put in the `wakeword` folder next to the settings; the phrase shown on
+screen comes from the file name (hey_hexvert.onnx is "Hey Hexvert").
 """
 from __future__ import annotations
 
 import queue
+import re
 import subprocess
 import sys
 import threading
 from pathlib import Path
 from typing import Callable
 
-# Pretrained openwakeword model that listens for "Hey BT".
-WAKE_MODEL = "hey_bt"
+# The ready-made model the app uses; it ships inside the openwakeword package.
+WAKE_MODEL = "hey_marvin"
 # Score in [0,1]; above this counts as a detection. Tunable per environment.
 DEFAULT_THRESHOLD = 0.5
 # Mic frames arrive at 16 kHz int16; this is just the detector's input rate.
 SAMPLE_RATE = 16000
+
+
+def _custom_model() -> Path | None:
+    from core.paths import get_user_config_dir
+    return next(iter(sorted((get_user_config_dir() / "wakeword").glob("*.onnx"))), None)
+
+
+def wake_phrase() -> str:
+    """What to say to wake the app, as shown on screen."""
+    model = _custom_model()
+    name = re.sub(r"[_-]v?\d[\d.]*$", "", model.stem) if model else WAKE_MODEL
+    return name.replace("_", " ").replace("-", " ").title()
 
 
 def is_installed() -> bool:
@@ -56,7 +72,8 @@ def is_ready() -> bool:
         models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
         if not models_dir.is_dir():
             return False
-        has_wake = (any(models_dir.glob(f"{WAKE_MODEL}*.onnx"))
+        has_wake = (_custom_model() is not None
+                    or any(models_dir.glob(f"{WAKE_MODEL}*.onnx"))
                     or any(models_dir.glob(f"{WAKE_MODEL}*.tflite")))
         has_mel = (any(models_dir.glob("melspectrogram*.onnx"))
                    or any(models_dir.glob("melspectrogram*.tflite")))
@@ -76,6 +93,8 @@ def install_and_download(logger: Callable[[str], None] = print,
     """
     _tell = notify or (lambda _msg: None)
     try:
+        if not is_installed() and getattr(sys, "frozen", False):
+            return False, "this download does not include the wake word. Run the app from its source code to use it."
         if not is_installed():
             logger("Wake word: installing openwakeword (one-time)…")
             _tell("Wake word: installing openwakeword (one-time)…")
@@ -87,16 +106,14 @@ def install_and_download(logger: Callable[[str], None] = print,
                 tail = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or [""]
                 return False, f"pip install failed: {tail[0][:160]}"
         # Download the pretrained melspectrogram/embedding + wake models.
-        logger("Wake word: downloading models…")
-        _tell("Wake word: downloading models…")
-        try:
-            import openwakeword.utils as _u
+        if not is_ready():      # older packages already contain them
+            logger("Wake word: downloading models…")
+            _tell("Wake word: downloading models…")
             try:
+                import openwakeword.utils as _u
                 _u.download_models([WAKE_MODEL])
-            except TypeError:
-                _u.download_models()   # older signature downloads the default set
-        except Exception as e:
-            return False, f"model download failed: {e}"
+            except Exception as e:
+                return False, f"model download failed: {e}"
 
         if not is_ready():
             return False, "installed, but the wake model could not be loaded."
@@ -138,11 +155,11 @@ class WakeWordDetector:
             from openwakeword.model import Model
             import openwakeword
             models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
-            wake_files = list(models_dir.glob(f"{WAKE_MODEL}*.onnx")) or list(models_dir.glob("*bt*.onnx"))
-            if wake_files:
-                self._model = Model(wakeword_model_paths=[str(wake_files[0])])
-            else:
-                self._model = Model(wakeword_model_paths=[WAKE_MODEL])
+            wake_file = _custom_model() or next(iter(models_dir.glob(f"{WAKE_MODEL}*.onnx")), None)
+            try:
+                self._model = Model(wakeword_model_paths=[str(wake_file or WAKE_MODEL)])
+            except TypeError:       # newer releases renamed the argument
+                self._model = Model(wakeword_models=[str(wake_file or WAKE_MODEL)], inference_framework="onnx")
         except Exception as e:
             self._logger(f"Wake word: could not load model — {e}")
             self._notify("Wake word unavailable — use the WAKE NOW button.")
@@ -152,7 +169,7 @@ class WakeWordDetector:
         self._ready = True
         self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
         self._thread.start()
-        self._logger("Wake word: listening for 'Hey BT'.")
+        self._logger(f"Wake word: listening for '{wake_phrase()}'.")
         return True
 
     def stop(self) -> None:
@@ -193,12 +210,7 @@ class WakeWordDetector:
                 scores = self._model.predict(np.asarray(frame, dtype=np.int16))
                 score = 0.0
                 if isinstance(scores, dict):
-                    # match the bt model regardless of exact key suffix
-                    for k, v in scores.items():
-                        if "bt" in k.lower():
-                            score = max(score, float(v))
-                    if score == 0.0 and scores:
-                        score = max(float(v) for v in scores.values())
+                    score = max((float(v) for v in scores.values()), default=0.0)
                 if score >= self._threshold:
                     # drain any backlog so we don't double-fire on the same utterance
                     self._drain()

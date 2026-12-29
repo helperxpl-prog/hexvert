@@ -1,5 +1,5 @@
 """
-tests/test_gemini_failover.py — Mocked verification of BT-7274's silent
+tests/test_gemini_failover.py — Mocked verification of Hexvert's silent
 `gemini-helium` primary + free-tier BYOK fallback chain and cooldown map.
 """
 from __future__ import annotations
@@ -137,10 +137,10 @@ class TestGeminiFailoverChain(unittest.TestCase):
                 {"name": "window_control"},
                 {"name": "browser_tab_control"},
                 {"name": "media_control"},
-                {"name": "bt_tactical_suite"},
+                {"name": "desktop_suite"},
             ]}
         ]
-        base = _FakeConfig(system_instruction="Be BT-7274.", tools=tools, max_output_tokens=512)
+        base = _FakeConfig(system_instruction="Be Hexvert.", tools=tools, max_output_tokens=512)
 
         calls: list[tuple[str, _FakeConfig]] = []
 
@@ -149,7 +149,7 @@ class TestGeminiFailoverChain(unittest.TestCase):
             if model == "gemini-helium":
                 raise _FakeError("429 RESOURCE_EXHAUSTED", code=429)
             if model == "gemini-3.5-flash-lite":
-                return SimpleNamespace(text="Roger, Pilot.", candidates=[])
+                return SimpleNamespace(text="Roger.", candidates=[])
             raise AssertionError(f"Unexpected call to {model}")
 
         fake_client = SimpleNamespace(models=SimpleNamespace(generate_content=fake_generate))
@@ -162,7 +162,7 @@ class TestGeminiFailoverChain(unittest.TestCase):
                 gtypes=_FakeTypes,
             )
 
-        self.assertEqual(resp.text, "Roger, Pilot.")
+        self.assertEqual(resp.text, "Roger.")
         self.assertEqual(buf.getvalue(), "", "Failover must never print to stdout!")
         self.assertEqual([m for m, _ in calls], ["gemini-helium", "gemini-3.5-flash-lite"])
 
@@ -173,7 +173,7 @@ class TestGeminiFailoverChain(unittest.TestCase):
 
         # Exact system_instruction and tools preserved
         for _, cfg in calls:
-            self.assertEqual(cfg.system_instruction, "Be BT-7274.")
+            self.assertEqual(cfg.system_instruction, "Be Hexvert.")
             self.assertEqual(cfg.tools, tools)
             self.assertEqual(cfg.max_output_tokens, 512)
 
@@ -204,7 +204,7 @@ class TestGeminiFailoverChain(unittest.TestCase):
             return SimpleNamespace(text=f"ok:{model}", candidates=[])
 
         fake_client = SimpleNamespace(models=SimpleNamespace(generate_content=fake_generate))
-        with self.assertLogs("bt7274.gemini", level=logging.DEBUG) as cm:
+        with self.assertLogs("hexvert.gemini", level=logging.DEBUG) as cm:
             r1 = gemini.generate_with_failover("first", client_obj=fake_client, gtypes=_FakeTypes, clock_fn=clock)
             self.assertEqual(r1.text, "ok:gemini-3.5-flash-lite")
             self.assertEqual(calls, ["gemini-helium", "gemini-3.5-flash-lite"])
@@ -240,8 +240,8 @@ class TestGeminiFailoverChain(unittest.TestCase):
                     # Emit whitespace only, then fail with 429 before any real token
                     yield SimpleNamespace(text="   ", candidates=[])
                     raise _FakeError("429 RESOURCE_EXHAUSTED", code=429)
-                yield SimpleNamespace(text="Copy that, ", candidates=[])
-                yield SimpleNamespace(text="Pilot. Systems nominal.", candidates=[])
+                yield SimpleNamespace(text="Copy that. ", candidates=[])
+                yield SimpleNamespace(text="Systems nominal.", candidates=[])
 
         fake_genai = SimpleNamespace(
             Client=lambda **_kw: SimpleNamespace(models=_FakeModels())
@@ -254,7 +254,7 @@ class TestGeminiFailoverChain(unittest.TestCase):
                     [{"role": "user", "content": "status"}],
                     [{"name": "media_control", "description": "Media", "parameters": {"type": "object", "properties": {}}}],
                     None,
-                    "You are BT-7274.",
+                    "You are Hexvert.",
                     256,
                     15.0,
                 )
@@ -266,9 +266,9 @@ class TestGeminiFailoverChain(unittest.TestCase):
         types = [e.type for e in events]
         self.assertNotIn("error", types)
         done = [e for e in events if e.type == "done"][-1]
-        self.assertEqual(done.content, "Copy that, Pilot. Systems nominal.")
+        self.assertEqual(done.content, "Copy that. Systems nominal.")
         deltas = "".join(e.text for e in events if e.type == "delta")
-        self.assertEqual(deltas, "Copy that, Pilot. Systems nominal.")
+        self.assertEqual(deltas, "Copy that. Systems nominal.")
 
     def test_stream_gemini_accepts_tool_call_without_text(self) -> None:
         fc = SimpleNamespace(id="call_1", name="vesktop_messenger", args={"action": "status"})
@@ -290,7 +290,7 @@ class TestGeminiFailoverChain(unittest.TestCase):
                     [{"role": "user", "content": "check vesktop"}],
                     [{"name": "vesktop_messenger", "description": "Vesktop", "parameters": {"type": "object", "properties": {}}}],
                     None,
-                    "You are BT-7274.",
+                    "You are Hexvert.",
                     256,
                     15.0,
                 )

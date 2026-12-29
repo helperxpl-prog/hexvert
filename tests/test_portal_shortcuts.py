@@ -85,7 +85,7 @@ class PortalFlowTests(unittest.TestCase):
 
     def _want(self, chord="Alt+Shift+B"):
         self.told.clear()
-        self.portal.want("summon", "Show BT", chord, self.fired.set,
+        self.portal.want("summon", "Show Hexvert", chord, self.fired.set,
                          lambda ok, d: (self.status.append((ok, d)), self.told.set()))
 
     def test_nothing_is_asked_before_allow(self):

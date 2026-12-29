@@ -310,8 +310,8 @@ def is_configured() -> bool:
 
 
 def get_assistant_name() -> str:
-    """Return the configured assistant name, or 'BT-7274' if not set."""
-    return load_api_keys().get("assistant_name", "BT-7274") or "BT-7274"
+    """Return the configured assistant name, or 'Hexvert' if not set."""
+    return load_api_keys().get("assistant_name", "Hexvert") or "Hexvert"
 
 
 def get_user_name() -> str:
@@ -328,7 +328,7 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         except Exception:
             data = {}
-    data["assistant_name"] = assistant_name.strip() or "BT-7274"
+    data["assistant_name"] = assistant_name.strip() or "Hexvert"
     data["user_name"] = user_name.strip()
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
@@ -414,7 +414,7 @@ def save_fish_audio_config(api_key: str, voice_id: str) -> None:
 
 
 def get_wake_word_enabled() -> bool:
-    """Whether local wake-word gating is on (assistant sleeps until 'Hey BT')."""
+    """Whether local wake-word gating is on (assistant sleeps until the wake phrase)."""
     return load_api_keys().get("wake_word_enabled", False)
 
 
@@ -446,7 +446,7 @@ def get_hud_style() -> str:
     """Which centrepiece the HUD draws: the animated head, or the reactor core.
 
     Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the head because that is what MARK LV shipped
+    about the same. Defaults to the head because that is what the app shipped
     with; anyone who preferred the older look can switch back in ⚙ and the
     choice survives a restart.
     """
@@ -647,17 +647,17 @@ def save_camera_index(index: int) -> None:
     _patch_config(camera_index=int(index))
 
 
-def get_pilot_lock_enabled() -> bool:
-    """Whether Pilot Lock restricts gestures to the first locked face (default: on)."""
-    val = load_api_keys().get("pilot_lock_enabled", True)
+def get_owner_lock_enabled() -> bool:
+    """Whether Owner Lock restricts gestures to the first locked face (default: on)."""
+    val = load_api_keys().get("owner_lock_enabled", True)
     if isinstance(val, str):
         return val.strip().lower() not in ("0", "false", "off", "no", "")
     return bool(val)
 
 
-def save_pilot_lock_enabled(enabled: bool) -> None:
-    """Persist the Pilot Lock on/off setting to api_keys.json."""
-    _patch_config(pilot_lock_enabled=bool(enabled))
+def save_owner_lock_enabled(enabled: bool) -> None:
+    """Persist the Owner Lock on/off setting to api_keys.json."""
+    _patch_config(owner_lock_enabled=bool(enabled))
 
 
 def get_plugin_enabled(plugin_name: str) -> bool:
@@ -797,7 +797,7 @@ def save_update_check_enabled(enabled: bool) -> None:
 
 
 def get_barge_in_enabled() -> bool:
-    """Interrupting BT by talking over it. Off by default: it needs headphones."""
+    """Interrupting Hexvert by talking over it. Off by default: it needs headphones."""
     return bool(load_api_keys().get("barge_in_enabled", False))
 
 

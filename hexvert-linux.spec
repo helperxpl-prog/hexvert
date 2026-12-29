@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 """
-PyInstaller spec for BT-7274 Linux x86_64 standalone release bundle.
+PyInstaller spec for Hexvert Linux x86_64 standalone release bundle.
 Built via: ./build_linux.sh
 """
 from pathlib import Path
@@ -47,8 +47,8 @@ hiddenimports = [
     "core.permissions",
     "core.privacy",
     "core.fast_commands",
-    "core.titan_modes",
-    "core.titan_optics",
+    "core.unit_modes",
+    "core.unit_optics",
     "core.memory_store",
     "core.adaptive_memory",
     "core.comms_bridge",
@@ -61,13 +61,13 @@ hiddenimports = [
     "core.session_scribe",
     "core.voiceprint",
     "core.dictation",
-    "core.titan_voices",
+    "core.unit_voices",
     "core.resilience_tuner",
     "core.notif_radar",
     "core.trace_telemetry",
-    "core.titan_chimes",
+    "core.unit_chimes",
     "core.audio_loopback",
-    "core.bt_suite_tab",
+    "core.suite_tab",
     "core.file_rag",
     "core.task_worker",
     "core.telemetry",
@@ -76,7 +76,7 @@ hiddenimports = [
     "core.mcp_client",
     "core.tasks.todo_store",
     "core.tasks_ui",
-    "core.titan_switcher_ui",
+    "core.unit_switcher_ui",
     "core.qol_ui",
     "core.focus_timer",
     "core.notes",
@@ -127,7 +127,7 @@ hiddenimports = [
     "core.workspace_engine",
     "core.cross_app_bridge",
     "core.camera_manager",
-    "core.pilot_verifier",
+    "core.owner_verifier",
     "core.media_controller",
     "core.presence_monitor",
     "core.memory_engine",
@@ -145,13 +145,8 @@ hiddenimports = [
 # Bundle non-secret static assets (strictly exclude api_keys.json, certs/, long_term.json)
 asset_files = [
     ("config/api_keys.example.json", "config"),
-    ("config/bt-7274.png", "config"),
-    ("config/bt-7274.ico", "config"),
-    ("config/chassis_backdrop.png", "config"),
-    ("config/srs_delta_logo.png", "config"),
-    ("config/srs_badge.png", "config"),
-    ("config/srs_engraved.png", "config"),
-    ("config/srs_emblem.svg", "config"),
+    ("config/hexvert.png", "config"),
+    ("config/hexvert.ico", "config"),
     ("config/tux_icon.png", "config"),
     ("config/hand_landmarker.task", "config"),
     ("config/face_detection_yunet_2023mar.onnx", "config"),
@@ -277,7 +272,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="bt-7274",
+    name="hexvert",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -286,7 +281,7 @@ exe = EXE(
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch="x86_64",
-    icon=str(ROOT / "config" / "bt-7274.png") if (ROOT / "config" / "bt-7274.png").exists() else None,
+    icon=str(ROOT / "config" / "hexvert.png") if (ROOT / "config" / "hexvert.png").exists() else None,
 )
 
 coll = COLLECT(
@@ -296,5 +291,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="bt-7274-linux-x86_64",
+    name="hexvert-linux-x86_64",
 )

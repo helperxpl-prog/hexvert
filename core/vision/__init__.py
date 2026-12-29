@@ -1,5 +1,5 @@
 """
-core/vision — Fast, privacy-safe active-window screen context ("Eyes") for BT-7274.
+core/vision — Fast, privacy-safe active-window screen context ("Eyes") for Hexvert.
 """
 from core.vision.screen_capture import (
     DEFAULT_JPEG_QUALITY,

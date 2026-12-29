@@ -46,7 +46,7 @@ def _log(message: str, player=None) -> None:
     print(f"[Weather] {message}")
     if player:
         try:
-            player.write_log(f"BT-7274: {message}")
+            player.write_log(f"Hexvert: {message}")
         except Exception:
             pass
 

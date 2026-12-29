@@ -23,7 +23,7 @@ Failover guarantees:
     and tool/plugin declarations across every fallback call.
   - Attaches `thinking_config` ONLY to models that support it (`gemini-helium`).
   - Logs model switches and cooldowns ONLY to the internal debug logger
-    (`bt7274.gemini`) — zero stdout prints, UI warnings, or spoken apologies.
+    (`hexvert.gemini`) — zero stdout prints, UI warnings, or spoken apologies.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ from typing import Any, Callable, Optional
 
 from core.paths import get_api_keys_path, get_project_root
 
-log = logging.getLogger("bt7274.gemini")
+log = logging.getLogger("hexvert.gemini")
 
 _BASE = get_project_root()
 _KEY_FILE = get_api_keys_path()

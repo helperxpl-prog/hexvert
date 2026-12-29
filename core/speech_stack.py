@@ -1,6 +1,6 @@
 """
 core/speech_stack.py — Thread-safe Chaptered Interrupt-and-Resume Conversation
-Stack for BT-7274.
+Stack for Hexvert.
 
 Design guarantees:
   - Protected by `threading.RLock`, a monotonic `generation_id: int`, and a
@@ -16,7 +16,7 @@ Design guarantees:
     interrupted beat, and jump to any chapter topic.
   - Chapter-aware resume bridge phrases parameterized by `{chapter_label}`.
   - TTL expiry defaults to `120.0 s` and is suspended while `paused == True`.
-  - All state transitions log strictly at DEBUG to `bt7274.speech_stack`.
+  - All state transitions log strictly at DEBUG to `hexvert.speech_stack`.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from core.presentation_script import (
     parse_presentation_control,
 )
 
-log = logging.getLogger("bt7274.speech_stack")
+log = logging.getLogger("hexvert.speech_stack")
 
 DEFAULT_RESUME_SILENCE_SEC: float = 1.8
 DEFAULT_RESUME_TTL_SEC: float = 120.0
@@ -452,7 +452,7 @@ class SpeechStack:
                 target=self._run_queue,
                 args=(gen_id, cancel_ev, pr, cpr),
                 daemon=True,
-                name=f"bt-speech-pres-{gen_id}",
+                name=f"hexvert-speech-pres-{gen_id}",
             )
             with self._lock:
                 self._worker = t
@@ -815,7 +815,7 @@ class SpeechStack:
                 target=self._resume_after_silence,
                 args=(gen_id, cancel_ev, wait_s, pause_range),
                 daemon=True,
-                name=f"bt-speech-resume-{gen_id}",
+                name=f"hexvert-speech-resume-{gen_id}",
             )
             with self._lock:
                 self._resume_worker = t

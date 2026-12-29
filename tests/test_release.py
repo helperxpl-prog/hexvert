@@ -18,7 +18,7 @@ class VersionTests(unittest.TestCase):
             ("installer.iss", r'MyAppVersion "([\d.]+)"'),
             ("buildozer.spec", r"(?m)^version = ([\d.]+)"),
             ("packaging/arch/PKGBUILD", r"(?m)^pkgver=([\d.]+)"),
-            ("bt-7274-macos.spec", r'CFBundleShortVersionString": "([\d.]+)"'),
+            ("hexvert-macos.spec", r'CFBundleShortVersionString": "([\d.]+)"'),
         ):
             found = re.search(pattern, (ROOT / name).read_text(encoding="utf-8"))
             self.assertEqual(found.group(1), version.__version__, name)
@@ -33,7 +33,7 @@ class VersionTests(unittest.TestCase):
         self.assertIsNone(self._ask(version.__version__))
         self.assertIsNone(self._ask("nightly"))
         self.assertEqual(self._ask("v99.2")[0], "99.2.0")
-        self.assertIsNone(self._ask("v99.2", "https://example.com/bt.exe"))
+        self.assertIsNone(self._ask("v99.2", "https://example.com/app.exe"))
 
     def test_no_connection_is_silent(self):
         with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):

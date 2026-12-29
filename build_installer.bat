@@ -1,14 +1,14 @@
 @echo off
 REM ==============================================================================
-REM BT-7274 Native Windows Build & Inno Setup Packaging Script
-REM Builds standalone executable and packages BT-7274-Setup.exe
+REM Hexvert Native Windows Build & Inno Setup Packaging Script
+REM Builds standalone executable and packages Hexvert-Setup.exe
 REM ==============================================================================
 
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ==================================================================
-echo   BT-7274 Native Windows Build & Installer Pipeline
+echo   Hexvert Native Windows Build & Installer Pipeline
 echo ==================================================================
 
 echo [1/3] Verifying Python environment...
@@ -41,11 +41,11 @@ if exist "!ISCC!" (
         exit /b 1
     )
     echo ==================================================================
-    echo SUCCESS: Installer created at Output\BT-7274-Setup.exe
+    echo SUCCESS: Installer created at Output\Hexvert-Setup.exe
     echo ==================================================================
 ) else (
     echo WARNING: Inno Setup (ISCC.exe) was not found at standard paths.
-    echo Standalone binary is ready at dist\BT-7274\BT-7274.exe
+    echo Standalone binary is ready at dist\Hexvert\Hexvert.exe
 )
 
 pause

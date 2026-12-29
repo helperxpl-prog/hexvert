@@ -58,6 +58,12 @@ def _user_agent() -> str:
     )
 
 
+def _profiles_dir() -> Path:
+    """Browser profiles of our own. Sign-ins made before the rename are kept where they are."""
+    new, old = Path.home() / ".hexvert_profiles", Path.home() / ".bt_profiles"
+    return old if old.is_dir() and not new.exists() else new
+
+
 def _real_profile_dir(browser: str) -> str:
     home  = Path.home()
     local = os.environ.get("LOCALAPPDATA", "")
@@ -107,7 +113,7 @@ def _real_profile_dir(browser: str) -> str:
             print(f"[Browser] ✅ Real profile found for {browser}: {p}")
             return str(p)
 
-    fallback = home / ".bt_profiles" / browser
+    fallback = _profiles_dir() / browser
     fallback.mkdir(parents=True, exist_ok=True)
     print(f"[Browser] ⚠️  Real profile not found for {browser}, using: {fallback}")
     return str(fallback)
@@ -533,7 +539,7 @@ class _BrowserSession:
 
         if engine_name == "firefox":
             profile = _firefox_profile_dir() or str(
-                Path.home() / ".bt_profiles" / "firefox"
+                _profiles_dir() / "firefox"
             )
             kwargs: dict = {
                 "headless":    False,
@@ -547,17 +553,19 @@ class _BrowserSession:
             try:
                 self._context = await engine_obj.launch_persistent_context(profile, **kwargs)
             except Exception as e:
-                print(f"[Browser] Firefox real profile failed ({e}), using BT profile")
-                bt = str(Path.home() / ".bt_profiles" / "firefox_bt")
-                Path(bt).mkdir(parents=True, exist_ok=True)
-                self._context = await engine_obj.launch_persistent_context(bt, **kwargs)
+                print(f"[Browser] Firefox real profile failed ({e}), using Hexvert profile")
+                own = _profiles_dir() / "firefox_hexvert"
+                if own.with_name("firefox_bt").is_dir():
+                    own = own.with_name("firefox_bt")
+                own.mkdir(parents=True, exist_ok=True)
+                self._context = await engine_obj.launch_persistent_context(str(own), **kwargs)
 
             self._page = await self._adopt_page()
             print(f"[Browser] ✅ Firefox launched")
             return
 
         if engine_name == "webkit":
-            safari_profile = str(Path.home() / ".bt_profiles" / "safari")
+            safari_profile = str(_profiles_dir() / "safari")
             Path(safari_profile).mkdir(parents=True, exist_ok=True)
             kwargs = {
                 "headless":    False,
@@ -609,16 +617,16 @@ class _BrowserSession:
 
         # The real profile could not be opened (browser already open / locked
         # profile / newer Chrome versions block the real profile under
-        # automation). Fall back to a persistent BT automation profile —
+        # automation). Fall back to a persistent Hexvert automation profile —
         # accounts logged in here once stay logged in on later sessions too.
-        bt_profile = str(Path.home() / ".bt_profiles" / self.browser_name)
-        Path(bt_profile).mkdir(parents=True, exist_ok=True)
-        print(f"[Browser] Retrying with BT profile: {bt_profile}")
+        hexvert_profile = str(_profiles_dir() / self.browser_name)
+        Path(hexvert_profile).mkdir(parents=True, exist_ok=True)
+        print(f"[Browser] Retrying with Hexvert profile: {hexvert_profile}")
 
         try:
-            self._context = await engine_obj.launch_persistent_context(bt_profile, **kwargs)
+            self._context = await engine_obj.launch_persistent_context(hexvert_profile, **kwargs)
             self._page = await self._adopt_page()
-            print(f"[Browser] ✅ Launched [{label}] with BT profile "
+            print(f"[Browser] ✅ Launched [{label}] with Hexvert profile "
                   f"(sign-ins persist across sessions)")
         except Exception as e2:
             raise RuntimeError(f"Could not launch {self.browser_name}: {e2}") from e2
@@ -805,7 +813,7 @@ class _BrowserSession:
     async def screenshot(self, path: str = None) -> str:
         page = await self._get_page()
         try:
-            save_path = path or str(Path.home() / "Desktop" / "bt_screenshot.png")
+            save_path = path or str(Path.home() / "Desktop" / "hexvert_screenshot.png")
             await page.screenshot(path=save_path, full_page=False)
             return f"Screenshot saved: {save_path}"
         except Exception as e:

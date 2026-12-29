@@ -56,7 +56,7 @@ _SAFE_SCREENSHOT_ROOTS = (
 )
 
 def _safe_screenshot_path(requested: str | None) -> Path:
-    fallback = Path.home() / "Desktop" / "bt_screenshot.png"
+    fallback = Path.home() / "Desktop" / "hexvert_screenshot.png"
     if not requested:
         return fallback
     try:

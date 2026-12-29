@@ -1,10 +1,6 @@
 """
-core/titan_voices.py — Distinct Per-Titan Voice Identity & Tactical Radio EQ Profiles.
-
-Maps each of the 8 Titanfall 2 chassis to tailored voice parameters across
-Gemini Live, Edge-TTS, Piper/Kokoro hints, rate, pitch offset (Hz/semitones),
-and subtle tactical radio EQ settings so switching Titans shifts both visuals
-AND vocal character.
+core/unit_voices.py — How each unit sounds: its voice in Gemini Live, Edge, Piper
+and Kokoro, plus speed, pitch and a little equaliser.
 """
 from __future__ import annotations
 
@@ -13,8 +9,8 @@ from typing import Optional
 
 
 @dataclass(frozen=True)
-class TitanVoiceProfile:
-    titan_id: str
+class UnitVoiceProfile:
+    unit_id: str
     gemini_voice: str
     edge_voice: str
     piper_hint: str
@@ -27,9 +23,9 @@ class TitanVoiceProfile:
     timbre_note: str
 
 
-TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
-    "vanguard": TitanVoiceProfile(
-        titan_id="vanguard",
+UNIT_VOICE_PROFILES: dict[str, UnitVoiceProfile] = {
+    "hexvert": UnitVoiceProfile(
+        unit_id="hexvert",
         gemini_voice="Charon",
         edge_voice="en-US-GuyNeural",
         piper_hint="en_US-lessac-medium",
@@ -39,10 +35,10 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=2.0,
         eq_presence_db=1.5,
         radio_highpass_hz=90,
-        timbre_note="Balanced warm-tactical flagship co-pilot",
+        timbre_note="Balanced and warm",
     ),
-    "ion": TitanVoiceProfile(
-        titan_id="ion",
+    "prism": UnitVoiceProfile(
+        unit_id="prism",
         gemini_voice="Aoede",
         edge_voice="en-GB-SoniaNeural",
         piper_hint="en_GB-jenny_dioco-medium",
@@ -52,10 +48,10 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=-1.0,
         eq_presence_db=3.0,
         radio_highpass_hz=120,
-        timbre_note="Crisp analytical precision optics",
+        timbre_note="Crisp and analytical",
     ),
-    "scorch": TitanVoiceProfile(
-        titan_id="scorch",
+    "kiln": UnitVoiceProfile(
+        unit_id="kiln",
         gemini_voice="Fenrir",
         edge_voice="en-US-DavisNeural",
         piper_hint="en_US-ryan-high",
@@ -65,10 +61,10 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=5.0,
         eq_presence_db=1.0,
         radio_highpass_hz=70,
-        timbre_note="Deep resonant heavy thermite chassis",
+        timbre_note="Deep and resonant",
     ),
-    "northstar": TitanVoiceProfile(
-        titan_id="northstar",
+    "quill": UnitVoiceProfile(
+        unit_id="quill",
         gemini_voice="Kore",
         edge_voice="en-US-AriaNeural",
         piper_hint="en_US-amy-medium",
@@ -78,10 +74,10 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=-0.5,
         eq_presence_db=2.5,
         radio_highpass_hz=110,
-        timbre_note="Calm wide-angle overwatch clarity",
+        timbre_note="Calm and clear",
     ),
-    "ronin": TitanVoiceProfile(
-        titan_id="ronin",
+    "dart": UnitVoiceProfile(
+        unit_id="dart",
         gemini_voice="Puck",
         edge_voice="en-US-AndrewNeural",
         piper_hint="en_US-joe-medium",
@@ -91,10 +87,10 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=-2.0,
         eq_presence_db=3.5,
         radio_highpass_hz=140,
-        timbre_note="Brisk razor-sharp minimal-latency delivery",
+        timbre_note="Brisk and sharp",
     ),
-    "tone": TitanVoiceProfile(
-        titan_id="tone",
+    "tempo": UnitVoiceProfile(
+        unit_id="tempo",
         gemini_voice="Leda",
         edge_voice="en-GB-RyanNeural",
         piper_hint="en_GB-alan-medium",
@@ -104,10 +100,10 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=0.5,
         eq_presence_db=2.2,
         radio_highpass_hz=100,
-        timbre_note="Even briefing-room radar cadence",
+        timbre_note="Even and well paced",
     ),
-    "legion": TitanVoiceProfile(
-        titan_id="legion",
+    "anvil": UnitVoiceProfile(
+        unit_id="anvil",
         gemini_voice="Orus",
         edge_voice="en-US-ChristopherNeural",
         piper_hint="en_US-danny-low",
@@ -117,10 +113,10 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=6.0,
         eq_presence_db=0.5,
         radio_highpass_hz=65,
-        timbre_note="Heavy commanding sustained-fire bass",
+        timbre_note="Heavy, commanding bass",
     ),
-    "monarch": TitanVoiceProfile(
-        titan_id="monarch",
+    "loom": UnitVoiceProfile(
+        unit_id="loom",
         gemini_voice="Zephyr",
         edge_voice="en-US-JennyNeural",
         piper_hint="en_US-kristin-medium",
@@ -130,14 +126,14 @@ TITAN_VOICE_PROFILES: dict[str, TitanVoiceProfile] = {
         eq_low_shelf_db=1.0,
         eq_presence_db=2.0,
         radio_highpass_hz=95,
-        timbre_note="Smoothly adaptive Vanguard-MK2 tone",
+        timbre_note="Smooth and attentive",
     ),
 }
 
 
-def get_titan_voice(titan_id: Optional[str] = None) -> TitanVoiceProfile:
-    tid = str(titan_id or "vanguard").strip().lower()
-    return TITAN_VOICE_PROFILES.get(tid, TITAN_VOICE_PROFILES["vanguard"])
+def get_unit_voice(unit_id: Optional[str] = None) -> UnitVoiceProfile:
+    tid = str(unit_id or "hexvert").strip().lower()
+    return UNIT_VOICE_PROFILES.get(tid, UNIT_VOICE_PROFILES["hexvert"])
 
 
-__all__ = ["TITAN_VOICE_PROFILES", "TitanVoiceProfile", "get_titan_voice"]
+__all__ = ["UNIT_VOICE_PROFILES", "UnitVoiceProfile", "get_unit_voice"]

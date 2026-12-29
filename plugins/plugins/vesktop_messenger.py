@@ -18,7 +18,7 @@ PLUGIN = {
             },
             "auto_send": {
                 "type": "BOOLEAN",
-                "description": "Whether to press Enter immediately after typing. Default False so Pilot can review."
+                "description": "Whether to press Enter immediately after typing. Default False so User can review."
             }
         },
         "required": ["recipient", "message"]
@@ -53,7 +53,7 @@ def run(parameters: dict, **kwargs) -> str:
             capture_output=True, text=True
         )
         if res.returncode != 0 or not res.stdout.strip():
-            return "Vesktop window not found on desktop, Pilot."
+            return "Vesktop window not found on desktop."
         time.sleep(0.4)
 
         # Ctrl+K (29=LCtrl, 37=K)
@@ -65,7 +65,7 @@ def run(parameters: dict, **kwargs) -> str:
 
         _paste(message, press_enter=auto_send)
         if auto_send:
-            return f"Transmission sent to {recipient}, Pilot."
-        return f"Message staged for {recipient} in Vesktop. Ready for review, Pilot."
+            return f"Transmission sent to {recipient}."
+        return f"Message staged for {recipient} in Vesktop. Ready for review."
     except Exception as e:
         return f"Comms failure accessing Vesktop: {e}"

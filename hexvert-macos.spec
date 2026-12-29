@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for building standalone macOS BT-7274.app bundle."""
+"""PyInstaller spec for building standalone macOS Hexvert.app bundle."""
 
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
@@ -44,8 +44,8 @@ hiddenimports = [
     "core.permissions",
     "core.privacy",
     "core.fast_commands",
-    "core.titan_modes",
-    "core.titan_optics",
+    "core.unit_modes",
+    "core.unit_optics",
     "core.memory_store",
     "core.adaptive_memory",
     "core.comms_bridge",
@@ -58,13 +58,13 @@ hiddenimports = [
     "core.session_scribe",
     "core.voiceprint",
     "core.dictation",
-    "core.titan_voices",
+    "core.unit_voices",
     "core.resilience_tuner",
     "core.notif_radar",
     "core.trace_telemetry",
-    "core.titan_chimes",
+    "core.unit_chimes",
     "core.audio_loopback",
-    "core.bt_suite_tab",
+    "core.suite_tab",
     "core.file_rag",
     "core.task_worker",
     "core.telemetry",
@@ -73,7 +73,7 @@ hiddenimports = [
     "core.mcp_client",
     "core.tasks.todo_store",
     "core.tasks_ui",
-    "core.titan_switcher_ui",
+    "core.unit_switcher_ui",
     "core.qol_ui",
     "core.focus_timer",
     "core.notes",
@@ -141,13 +141,8 @@ hiddenimports = [
 
 asset_files = [
     ("config/api_keys.example.json", "config"),
-    ("config/bt-7274.png", "config"),
-    ("config/bt-7274.ico", "config"),
-    ("config/chassis_backdrop.png", "config"),
-    ("config/srs_delta_logo.png", "config"),
-    ("config/srs_badge.png", "config"),
-    ("config/srs_engraved.png", "config"),
-    ("config/srs_emblem.svg", "config"),
+    ("config/hexvert.png", "config"),
+    ("config/hexvert.ico", "config"),
     ("config/hand_landmarker.task", "config"),
     ("config/face_detection_yunet_2023mar.onnx", "config"),
     ("config/face_recognition_sface_2021dec.onnx", "config"),
@@ -245,7 +240,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="BT-7274",
+    name="Hexvert",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -259,19 +254,19 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="BT-7274",
+    name="Hexvert",
 )
 
 app = BUNDLE(
     coll,
-    name="BT-7274.app",
-    icon=str(ROOT / "config" / "bt-7274.icns"),
-    bundle_identifier="com.bt.assistant",
+    name="Hexvert.app",
+    icon=str(ROOT / "config" / "hexvert.icns"),
+    bundle_identifier="com.hexvert.assistant",
     info_plist={
-        "CFBundleShortVersionString": "1.1.0",
-        "CFBundleVersion": "1.1.0",
-        "NSMicrophoneUsageDescription": "BT-7274 needs microphone access for voice commands.",
-        "NSCameraUsageDescription": "BT-7274 needs camera access for optional vision & hand gestures.",
+        "CFBundleShortVersionString": "1.2.0",
+        "CFBundleVersion": "1.2.0",
+        "NSMicrophoneUsageDescription": "Hexvert needs microphone access for voice commands.",
+        "NSCameraUsageDescription": "Hexvert needs camera access for optional vision & hand gestures.",
         "NSHighResolutionCapable": True,
     },
 )

@@ -60,7 +60,7 @@ def _default_base_memory() -> dict:
     return {
         "identity": {
             "persona": {
-                "value": "BT-7274 Vanguard-Class Titan",
+                "value": "Hexvert, a desktop voice assistant",
                 "updated": "2026-11-21"
             },
             "language": {
@@ -70,33 +70,33 @@ def _default_base_memory() -> dict:
         },
         "preferences": {
             "callsign": {
-                "value": "Pilot",
+                "value": "Operator",
                 "updated": "2026-11-21"
             },
-            "protocol_directives": {
-                "value": "Protocol 1: Link to Pilot. Protocol 2: Uphold the Mission. Protocol 3: Protect the Pilot.",
+            "directives": {
+                "value": "Listen first. Get it done. Keep the user in control.",
                 "updated": "2026-11-21"
             },
             "persona_preference": {
-                "value": "BT-7274 from Titanfall 2: calm, tactical, analytical, loyal, and concise.",
+                "value": "Calm, dependable, dry-witted and concise.",
                 "updated": "2026-11-21"
             },
             "chat_style_notes": {
-                "value": "Direct, tactical, concise, respectful, executing computer actions immediately.",
+                "value": "Direct, concise, respectful, carrying out computer actions immediately.",
                 "updated": "2026-11-21"
             }
         },
         "projects": {},
         "relationships": {
-            "pilot": {
-                "value": "User is the Pilot. Mutual trust and tactical synergy.",
+            "user": {
+                "value": "The person Hexvert works for.",
                 "updated": "2026-11-21"
             }
         },
         "wishes": {},
         "notes": {
             "operating_directives": {
-                "value": "Execute local commands in zero tokens; use native macOS handlers for app launching, audio volume, and window controls.",
+                "value": "Execute local commands in zero tokens; use native system handlers for app launching, audio volume, and window controls.",
                 "updated": "2026-11-21"
             }
         },
@@ -441,7 +441,7 @@ def search_memory(query: str, limit: int = 8) -> str:
 
 
 def all_entries_for_ui() -> list[dict]:
-    """Flat list for the memory panel: what BT knows, and when it learned it.
+    """Flat list for the memory panel: what Hexvert knows, and when it learned it.
     Sorted newest first so the panel opens on what changed most recently."""
     memory = load_memory()
     rows = []

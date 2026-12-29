@@ -47,7 +47,7 @@ class HistoryOverlay(QWidget):
         lay.addLayout(top)
 
         self._search = QLineEdit()
-        self._search.setPlaceholderText("Search everything you and BT have said")
+        self._search.setPlaceholderText("Search everything you and Hexvert have said")
         self._search.setClearButtonEnabled(True)
         self._search.setFont(QFont("Segoe UI", 10))
         _set_style(self._search, "QLineEdit { background: #01070e; color: #e0f7fc; border: 1px solid #144460; "
@@ -162,7 +162,7 @@ class HistoryOverlay(QWidget):
         if not self._current:
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export conversation", str(Path.home() / f"bt-conversation-{self._current[:8]}.md"),
+            self, "Export conversation", str(Path.home() / f"hexvert-conversation-{self._current[:8]}.md"),
             "Markdown (*.md)")
         if path:
             try:

@@ -1,5 +1,5 @@
 """
-plugins/window_control.py — Cross-platform desktop window management for BT-7274.
+plugins/window_control.py — Cross-platform desktop window management for Hexvert.
 """
 from __future__ import annotations
 

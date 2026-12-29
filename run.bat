@@ -1,11 +1,10 @@
 @echo off
 chcp 65001 >nul
-title SRS // BT-7274 Vanguard AI Assistant
+title Hexvert Voice Assistant
 cd /d "%~dp0"
 
 echo ======================================================================
-echo    SRS // BT-7274 Vanguard-Class Titan AI Assistant (Windows)
-echo    Protocol 3: Protect the Pilot
+echo    Hexvert Voice Assistant (Windows)
 echo ======================================================================
 echo.
 
@@ -52,7 +51,7 @@ exit /b 1
 if %ERRORLEVEL% neq 0 (
     echo.
     echo ======================================================================
-    echo [ALERT] BT-7274 exited with error code %ERRORLEVEL%.
+    echo [ALERT] Hexvert exited with error code %ERRORLEVEL%.
     echo If dependencies are missing, run 'setup.bat' to install requirements.
     echo ======================================================================
     pause

@@ -1,7 +1,7 @@
 """
-core/voiceprint.py — Lightweight On-Device Speaker Verification (Audio Pilot Lock).
+core/voiceprint.py — Lightweight On-Device Speaker Verification (Audio Owner Lock).
 
-Complements webcam-based `pilot_verifier.py` for dark rooms or across-the-room
+Complements webcam-based `owner_verifier.py` for dark rooms or across-the-room
 voice commands. Zero heavy model downloads: computes a normalized 24-band
 spectral log-energy + energy-envelope + zero-crossing fingerprint straight from
 16 kHz mono PCM16 audio (pure stdlib + array/math — works everywhere).
@@ -147,7 +147,7 @@ class VoiceprintVerifier:
         norm = math.sqrt(sum(x * x for x in avg)) or 1.0
         centroid = [round(x / norm, 6) for x in avg]
         with self._lock:
-            self._profiles[str(speaker_id).strip() or "pilot"] = centroid
+            self._profiles[str(speaker_id).strip() or "user"] = centroid
             self._save()
         return True
 
@@ -159,7 +159,7 @@ class VoiceprintVerifier:
                 self._profiles.pop(str(speaker_id), None)
             self._save()
 
-    def verify(self, pcm16_bytes: bytes, *, speaker_id: str = "pilot", sample_rate: int = 16000) -> VoiceVerifyResult:
+    def verify(self, pcm16_bytes: bytes, *, speaker_id: str = "user", sample_rate: int = 16000) -> VoiceVerifyResult:
         with self._lock:
             target = self._profiles.get(speaker_id)
         if target is None:

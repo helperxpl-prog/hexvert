@@ -8,7 +8,7 @@ regular import lines that follow find everything already loaded. By the time
 while the main window is built is not visible as a stutter.
 
 Nothing here may stop the app from starting: every failure means "no splash".
-Set BT_NO_SPLASH=1 to skip it.
+Set HEXVERT_NO_SPLASH=1 to skip it.
 """
 from __future__ import annotations
 
@@ -43,23 +43,23 @@ def _desktop_id() -> str:
     data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
     data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
     for base in [data_home, *data_dirs.split(":")]:
-        for name in ("BT-7274", "bt-7274"):
+        for name in ("Hexvert", "hexvert"):
             if base and (Path(base) / "applications" / f"{name}.desktop").exists():
                 return name
-    return "bt-7274"
+    return "hexvert"
 
 
 def apply_app_identity(app: QApplication) -> None:
-    """Give every window, the taskbar and the task switcher the BT-7274 logo."""
+    """Give every window, the taskbar and the task switcher the Hexvert logo."""
     try:
         if sys.platform == "win32":
             # Without its own id the taskbar groups us under python.exe's icon.
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SRS.BT-7274")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("helperxpl.Hexvert")
         elif sys.platform.startswith("linux"):
             app.setDesktopFileName(_desktop_id())
         ext = "ico" if sys.platform == "win32" else "png"
-        icon = resource_path(f"config/bt-7274.{ext}")
+        icon = resource_path(f"config/hexvert.{ext}")
         if icon.exists():
             app.setWindowIcon(QIcon(str(icon)))
     except Exception as e:
@@ -74,7 +74,7 @@ def _phase(t: float, start: float, end: float) -> float:
     return 1.0 - (1.0 - x) ** 3
 
 
-# Same 512-unit geometry as config/bt-7274.svg
+# Same 512-unit geometry as config/hexvert.svg
 _LEFT = [(242, 92), (114, 166), (114, 346), (176, 382), (176, 338), (152, 324), (152, 188), (242, 136)]
 _RIGHT = [(270, 420), (398, 346), (398, 166), (336, 130), (336, 174), (360, 188), (360, 324), (270, 376)]
 _MARK_TOP = [(270, 92), (308, 114), (308, 158), (270, 136)]
@@ -94,7 +94,7 @@ class SplashScreen(QWidget):
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
-        self.setWindowTitle("BT-7274")
+        self.setWindowTitle("Hexvert")
         self.setFixedSize(self._W, self._H)
         screen = QApplication.primaryScreen()
         if screen is not None:
@@ -203,7 +203,7 @@ class SplashScreen(QWidget):
         p.setPen(QColor("#e0f7fc"))
         # Letter spacing also trails the last glyph; shift by half to stay centred.
         p.drawText(QRectF(3.5, 238 + 8 * (1 - k), self._W, 36),
-                   Qt.AlignmentFlag.AlignCenter, "BT-7274")
+                   Qt.AlignmentFlag.AlignCenter, "Hexvert")
         p.setOpacity(base)
 
         # Progress line
@@ -278,7 +278,7 @@ class SplashScreen(QWidget):
 
 def start_splash() -> SplashScreen | None:
     """Show the splash and preload the slow imports. None when there is no splash."""
-    if os.environ.get("BT_NO_SPLASH"):
+    if os.environ.get("HEXVERT_NO_SPLASH"):
         return None
     try:
         app = QApplication.instance() or QApplication(sys.argv)

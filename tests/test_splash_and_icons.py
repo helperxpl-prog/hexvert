@@ -30,7 +30,7 @@ class SplashTests(unittest.TestCase):
         self.assertIn("ok", out)
 
     def test_splash_can_be_disabled(self):
-        out = _run("import core.splash as s; print(s.start_splash())", BT_NO_SPLASH="1")
+        out = _run("import core.splash as s; print(s.start_splash())", HEXVERT_NO_SPLASH="1")
         self.assertIn("None", out)
 
 
@@ -38,7 +38,7 @@ class LogoTests(unittest.TestCase):
     def test_every_platform_icon_opens(self):
         import PIL.Image
         for ext, size in (("png", 512), ("ico", 256), ("icns", 1024)):
-            with PIL.Image.open(ROOT / "config" / f"bt-7274.{ext}") as img:
+            with PIL.Image.open(ROOT / "config" / f"hexvert.{ext}") as img:
                 self.assertEqual(max(img.size), size, ext)
 
 

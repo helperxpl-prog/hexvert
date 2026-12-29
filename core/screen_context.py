@@ -1,6 +1,6 @@
 """
 core/screen_context.py — Lightweight, intent-triggered Active Window &
-on-demand Screenshot context collector for BT-7274.
+on-demand Screenshot context collector for Hexvert.
 
 Design goals:
   - Fast & non-blocking: caches active window metadata for 0.75s and enforces
@@ -33,7 +33,7 @@ from core.platform_adapter import (
     is_windows,
 )
 
-log = logging.getLogger("bt7274.screen_context")
+log = logging.getLogger("hexvert.screen_context")
 
 CACHE_TTL_S = 0.75
 SUBPROCESS_TIMEOUT_S = 0.14  # strictly < 150 ms
@@ -41,7 +41,7 @@ MAX_RECENT_WINDOWS = 2
 DEFAULT_SCREENSHOT_MAX_WIDTH = 1280
 DEFAULT_SCREENSHOT_QUALITY = 70
 
-# Exact system instruction rule appended to BT-7274's active prompt
+# Exact system instruction rule appended to Hexvert's active prompt
 ACTIVE_WINDOW_SYSTEM_RULE = (
     "[ACTIVE WINDOW CONTEXT]\n"
     "When `[ACTIVE_WINDOW: ...]` or an attached screenshot is present, resolve "
@@ -73,7 +73,7 @@ _NON_DEICTIC_RE = re.compile(
 )
 # Clear standalone commands that should never be polluted with window context
 _STANDALONE_CMD_RE = re.compile(
-    r"^(?:hey\s+bt\s+|bt\s+)?("
+    r"^(?:hey\s+hexvert\s+|hexvert\s+)?("
     r"open\s+[a-z0-9_. -]+|launch\s+[a-z0-9_. -]+"
     r"|volume\s+(?:up|down|mute|\d+)|mute|unmute|pause|play|resume|next\s+track|previous\s+track|skip"
     r"|what\s+time(?:\s+is\s+it)?|what(?:'s|\s+is)\s+the\s+weather|hello|hi|hey|thanks|thank\s+you"
@@ -323,8 +323,8 @@ class ScreenContextCollector:
         clean_title = " ".join((title or "").split())[:120]
         label = clean_title or clean_app
 
-        # Skip BT-7274's own HUD when updating recent history
-        is_self = "bt-7274" in f"{clean_app} {clean_title}".lower()
+        # Skip Hexvert's own HUD when updating recent history
+        is_self = "hexvert" in f"{clean_app} {clean_title}".lower()
 
         with self._lock:
             recent_out = [

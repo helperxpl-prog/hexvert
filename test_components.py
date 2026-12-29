@@ -1,5 +1,5 @@
 """
-Comprehensive test suite for BT-7274 MARK LV components.
+Comprehensive test suite for Hexvert components.
 Tests module loading, action registry, avatar geometry, memory management, and audio device detection.
 """
 import sys
@@ -28,7 +28,7 @@ def run_test(name, test_func):
         results.append((name, False, str(e)))
 
 print("=" * 60)
-print("  BT-7274 MARK LV COMPONENT TEST SUITE")
+print("  Hexvert COMPONENT TEST SUITE")
 print("=" * 60)
 
 # 1. Config Manager Test
@@ -58,9 +58,9 @@ run_test("Memory Manager", test_memory_manager)
 def test_avatar():
     from core import viseme
     # Verify text_to_visemes works
-    seq = viseme.text_to_visemes("Hello BT")
+    seq = viseme.text_to_visemes("Hello Hexvert")
     assert len(seq) > 0, "Viseme sequence is empty"
-    print(f"    (Generated {len(seq)} viseme frames for 'Hello BT')")
+    print(f"    (Generated {len(seq)} viseme frames for 'Hello Hexvert')")
 
 run_test("Avatar & Viseme Engine", test_avatar)
 

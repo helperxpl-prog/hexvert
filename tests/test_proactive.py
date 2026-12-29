@@ -1,5 +1,5 @@
 """
-tests/test_proactive.py — Unit tests for BT-7274's brevity system rule and
+tests/test_proactive.py — Unit tests for Hexvert's brevity system rule and
 ProactiveSpeechScheduler (break, battery, focus nudge, cooldowns, busy guard,
 debug-only logging).
 """
@@ -57,7 +57,7 @@ class TestProactiveSpeech(unittest.TestCase):
             clock_fn=clock,
         )
         clock.advance(4000.0)
-        with self.assertLogs("bt7274.proactive", level=logging.DEBUG):
+        with self.assertLogs("hexvert.proactive", level=logging.DEBUG):
             self.assertIsNone(sched.evaluate_once())
         self.assertEqual(delivered, [])
 
