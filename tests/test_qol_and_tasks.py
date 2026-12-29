@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core.briefing import DailyBriefingGate, build_startup_briefing
+from core.briefing import build_startup_briefing
 from core.chat_history import clear_session_chat_buffer, export_chat_markdown, search_chat_lines
 from core.clipboard_ring import ClipboardRing
 from core.diagnostics import run_self_check
@@ -150,9 +150,6 @@ class TestUnitCyclingAndQoL(unittest.TestCase):
             store.add_task("Revise optics")
             b = build_startup_briefing(todo_store=store)
             self.assertIn("task(s) today", b)
-            gate = DailyBriefingGate(enabled=True)
-            self.assertTrue(gate.should_fire_today())
-            self.assertFalse(gate.should_fire_today())
 
         checks = run_self_check()
         self.assertGreaterEqual(len(checks), 10)

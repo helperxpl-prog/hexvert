@@ -88,8 +88,6 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(self.call("web_search", query="x"))
 
     def test_discord_nicknames_come_from_the_users_own_file(self):
-        import tempfile
-        from pathlib import Path
         from plugins import vesktop_messenger as discord
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(discord, "get_user_config_dir", return_value=Path(folder)):
             self.assertEqual(discord._nicknames(), {})

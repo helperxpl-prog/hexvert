@@ -250,6 +250,17 @@ class FailureTests(LiveCase):
 
 
 class RunTests(LiveCase):
+    def test_the_briefing_is_given_once_a_day_and_only_when_switched_on(self):
+        for on, last, given in ((True, "", 1), (True, f"{main.datetime.now():%Y-%m-%d}", 0), (False, "", 0)):
+            self.app._notes.clear()
+            self.app.session = object()
+            with mock.patch.object(main, "get_brief_enabled", return_value=on), mock.patch.object(main, "get_last_brief", return_value=last), \
+                    mock.patch.object(main, "save_last_brief") as saved, mock.patch.object(main, "build_startup_briefing", return_value="2 task(s) today."):
+                asyncio.run(self.app._morning_briefing())
+            self.assertEqual((len(self.app._notes), saved.call_count), (given, given))
+            if given:
+                self.assertIn("2 task(s) today.", self.app._notes[0].text)
+
     def test_it_connects_again_after_a_change(self):
         connections, app = [], self.app
 
@@ -273,7 +284,7 @@ class RunTests(LiveCase):
             await asyncio.gather(run, return_exceptions=True)
         with mock.patch.object(main, "genai", Obj(Client=Client)), mock.patch.object(app, "_can_talk_live", return_value=True), \
                 mock.patch.object(app, "_build_system_instruction", return_value=("hi", [])), mock.patch.object(main.audio_devices, "prefetch"), \
-                mock.patch.object(app, "_start_reminders"), mock.patch.object(app, "_start_protocols", return_value=("online", "")):
+                mock.patch.object(app, "_morning_briefing", mock.AsyncMock()), mock.patch.object(app, "_start_reminders"), mock.patch.object(app, "_start_protocols", return_value=("online", "")):
             asyncio.run(go())
         self.assertEqual(connections, [None, "h1", None])
 
