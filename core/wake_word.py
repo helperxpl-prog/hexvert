@@ -1,229 +1,166 @@
 """
-Local wake-word detection.
+core/wake_word.py — Waking Hexvert by saying its phrase.
 
-Design goals:
-  • ZERO cost when the feature is off — openwakeword is imported ONLY inside
-    start()/install helpers, never at module load. If the user never enables
-    wake word, none of this touches the app.
-  • ZERO latency on the audio path — the microphone callback only ever does a
-    cheap, non-blocking queue push (feed()); the actual model inference runs in
-    this module's own background thread, so the real-time audio thread and the
-    Gemini stream are never slowed.
-  • Fully local & offline — audio fed here never leaves the machine; there is no
-    network call except the one-time model download the user triggers from the UI.
+The microphone's sound stays on this computer: a small model listens for one
+phrase and knows nothing else. It runs in its own thread and is only loaded
+when the user switches the feature on.
 
-openwakeword ships small ONNX models (a few MB each) and runs comfortably on a
-CPU. There is no ready-made model for "Hey Hexvert", so out of the box the phrase
-is "Hey Marvin". A model trained for another phrase takes over when its .onnx
-file is put in the `wakeword` folder next to the settings; the phrase shown on
-screen comes from the file name (hey_hexvert.onnx is "Hey Hexvert").
+The phrase is the one the installed model knows, "Hey Marvin". Someone with a
+model for another phrase puts its .onnx file into the `wakeword` folder next to
+the settings; the file name tells the phrase (hey_hexvert.onnx).
 """
 from __future__ import annotations
 
+import importlib.util
+import logging
 import queue
 import re
 import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
-# The ready-made model the app uses; it ships inside the openwakeword package.
-WAKE_MODEL = "hey_marvin"
-# Score in [0,1]; above this counts as a detection. Tunable per environment.
-DEFAULT_THRESHOLD = 0.5
-# Mic frames arrive at 16 kHz int16; this is just the detector's input rate.
-SAMPLE_RATE = 16000
+import numpy as np
+
+log = logging.getLogger("hexvert.wake")
+
+_PACKAGE = "openwakeword"
+_PHRASE = "hey_marvin"
+_NEEDED = ("melspectrogram", "embedding_model")     # turn sound into what the phrase model reads
+_SURE = 0.5
+_WAITING = 50           # blocks (three seconds) that may pile up while the computer is busy
 
 
-def _custom_model() -> Path | None:
+# ── Which model ──────────────────────────────────────────────────────────────
+
+def _own_model() -> Optional[Path]:
     from core.paths import get_user_config_dir
-    return next(iter(sorted((get_user_config_dir() / "wakeword").glob("*.onnx"))), None)
+    return min((get_user_config_dir() / "wakeword").glob("*.onnx"), default=None)
+
+
+def _supplied(name: str) -> Optional[Path]:
+    """A model file that came with the package, found without loading the package."""
+    package = importlib.util.find_spec(_PACKAGE)
+    if package is None or not package.origin:
+        return None
+    files = (Path(package.origin).parent / "resources" / "models").glob(f"{name}*")
+    return min((f for f in files if f.suffix in (".onnx", ".tflite")), default=None)     # .onnx sorts first
 
 
 def wake_phrase() -> str:
-    """What to say to wake the app, as shown on screen."""
-    model = _custom_model()
-    name = re.sub(r"[_-]v?\d[\d.]*$", "", model.stem) if model else WAKE_MODEL
-    return name.replace("_", " ").replace("-", " ").title()
+    """The phrase, as shown on the screen."""
+    own = _own_model()
+    words = re.sub(r"[-_]v?\d+(\.\d+)*$", "", own.stem) if own else _PHRASE
+    return re.sub(r"[-_]+", " ", words).title()
 
 
 def is_installed() -> bool:
-    """True if the openwakeword package is importable (no model check)."""
-    try:
-        import importlib.util
-        return importlib.util.find_spec("openwakeword") is not None
-    except Exception:
-        return False
+    return importlib.util.find_spec(_PACKAGE) is not None
 
 
 def is_ready() -> bool:
-    """True if openwakeword is installed AND its model files are present on disk.
+    """Whether everything is on the disk. Asked by the settings window, so nothing is loaded for it."""
+    return bool((_own_model() or _supplied(_PHRASE)) and all(map(_supplied, _NEEDED)))
 
-    This is a cheap, DETERMINISTIC file-existence check. It deliberately does NOT
-    construct a Model to probe readiness — doing that is slow and, worse, can clash
-    with the detector's own Model when it's already running, which intermittently
-    returned False and made the UI flicker to 'not downloaded'. Never raises.
-    """
+
+def install_and_download(logger: Callable[[str], None] = print, notify: Optional[Callable[[str], None]] = None) -> tuple[bool, str]:
+    """For the button in the settings: get what is missing. (worked, what to tell the user)."""
+    def tell(text: str) -> None:
+        logger(text)
+        if notify:
+            notify(text)
     if not is_installed():
-        return False
-    try:
-        import openwakeword
-        models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
-        if not models_dir.is_dir():
-            return False
-        has_wake = (_custom_model() is not None
-                    or any(models_dir.glob(f"{WAKE_MODEL}*.onnx"))
-                    or any(models_dir.glob(f"{WAKE_MODEL}*.tflite")))
-        has_mel = (any(models_dir.glob("melspectrogram*.onnx"))
-                   or any(models_dir.glob("melspectrogram*.tflite")))
-        has_emb = (any(models_dir.glob("embedding_model*.onnx"))
-                   or any(models_dir.glob("embedding_model*.tflite")))
-        return bool(has_wake and has_mel and has_emb)
-    except Exception:
-        return False
-
-
-def install_and_download(logger: Callable[[str], None] = print,
-                         notify: Callable[[str], None] | None = None) -> tuple[bool, str]:
-    """
-    One-click setup for the UI button: pip-install openwakeword if missing, then
-    download the wake model. Returns (ok, message). Never raises — every failure
-    is reported through the returned message and the logger.
-    """
-    _tell = notify or (lambda _msg: None)
-    try:
-        if not is_installed() and getattr(sys, "frozen", False):
+        if getattr(sys, "frozen", False):
             return False, "this download does not include the wake word. Run the app from its source code to use it."
-        if not is_installed():
-            logger("Wake word: installing openwakeword (one-time)…")
-            _tell("Wake word: installing openwakeword (one-time)…")
-            r = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "openwakeword"],
-                capture_output=True, text=True,
-            )
-            if r.returncode != 0:
-                tail = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or [""]
-                return False, f"pip install failed: {tail[0][:160]}"
-        # Download the pretrained melspectrogram/embedding + wake models.
-        if not is_ready():      # older packages already contain them
-            logger("Wake word: downloading models…")
-            _tell("Wake word: downloading models…")
-            try:
-                import openwakeword.utils as _u
-                _u.download_models([WAKE_MODEL])
-            except Exception as e:
-                return False, f"model download failed: {e}"
+        tell("Wake word: installing the listener. This happens once.")
+        done = subprocess.run([sys.executable, "-m", "pip", "install", _PACKAGE], capture_output=True, text=True)
+        importlib.invalidate_caches()
+        if done.returncode:
+            reason = (done.stderr or done.stdout).strip().splitlines()
+            return False, f"it could not be installed: {reason[-1][:160] if reason else 'no reason given'}"
+    if not is_ready():
+        tell("Wake word: downloading its model.")
+        try:
+            from openwakeword.utils import download_models
+            download_models([_PHRASE])
+        except Exception as exc:                # network, disk, or a broken package
+            return False, f"the model could not be downloaded: {exc}"
+    if not is_ready():
+        return False, "the model is still missing after the download."
+    tell("Wake word: ready.")
+    return True, f"Say '{wake_phrase()}' to wake Hexvert."
 
-        if not is_ready():
-            return False, "installed, but the wake model could not be loaded."
-        logger("Wake word: ready.")
-        return True, "Wake word installed and ready."
-    except Exception as e:
-        return False, f"setup error: {e}"
+
+# ── Listening ────────────────────────────────────────────────────────────────
+
+def _load() -> Callable[[np.ndarray], float]:
+    """A function that takes a block of sound and says how sure it is, from 0 to 1, that the phrase just ended."""
+    from openwakeword.model import Model
+    file = str(_own_model() or _supplied(_PHRASE) or _PHRASE)
+    try:
+        model = Model(wakeword_models=[file], inference_framework="onnx")
+    except TypeError:                           # the older package has another name for it
+        model = Model(wakeword_model_paths=[file])
+    return lambda block: max(map(float, model.predict(block).values()), default=0.0)
 
 
 class WakeWordDetector:
-    """
-    Runs the wake model in a dedicated thread. The mic thread calls feed() with
-    raw int16 frames; detections invoke on_detect() (called from this thread —
-    the callback must marshal to whatever loop/UI it needs).
-    """
+    """`feed` takes sound from the microphone thread; `on_detect` is called from this one's own thread."""
 
-    def __init__(self, on_detect: Callable[[], None],
-                 threshold: float = DEFAULT_THRESHOLD,
-                 logger: Callable[[str], None] = print,
-                 notify: Callable[[str], None] | None = None):
-        self._on_detect = on_detect
-        self._threshold = threshold
-        self._logger    = logger
-        # See PluginRegistry: `logger` is the console and gets everything,
-        # `notify` is the activity log and gets only what the user must act on.
-        self._notify    = notify or (lambda _msg: None)
-        self._queue: queue.Queue = queue.Queue(maxsize=50)
-        self._thread: threading.Thread | None = None
-        self._running = False
-        self._model = None
-        self._ready = False
-
-    def start(self) -> bool:
-        """Load the model and spawn the inference thread. Returns True on success.
-        Safe to call again — a no-op if already running. Never raises."""
-        if self._running:
-            return True
-        try:
-            from openwakeword.model import Model
-            import openwakeword
-            models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
-            wake_file = _custom_model() or next(iter(models_dir.glob(f"{WAKE_MODEL}*.onnx")), None)
-            try:
-                self._model = Model(wakeword_model_paths=[str(wake_file or WAKE_MODEL)])
-            except TypeError:       # newer releases renamed the argument
-                self._model = Model(wakeword_models=[str(wake_file or WAKE_MODEL)], inference_framework="onnx")
-        except Exception as e:
-            self._logger(f"Wake word: could not load model — {e}")
-            self._notify("Wake word unavailable — use the WAKE NOW button.")
-            self._model = None
-            return False
-        self._running = True
-        self._ready = True
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
-        self._thread.start()
-        self._logger(f"Wake word: listening for '{wake_phrase()}'.")
-        return True
-
-    def stop(self) -> None:
-        self._running = False
-        # unblock the thread if it's waiting on the queue
-        try:
-            self._queue.put_nowait(None)
-        except Exception:
-            pass
-        self._model = None
-        self._ready = False
+    def __init__(self, on_detect: Callable[[], None], logger: Callable[[str], None] = print,
+                 notify: Optional[Callable[[str], None]] = None) -> None:
+        self._on_detect, self._log = on_detect, logger
+        self._notify = notify or (lambda _text: None)
+        self._blocks: queue.Queue = queue.Queue(_WAITING)
+        self._thread: Optional[threading.Thread] = None
 
     @property
     def ready(self) -> bool:
-        return self._ready
+        return self._thread is not None
 
-    def feed(self, frame_int16) -> None:
-        """Called from the mic callback (real-time thread). Must stay cheap and
-        never block — the frame is copied and dropped if the queue is backed up."""
-        if not self._running:
-            return
+    def start(self) -> bool:
+        if self.ready:
+            return True
         try:
-            # frame_int16 is a numpy int16 array (possibly 2-D mono) — flatten to 1-D
-            data = frame_int16[:, 0].copy() if getattr(frame_int16, "ndim", 1) > 1 else frame_int16.copy()
-            self._queue.put_nowait(data)
-        except queue.Full:
-            pass
-        except Exception:
-            pass
+            sureness = _load()
+        except Exception as exc:                # missing files, or a package that does not fit this computer
+            self._log(f"Wake word: the model does not load: {exc}")
+            self._notify("Wake word unavailable. Use the WAKE NOW button.")
+            return False
+        self._blocks = queue.Queue(_WAITING)
+        self._thread = threading.Thread(target=self._listen, args=(self._blocks, sureness), daemon=True, name="hexvert-wake-word")
+        self._thread.start()
+        self._log(f"Wake word: listening for '{wake_phrase()}'.")
+        return True
 
-    def _loop(self) -> None:
-        import numpy as np
-        while self._running:
+    def stop(self) -> None:
+        if self.ready:
+            self._thread = None
+            self._empty(self._blocks)
+            self._blocks.put(None)
+
+    def feed(self, block: np.ndarray) -> None:
+        """Never waits. When the computer cannot keep up, sound is dropped rather than heard late."""
+        if self.ready:
             try:
-                frame = self._queue.get()
-                if frame is None or not self._running:
-                    break
-                scores = self._model.predict(np.asarray(frame, dtype=np.int16))
-                score = 0.0
-                if isinstance(scores, dict):
-                    score = max((float(v) for v in scores.values()), default=0.0)
-                if score >= self._threshold:
-                    # drain any backlog so we don't double-fire on the same utterance
-                    self._drain()
-                    try:
-                        self._on_detect()
-                    except Exception as e:
-                        self._logger(f"Wake word: on_detect error — {e}")
-            except Exception as e:
-                self._logger(f"Wake word: inference error — {e}")
+                self._blocks.put_nowait(np.array(block, dtype=np.int16).reshape(-1))
+            except queue.Full:
+                pass
 
-    def _drain(self) -> None:
-        try:
-            while True:
-                self._queue.get_nowait()
-        except Exception:
-            pass
+    @staticmethod
+    def _empty(blocks: queue.Queue) -> None:
+        while True:
+            try:
+                blocks.get_nowait()
+            except queue.Empty:
+                return
+
+    def _listen(self, blocks: queue.Queue, sureness: Callable[[np.ndarray], float]) -> None:
+        while (block := blocks.get()) is not None:
+            try:
+                if sureness(block) >= _SURE:
+                    self._empty(blocks)         # the rest of the same words must not wake it twice
+                    self._on_detect()
+            except Exception:
+                log.exception("Wake word")

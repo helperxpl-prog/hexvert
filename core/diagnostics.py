@@ -48,8 +48,8 @@ def run_self_check() -> list[DiagnosticCheck]:
 
     # 2. Ollama / local LLM
     try:
-        from core.ai_router import scan_local_servers
-        found = scan_local_servers(timeout=0.35)
+        from core.ai_router import scan_local_llm_servers
+        found = scan_local_llm_servers(timeout=0.35)
         if found:
             checks.append(DiagnosticCheck("Local LLM", "OK", f"Detected: {', '.join(found)}"))
         else:
