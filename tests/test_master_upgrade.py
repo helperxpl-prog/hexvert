@@ -12,7 +12,6 @@ import os
 import sqlite3
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
@@ -391,7 +390,15 @@ class TestZeroPopupSafeTypingAndKillSwitch(unittest.TestCase):
         fake_adapter.get_typing_diagnostics.return_value = {"ready": True, "backend": "mock", "message": "ok", "setup_hint": ""}
         fake_adapter.get_active_window.side_effect = lambda: state["win"]
         fake_adapter.window_action.side_effect = lambda act, tgt: state.__setitem__("win", ext_win)
-        fake_adapter.type_char.side_effect = lambda ch: (typed.append(ch), ActionResult(True, "ok"))[1]
+
+        def type_char(ch):
+            typed.append(ch)
+            if len(typed) == 5:
+                for now in (100.0, 100.08):
+                    with mock.patch("core.kill_switch.time.perf_counter", return_value=now):
+                        ks.notify_escape_press()
+            return ActionResult(True, "ok")
+        fake_adapter.type_char.side_effect = type_char
         fake_adapter.release_modifiers.side_effect = lambda: (released.append(True), ActionResult(True, "ok"))[1]
         fake_adapter.set_clipboard_text.side_effect = AssertionError("Clipboard must never be touched!")
 
@@ -399,20 +406,12 @@ class TestZeroPopupSafeTypingAndKillSwitch(unittest.TestCase):
         logs: list[str] = []
         ks.register_log_callback(logs.append)
 
-        def _fire_esc():
-            time.sleep(0.24)
-            ks.notify_escape_press()
-            time.sleep(0.08)
-            ks.notify_escape_press()
-
-        t = threading.Thread(target=_fire_esc, daemon=True)
         with mock.patch("core.cross_app_bridge.get_platform_adapter", return_value=fake_adapter), \
              mock.patch("core.cross_app_bridge.get_kill_switch", return_value=ks), \
              mock.patch("core.live_typer.get_platform_adapter", return_value=fake_adapter), \
              mock.patch("core.platform.get_platform_adapter", return_value=fake_adapter), \
              mock.patch("core.context_router.get_last_external_context", return_value={"app_name": "code", "title": ext_win.title}), \
              mock.patch.object(ks, "start_listener", return_value="mock"):
-            t.start()
             res = type_into_active_app(
                 "x = 1\n" * 60,
                 allow_execute=False,
@@ -421,13 +420,12 @@ class TestZeroPopupSafeTypingAndKillSwitch(unittest.TestCase):
                 on_hide_hud=lambda: hidden.append(True),
                 on_restore_hud=lambda: restored.append(True),
             )
-            t.join(timeout=1.0)
 
         self.assertEqual(hidden, [True])
         self.assertEqual(restored, [True])
         self.assertEqual(res["status"], "aborted")
         self.assertEqual(res["message"], "Typing stopped (Esc x2)")
-        self.assertTrue(0 < res["chars_typed"] < res["total_chars"])
+        self.assertEqual((res["chars_typed"], len(typed)), (5, 5))
         self.assertTrue(released)
         self.assertTrue(any("Typing stopped (Esc x2)" in m for m in logs))
 
