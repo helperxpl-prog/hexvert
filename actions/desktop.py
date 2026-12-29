@@ -1,566 +1,280 @@
-#desktop.py
-import ast
-import os
-import sys
+"""actions/desktop.py — The desktop itself: wallpaper, the files lying on it, and small jobs made of several steps."""
+from __future__ import annotations
+
 import json
+import os
+import re
 import shutil
 import subprocess
-import tempfile
-import platform
+import sys
+import urllib.request
 from pathlib import Path
-from datetime import datetime
+from urllib.parse import unquote, urlsplit
 
-try:
-    from core import desktop_input as pyautogui
-    _PYAUTOGUI = True
-except ImportError:
-    _PYAUTOGUI = False
-
+from actions.file_controller import file_controller, organize_desktop
 from core import confirm
+from core.tool_host import ToolError
+from core.user_folders import find_path, folder, own_folders, readable_size
 
-_OS = platform.system()  # "Windows" | "Darwin" | "Linux"
-
-
-def _get_api_key() -> str:
-    from memory.config_manager import get_gemini_key
-    return get_gemini_key() or ""
-    
-def _get_desktop() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DESKTOP_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Desktop"
-
-def _build_sandbox() -> dict:
-    import time
-
-    safe_builtins = {
-        "print": print,
-        "len": len, "str": str, "int": int, "float": float,
-        "bool": bool, "list": list, "dict": dict, "tuple": tuple,
-        "range": range, "enumerate": enumerate, "sorted": sorted,
-        "isinstance": isinstance,
-        "max": max, "min": min, "sum": sum, "abs": abs,
-        "zip": zip, "map": map, "filter": filter,
-    }
-
-    sandbox = {
-        "__builtins__": safe_builtins,
-        "Path": Path,
-        "time": time,
-        "shutil": type("shutil", (), {
-            "copy2":      shutil.copy2,
-            "copytree":   shutil.copytree,
-            "disk_usage": shutil.disk_usage,
-        })(),
-        "os_path": os.path,  
-    }
-
-    if _PYAUTOGUI:
-        sandbox["pyautogui"] = pyautogui
-
-    if _OS == "Windows":
-        try:
-            import winreg
-            sandbox["winreg"] = type("winreg", (), {
-                # Read only
-                "OpenKey":      winreg.OpenKey,
-                "QueryValueEx": winreg.QueryValueEx,
-                "HKEY_CURRENT_USER": winreg.HKEY_CURRENT_USER,
-            })()
-        except ImportError:
-            pass
-
-    return sandbox
+PICTURES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+LARGEST = 40 * 1024 * 1024
+MOST_STEPS = 12
 
 
-# Methods that delete, overwrite or replace files. The prompt forbids them; this
-# enforces it, because a prompt is a request and not a limit.
-_FORBIDDEN_CALLS = {
-    "unlink", "rmdir", "rename", "write_text", "write_bytes", "open", "touch",
-    "chmod", "lchmod", "symlink_to", "hardlink_to", "link_to", "rmtree", "move",
-    "remove", "system", "popen",
-}
-
-
-def _unsafe_reason(code: str) -> str:
-    """Why this generated code may not run, or '' when nothing forbidden is used."""
+def _system(*command: str) -> str:
+    """Run a system command and return what it printed. ToolError if it failed."""
     try:
-        tree = ast.parse(code)
-    except SyntaxError as e:
-        return f"it is not valid Python ({e.msg})"
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            return "it imports a module"
-        if isinstance(node, ast.Attribute):
-            if node.attr.startswith("_"):
-                return f"it uses the internal name '{node.attr}'"
-            if node.attr in _FORBIDDEN_CALLS:
-                return f"it uses '{node.attr}', which can delete or overwrite files"
-            if node.attr in ("format", "format_map"):
-                return f"it uses '{node.attr}'"
-        if isinstance(node, ast.Name) and node.id.startswith("__"):
-            return f"it uses the internal name '{node.id}'"
-        # str.replace takes two arguments; Path.replace takes one and overwrites.
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "replace" and len(node.args) < 2):
-            return "it uses 'replace', which can overwrite files"
-    return ""
+        done = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ToolError(f"{command[0]} did not work: {exc}") from exc
+    if done.returncode:
+        raise ToolError(f"{command[0]} did not work: {(done.stderr or done.stdout).strip()[:300]}")
+    return done.stdout.strip()
 
 
-def _confirm_generated_code(task: str, code: str, player=None) -> str:
-    """Show the generated code on the HUD and run it only if the user confirms."""
-    if code.startswith("ERROR:"):
-        return code
-    if not code or code.strip() == "UNSAFE":
-        return "This action cannot be performed safely."
-    reason = _unsafe_reason(code)
-    if not reason and len(code) > 4000:
-        reason = "it is too long to show you in full"
-    if reason:
-        return f"I did not run the generated code because {reason}. Nothing was changed."
-    return confirm.request(
-        key="desktop_task", title=f"Run this code: {task[:80]}", detail=code + "\n",
-        run=lambda: _execute_generated_code(code, player=player),
-    )
+def _linux_desktop() -> str:
+    name = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    return next((kind for kind, words in {"kde": ("kde", "plasma"), "gnome": ("gnome", "unity", "budgie", "pantheon"),
+                                          "cinnamon": ("cinnamon",), "mate": ("mate",), "xfce": ("xfce",)}.items()
+                 if any(word in name for word in words)), "")
 
 
-def _execute_generated_code(code: str, player=None) -> str:
-    if not code or code.strip() == "UNSAFE":
-        return "This action cannot be performed safely."
-    reason = _unsafe_reason(code)
-    if reason:
-        return f"I did not run the generated code because {reason}. Nothing was changed."
+# ── Wallpaper ────────────────────────────────────────────────────────────────
 
-    # Kod temizleme
-    if code.startswith("```"):
-        lines = code.split("\n")
-        code  = "\n".join(lines[1:-1]).strip()
-
-    sandbox      = _build_sandbox()
-    output_lines = []
-    sandbox["__builtins__"]["print"] = lambda *a: output_lines.append(" ".join(str(x) for x in a))
-
-    try:
-        exec(compile(code, "<hexvert_desktop>", "exec"), sandbox)
-        return "\n".join(output_lines) if output_lines else "Done."
-    except Exception as e:
-        print(f"[Desktop] Exec error: {e}\nCode:\n{code[:300]}")
-        return f"Execution error: {e}"
+_GSETTINGS = {"gnome": ("org.gnome.desktop.background", ("picture-uri", "picture-uri-dark")),
+              "cinnamon": ("org.cinnamon.desktop.background", ("picture-uri",)),
+              "mate": ("org.mate.background", ("picture-filename",))}
 
 
-def _ask_gemini_for_desktop_action(task: str) -> str:
-
-    from google import genai as _genai
-
-    desktop = str(_get_desktop())
-
-    os_specific = ""
-    if _OS == "Windows":
-        os_specific = "- winreg (registry READ only)"
-    elif _OS == "Darwin":
-        os_specific = "- subprocess is NOT available; use pyautogui or Path only"
+def _wallpaper_on_linux(path: Path) -> None:
+    kind = _linux_desktop()
+    if kind == "kde" and shutil.which("plasma-apply-wallpaperimage"):
+        _system("plasma-apply-wallpaperimage", str(path))
+    elif kind in _GSETTINGS:
+        schema, keys = _GSETTINGS[kind]
+        for key in keys:
+            _system("gsettings", "set", schema, key, str(path) if kind == "mate" else path.as_uri())
+    elif kind == "xfce":
+        shown = [p for p in _system("xfconf-query", "-c", "xfce4-desktop", "-l").splitlines() if p.endswith("last-image")]
+        if not shown:
+            raise ToolError("XFCE has no wallpaper setting to change yet. Choose a wallpaper once by hand.")
+        for setting in shown:
+            _system("xfconf-query", "-c", "xfce4-desktop", "-p", setting, "-s", str(path))
+    elif shutil.which("swww"):
+        _system("swww", "img", str(path))
+    elif shutil.which("feh"):
+        _system("feh", "--bg-fill", str(path))
     else:
-        os_specific = "- subprocess is NOT available; use pyautogui or Path only"
+        raise ToolError("This desktop has no wallpaper command that Hexvert knows. Installing feh or swww would add one.")
 
-    prompt = f"""You are a desktop automation assistant.
-Current OS: {_OS}
-Desktop path: {desktop}
 
-Generate safe Python code to accomplish the task below.
-Allowed modules ONLY:
-- pyautogui (mouse, keyboard — if needed)
-- pathlib.Path (file/folder inspection only, no deletion)
-- shutil.copy2, shutil.copytree, shutil.disk_usage (NO move, NO rmtree)
-- os_path (os.path equivalent, read-only)
-- time.sleep
-{os_specific}
+def _set_wallpaper(path: Path) -> None:
+    if sys.platform == "win32":
+        import ctypes
+        if path.suffix.lower() == ".webp":                   # Windows takes no webp here
+            from PIL import Image
+            from core.paths import get_data_dir
+            converted = get_data_dir() / "wallpaper.jpg"
+            Image.open(path).convert("RGB").save(converted, quality=95)
+            path = converted
+        SET, SAVE_AND_TELL = 0x0014, 0x0001 | 0x0002
+        if not ctypes.windll.user32.SystemParametersInfoW(SET, 0, str(path), SAVE_AND_TELL):
+            raise ToolError("Windows did not accept the picture.")
+    elif sys.platform == "darwin":
+        _system("osascript", "-e", "on run argv", "-e", 'tell application "System Events" to set picture of every desktop to '
+                "(item 1 of argv)", "-e", "end run", str(path))
+    else:
+        _wallpaper_on_linux(path)
 
-Hard rules:
-- NO file deletion (no unlink, no rmtree, no remove)
-- NO subprocess calls
-- NO exec() or eval() inside the code
-- NO import statements (modules are pre-injected)
-- NO file write operations except explicitly requested
-- If task cannot be done safely with these tools, output exactly: UNSAFE
 
-Output ONLY the Python code. No explanation, no markdown, no backticks.
+def _wallpaper(p: dict) -> str:
+    given = str(p.get("path") or "").strip()
+    if not given:
+        raise ToolError("Give the picture to use, by path or, with wallpaper_url, by address.")
+    path = find_path(given).resolve()
+    if not path.is_file():
+        raise ToolError(f"There is no picture {path}. Look for it with file_controller find.")
+    if path.suffix.lower() not in PICTURES:
+        raise ToolError(f"A {path.suffix or 'plain'} file cannot be a wallpaper. Use jpg, png, bmp or webp.")
+    _set_wallpaper(path)
+    return f"{path.name} is the wallpaper now."
 
-Task: {task}"""
 
+def _wallpaper_from_web(p: dict) -> str:
+    """The picture is kept in Pictures: the desktop reads it again at every start."""
+    url = str(p.get("url") or "").strip()
+    if urlsplit(url).scheme not in ("http", "https"):
+        raise ToolError("Give the full address of the picture, starting with https://.")
     try:
-        from core import gemini
-        response = gemini.call(prompt, tier=gemini.SMART, timeout_ms=30_000)
-        if response is None:
-            return "ERROR: every Gemini model on the ladder failed"
-        code = (response.text or "").strip()
-        if code.startswith("```"):
-            lines = code.split("\n")
-            code  = "\n".join(lines[1:-1]).strip()
-        return code
-    except Exception as e:
-        return f"ERROR: {e}"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as answer:
+            kind, data = answer.headers.get_content_type(), answer.read(LARGEST + 1)
+    except (OSError, ValueError) as exc:
+        raise ToolError(f"The picture could not be downloaded: {exc}") from exc
+    suffix = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/bmp": ".bmp"}.get(kind)
+    if not suffix:
+        raise ToolError(f"That address leads to {kind}, not to a picture. Use the address of the picture itself.")
+    if len(data) > LARGEST:
+        raise ToolError("That picture is larger than 40 MB.")
+    name = re.sub(r"[^\w -]+", "_", unquote(Path(urlsplit(url).path).stem))[:60] or "Wallpaper"
+    place = folder("pictures")
+    place.mkdir(parents=True, exist_ok=True)
+    path = place / f"{name}{suffix}"
+    if path.exists() and path.read_bytes() != data:
+        path = place / f"{name} {abs(hash(url)) % 10000}{suffix}"
+    path.write_bytes(data)
+    _set_wallpaper(path)
+    return f"{path.name} is the wallpaper now. It is kept in {place}."
 
-def set_wallpaper(image_path: str) -> str:
-    path = Path(image_path).expanduser().resolve()
-    if not path.exists():
-        return f"Image not found: {image_path}"
-    if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".bmp", ".webp"}:
-        return f"Unsupported format: {path.suffix}. Use jpg, png, bmp or webp."
 
+def _current_wallpaper(_p: dict) -> str:
+    if sys.platform == "win32":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop") as key:
+            shown = winreg.QueryValueEx(key, "Wallpaper")[0]
+    elif sys.platform == "darwin":
+        shown = _system("osascript", "-e", 'tell application "System Events" to get POSIX path of (picture of desktop 1 as alias)')
+    elif _linux_desktop() in _GSETTINGS:
+        schema, keys = _GSETTINGS[_linux_desktop()]
+        shown = _system("gsettings", "get", schema, keys[0]).strip("'")
+    elif _linux_desktop() == "kde":
+        settings = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "plasma-org.kde.plasma.desktop-appletsrc"
+        found = re.findall(r"^Image=(.+)$", settings.read_text(encoding="utf-8"), re.M) if settings.is_file() else []
+        shown = found[-1] if found else ""
+    else:
+        raise ToolError("This desktop does not say which wallpaper it shows.")
+    return f"The wallpaper is {unquote(shown.removeprefix('file://'))}." if shown else "No picture is set as the wallpaper."
+
+
+# ── The files on it ──────────────────────────────────────────────────────────
+
+def _things() -> tuple[Path, list[Path]]:
+    desk = folder("desktop")
+    if not desk.is_dir():
+        raise ToolError(f"There is no desktop folder at {desk}.")
+    return desk, sorted((i for i in desk.iterdir() if not i.name.startswith(".")), key=lambda i: (i.is_file(), i.name.lower()))
+
+
+def _list(_p: dict) -> str:
+    desk, things = _things()
+    lines = [f"{i.name} ({readable_size(i.stat().st_size)})" if i.is_file() else f"{i.name} (folder)" for i in things if i.exists()]
+    return f"On the desktop ({desk}):\n" + "\n".join(lines) if lines else "The desktop is empty."
+
+
+def _stats(_p: dict) -> str:
+    desk, things = _things()
+    files = [i for i in things if i.is_file()]
+    return (f"The desktop ({desk}) has {len(files)} files, together {readable_size(sum(f.stat().st_size for f in files))}, "
+            f"and {len(things) - len(files)} folders.")
+
+
+# ── A job of several steps ───────────────────────────────────────────────────
+
+def _use(name: str, args: dict) -> str:
+    """One step, with the same tool and the same limits as if the assistant had called it."""
+    from actions.computer_control import computer_control
+    from actions.computer_settings import computer_settings
+    from core import action_gate
+    tools = {"file_controller": file_controller, "computer_control": computer_control, "computer_settings": computer_settings,
+             "wallpaper": _wallpaper}
+    waiting = action_gate.check(name, args, lambda: "")
+    if waiting:
+        raise ToolError(waiting)
+    return tools[name](args)
+
+
+_FILE_ACTIONS = "list, create_file, create_folder, delete (to the trash), move, copy, rename, write, find"
+_NOT_IN_A_JOB = {("computer_settings", a) for a in ("restart", "shutdown", "toggle_wifi", "sleep", "lock_screen")}
+
+
+def _plan(task: str) -> list[dict]:
+    from core import gemini
+    answer = gemini.text(
+        f"Split this job on the user's {sys.platform} computer into at most {MOST_STEPS} steps: {task}\n\n"
+        f"The desktop folder is {folder('desktop')}. On it are: {', '.join(i.name for i in _things()[1][:80]) or 'nothing'}\n\n"
+        f"Steps can use:\nfile_controller: action ({_FILE_ACTIONS}), path, name, destination, new_name, content\n"
+        "computer_control: action (press, hotkey, type, click, scroll, screen_click, wait), key, keys, text, x, y, description, seconds\n"
+        "computer_settings: action (volume_set, brightness_set, dark_mode, show_desktop, minimize...), value\n"
+        "wallpaper: path\n\n"
+        'Answer with a JSON list such as [{"tool": "file_controller", "args": {"action": "create_folder", "path": "desktop/Trips"}}]. '
+        "Answer [] if these tools cannot do it.", tier=gemini.SMART, timeout_ms=40_000)
+    if not answer:
+        raise ToolError("The language model gave no answer; its limit may be used up for a minute. Nothing was done.")
+    found = re.search(r"\[.*\]", answer, re.S)
     try:
-        if _OS == "Windows":
-            import ctypes
-            if path.suffix.lower() in {".webp", ".png"}:
-                try:
-                    from PIL import Image
-                    bmp_path = Path(tempfile.mktemp(suffix=".bmp"))
-                    Image.open(path).convert("RGB").save(bmp_path, "BMP")
-                    path = bmp_path
-                except ImportError:
-                    pass 
-            ctypes.windll.user32.SystemParametersInfoW(20, 0, str(path), 3)
-            return f"Wallpaper set: {path.name}"
-
-        elif _OS == "Darwin":
-            script = (
-                f'tell application "System Events" to tell every desktop to '
-                f'set picture to POSIX file "{path}"'
-            )
-            subprocess.run(["osascript", "-e", script], capture_output=True)
-            return f"Wallpaper set: {path.name}"
-
-        else:
-            desktop_env = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
-            uri = f"file://{path}"
-
-            if "gnome" in desktop_env or "unity" in desktop_env:
-                subprocess.run([
-                    "gsettings", "set", "org.gnome.desktop.background",
-                    "picture-uri", uri
-                ], capture_output=True)
-                subprocess.run([
-                    "gsettings", "set", "org.gnome.desktop.background",
-                    "picture-uri-dark", uri
-                ], capture_output=True)
-
-            elif "kde" in desktop_env:
-                # KDE Plasma
-                script = f"""
-var allDesktops = desktops();
-for (var i = 0; i < allDesktops.length; i++) {{
-    d = allDesktops[i];
-    d.wallpaperPlugin = "org.kde.image";
-    d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
-    d.writeConfig("Image", "file://{path}");
-}}
-"""
-                subprocess.run(
-                    ["qdbus", "org.kde.plasmashell", "/PlasmaShell",
-                     "org.kde.PlasmaShell.evaluateScript", script],
-                    capture_output=True
-                )
-
-            elif "xfce" in desktop_env:
-                subprocess.run([
-                    "xfconf-query", "-c", "xfce4-desktop",
-                    "-p", "/backdrop/screen0/monitor0/workspace0/last-image",
-                    "-s", str(path)
-                ], capture_output=True)
-
-            else:
-                result = subprocess.run(
-                    ["feh", "--bg-scale", str(path)],
-                    capture_output=True
-                )
-                if result.returncode != 0:
-                    return (
-                        f"Could not set wallpaper automatically on {desktop_env}. "
-                        f"Try manually or install 'feh'."
-                    )
-
-            return f"Wallpaper set: {path.name}"
-
-    except Exception as e:
-        return f"Could not set wallpaper: {e}"
+        steps = json.loads(found[0]) if found else []
+    except ValueError:
+        steps = []
+    fits = [s for s in steps if isinstance(s, dict) and isinstance(s.get("args"), dict)
+            and s.get("tool") in ("file_controller", "computer_control", "computer_settings", "wallpaper")
+            and (s["tool"], s["args"].get("action")) not in _NOT_IN_A_JOB]
+    if not fits or len(fits) != len(steps) or len(fits) > MOST_STEPS:
+        raise ToolError("This cannot be done as one job on the desktop. Use the single tools for it, one step at a time.")
+    return fits
 
 
-def set_wallpaper_from_url(url: str) -> str:
-    try:
-        import urllib.request
-        suffix = Path(url.split("?")[0]).suffix or ".jpg"
-        tmp    = Path(tempfile.mktemp(suffix=suffix))
-        urllib.request.urlretrieve(url, str(tmp))
-        result = set_wallpaper(str(tmp))
+def _in_words(step: dict) -> str:
+    args = dict(step["args"])
+    action = str(args.pop("action", step["tool"])).replace("_", " ")
+    return f"{action}: " + ", ".join(f"{key} {value}" for key, value in args.items()) if args else action
+
+
+def _carry_out(steps: list[dict]) -> str:
+    said = []
+    for n, step in enumerate(steps, 1):
         try:
-            tmp.unlink()
-        except Exception:
-            pass
-        return result
-    except Exception as e:
-        return f"Could not download wallpaper: {e}"
+            said.append(_use(step["tool"], step["args"]))
+        except ToolError as exc:
+            raise ToolError(f"Step {n} of {len(steps)} ({_in_words(step)}) did not work: {exc} "
+                            f"{f'Done before that: ' + ' '.join(said) if said else 'Nothing was changed.'}") from exc
+    return " ".join(said)
 
 
-def get_current_wallpaper() -> str:
-    try:
-        if _OS == "Windows":
-            import winreg
-            key = winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop"
-            )
-            val, _ = winreg.QueryValueEx(key, "Wallpaper")
-            winreg.CloseKey(key)
-            return f"Current wallpaper: {val}"
+def _job(p: dict) -> str:
+    task = str(p.get("task") or p.get("description") or "").strip()
+    if not task:
+        raise ToolError("Say what should be done on the desktop.")
+    steps = _plan(task)
+    for step in steps:                                          # a whole user folder is never part of a job
+        if step["args"].get("action") in ("delete", "move", "rename") and find_path(
+                step["args"].get("path") or "", step["args"].get("name") or "").resolve() in own_folders():
+            raise ToolError("That would move or delete one of the user's own folders, so nothing was done.")
+    detail = "\n".join(f"{n}. {_in_words(step)}" for n, step in enumerate(steps, 1))
+    return confirm.request("desktop_task", f"Do this: {task[:80]}", detail, lambda: _carry_out(steps))
 
-        elif _OS == "Darwin":
-            script = (
-                'tell application "System Events" to get picture of desktop 1'
-            )
-            result = subprocess.run(
-                ["osascript", "-e", script],
-                capture_output=True, text=True
-            )
-            return f"Current wallpaper: {result.stdout.strip()}"
 
-        else:
-            desktop_env = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
-            if "gnome" in desktop_env or "unity" in desktop_env:
-                result = subprocess.run(
-                    ["gsettings", "get", "org.gnome.desktop.background", "picture-uri"],
-                    capture_output=True, text=True
-                )
-                return f"Current wallpaper: {result.stdout.strip()}"
-            return "Wallpaper path retrieval not supported for this desktop environment."
-
-    except Exception as e:
-        return f"Could not get wallpaper: {e}"
-
-FILE_TYPE_MAP = {
-    "Images":      {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".ico", ".heic"},
-    "Documents":   {".pdf", ".doc", ".docx", ".txt", ".xls", ".xlsx",
-                    ".ppt", ".pptx", ".csv", ".odt", ".ods", ".odp"},
-    "Videos":      {".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v"},
-    "Music":       {".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a"},
-    "Archives":    {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz"},
-    "Code":        {".py", ".js", ".ts", ".html", ".css", ".json", ".xml",
-                    ".cpp", ".java", ".cs", ".go", ".rs", ".sh", ".php"},
-    "Executables": {".exe", ".msi", ".bat", ".cmd", ".sh", ".appimage", ".deb", ".rpm"},
-}
-
-_SKIP_EXTENSIONS = {
-    "Windows": {".lnk", ".url"},
-    "Darwin":  {".webloc"},
-    "Linux":   {".desktop"},
+_DO = {
+    "wallpaper": _wallpaper, "wallpaper_url": _wallpaper_from_web, "current_wallpaper": _current_wallpaper,
+    "organize": organize_desktop, "clean": lambda _p: organize_desktop({"mode": "archive"}), "list": _list, "stats": _stats,
+    "task": _job,
 }
 
 
-def organize_desktop(mode: str = "by_type") -> str:
-    desktop       = _get_desktop()
-    skip_exts     = _SKIP_EXTENSIONS.get(_OS, set())
-    moved, skipped = [], []
-
-    for item in desktop.iterdir():
-        if item.is_dir() or item.name.startswith("."):
-            continue
-        if item.suffix.lower() in skip_exts:
-            continue
-
-        if mode == "by_date":
-            mtime       = datetime.fromtimestamp(item.stat().st_mtime)
-            folder_name = mtime.strftime("%Y-%m")
-        else:
-            ext         = item.suffix.lower()
-            folder_name = "Others"
-            for folder, exts in FILE_TYPE_MAP.items():
-                if ext in exts:
-                    folder_name = folder
-                    break
-
-        target_dir = desktop / folder_name
-        target_dir.mkdir(exist_ok=True)
-        new_path = target_dir / item.name
-
-        if new_path.exists():
-            skipped.append(item.name)
-            continue
-
-        shutil.move(str(item), str(new_path))
-        moved.append(f"{item.name} → {folder_name}/")
-
-    result = f"Desktop organized ({mode}): {len(moved)} files moved."
-    if moved:
-        result += "\n" + "\n".join(moved[:8])
-        if len(moved) > 8:
-            result += f"\n... and {len(moved) - 8} more."
-    if skipped:
-        result += f"\n{len(skipped)} file(s) skipped (name conflict)."
-    return result
-
-
-def list_desktop() -> str:
-    desktop = _get_desktop()
-    items   = []
-    for item in sorted(desktop.iterdir()):
-        if item.name.startswith("."):
-            continue
-        if item.is_dir():
-            try:
-                count = len(list(item.iterdir()))
-            except PermissionError:
-                count = "?"
-            items.append(f"📁 {item.name}/ ({count} items)")
-        else:
-            size     = item.stat().st_size
-            size_str = (
-                f"{size / 1024:.1f} KB" if size < 1024 * 1024
-                else f"{size / 1024 / 1024:.1f} MB"
-            )
-            items.append(f"📄 {item.name} ({size_str})")
-
-    if not items:
-        return "Desktop is empty."
-    return f"Desktop ({len(items)} items):\n" + "\n".join(items)
-
-
-def clean_desktop() -> str:
-    desktop     = _get_desktop()
-    skip_exts   = _SKIP_EXTENSIONS.get(_OS, set())
-    today       = datetime.now().strftime("%Y-%m-%d")
-    archive_dir = desktop / f"Desktop Archive {today}"
-    archive_dir.mkdir(exist_ok=True)
-
-    moved = 0
-    for item in desktop.iterdir():
-        if item.is_dir() or item.name.startswith("."):
-            continue
-        if item.suffix.lower() in skip_exts:
-            continue
-        new_path = archive_dir / item.name
-        if not new_path.exists():
-            shutil.move(str(item), str(new_path))
-            moved += 1
-
-    return f"Desktop cleaned: {moved} files archived to '{archive_dir.name}'."
-
-
-def get_desktop_stats() -> str:
-    desktop    = _get_desktop()
-    files      = [i for i in desktop.iterdir() if i.is_file()]
-    folders    = [i for i in desktop.iterdir() if i.is_dir()]
-    total_size = sum(f.stat().st_size for f in files if f.exists())
-    size_str   = (
-        f"{total_size / 1024:.1f} KB" if total_size < 1024 * 1024
-        else f"{total_size / 1024 / 1024:.1f} MB"
-    )
-    return (
-        f"Desktop stats ({_OS}):\n"
-        f"  Files   : {len(files)}\n"
-        f"  Folders : {len(folders)}\n"
-        f"  Size    : {size_str}\n"
-        f"  Path    : {desktop}"
-    )
-
-def desktop_control(
-    parameters: dict = None,
-    response=None,
-    player=None,
-    session_memory=None,
-) -> str:
-    """
-    parameters:
-        action : wallpaper | wallpaper_url | current_wallpaper |
-                 organize  | clean | list | stats |
-                 task (AI-powered)
-        path   : image path for 'wallpaper'
-        url    : image URL for 'wallpaper_url'
-        mode   : 'by_type' or 'by_date' for 'organize'
-        task   : natural language description for AI-powered actions
-    """
-    params = parameters or {}
-    action = params.get("action", "").lower().strip()
-    task   = params.get("task", "").strip()
-
+def desktop_control(parameters: dict, player=None) -> str:
+    action = str(parameters.get("action") or "task").strip().lower().replace(" ", "_")
+    if action not in _DO:
+        raise ToolError(f"desktop_control has no action '{action}'. It can {', '.join(_DO)}.")
     if player:
-        player.write_log(f"[desktop] {action or task[:40]}")
-
+        player.write_log(f"[desktop] {action.replace('_', ' ')}")
     try:
-        if action == "wallpaper":
-            path = params.get("path", "")
-            return set_wallpaper(path) if path else "No image path provided."
-
-        elif action == "wallpaper_url":
-            url = params.get("url", "")
-            return set_wallpaper_from_url(url) if url else "No URL provided."
-
-        elif action == "current_wallpaper":
-            return get_current_wallpaper()
-
-        elif action == "organize":
-            return organize_desktop(params.get("mode", "by_type"))
-
-        elif action == "clean":
-            return clean_desktop()
-
-        elif action == "list":
-            return list_desktop()
-
-        elif action == "stats":
-            return get_desktop_stats()
-
-        elif action == "task" or task:
-            actual_task = task or params.get("description", "")
-            if not actual_task:
-                return "Please describe what you want to do on the desktop."
-
-            print(f"[Desktop] Asking Gemini: {actual_task}")
-            if player:
-                player.write_log("[Desktop] Generating action...")
-
-            code = _ask_gemini_for_desktop_action(actual_task)
-            return _confirm_generated_code(actual_task, code, player=player)
-
-        else:
-            if action:
-                code = _ask_gemini_for_desktop_action(action)
-                return _confirm_generated_code(action, code, player=player)
-            return "No action or task specified."
-
-    except Exception as e:
-        print(f"[Desktop] Error: {e}")
-        return f"Desktop control error: {e}"
+        return _DO[action](parameters)
+    except OSError as exc:
+        raise ToolError(f"That did not work: {exc}") from exc
 
 
 TOOL = {
     "name": "desktop_control",
-    "description": "Controls the desktop: wallpaper, organize, clean, list, stats.",
+    "description": "The desktop: change the wallpaper, sort its files into folders (organize), put them all into one archive "
+                   "folder (clean), list them, or do a small job of several steps on it (task).",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {
-                "type": "STRING",
-                "description": "wallpaper | wallpaper_url | organize | clean | list | stats | task"
-            },
-            "path": {
-                "type": "STRING",
-                "description": "Image path for wallpaper"
-            },
-            "url": {
-                "type": "STRING",
-                "description": "Image URL for wallpaper_url"
-            },
-            "mode": {
-                "type": "STRING",
-                "description": "by_type or by_date for organize"
-            },
-            "task": {
-                "type": "STRING",
-                "description": "Natural language desktop task"
-            }
+            "action": {"type": "STRING", "enum": list(_DO)},
+            "path": {"type": "STRING", "description": "Picture for wallpaper"},
+            "url": {"type": "STRING", "description": "Address of the picture for wallpaper_url"},
+            "mode": {"type": "STRING", "enum": ["by_type", "by_date"], "description": "For organize"},
+            "task": {"type": "STRING", "description": "For task: what to do, in plain words"},
         },
-        "required": [
-            "action"
-        ]
+        "required": ["action"],
     },
     "handler": desktop_control,
 }
