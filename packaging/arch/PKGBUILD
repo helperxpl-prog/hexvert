@@ -1,6 +1,6 @@
 # Maintainer: SRS Vanguard <https://github.com/helperxpl-prog/bt-7274>
 pkgname=bt-7274
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Cross-platform Vanguard-class desktop AI assistant (Wayland/X11/KDE & Windows parity)"
 arch=('x86_64')

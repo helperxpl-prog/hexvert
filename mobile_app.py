@@ -120,11 +120,11 @@ class MarkLIVMobileApp(App):
         # Header
         header = BoxLayout(orientation='horizontal', size_hint=(1, 0.08), pos_hint={'top': 1}, padding=[15, 5])
         title_lbl = Label(text="⚡ [b]BT-7274[/b] — MARK LV", markup=True, color=(0.0, 0.83, 1.0, 1), font_size='18sp')
-        header.addWidget(title_lbl)
+        header.add_widget(title_lbl)
 
         settings_btn = Button(text="⚙️", size_hint=(None, 1), width=50, background_color=(0.0, 0.2, 0.3, 0.8))
         settings_btn.bind(on_release=self.open_settings)
-        header.addWidget(settings_btn)
+        header.add_widget(settings_btn)
         root.add_widget(header)
 
         # Center Reactor Core
@@ -163,7 +163,7 @@ class MarkLIVMobileApp(App):
             color=(1, 1, 1, 1)
         )
         self.mic_btn.bind(on_press=self.start_listening, on_release=self.stop_listening)
-        bottom.addWidget(self.mic_btn)
+        bottom.add_widget(self.mic_btn)
         root.add_widget(bottom)
 
         if not self.api_key:
@@ -196,8 +196,8 @@ class MarkLIVMobileApp(App):
         btn_row = BoxLayout(size_hint_y=None, height=45, spacing=10)
         save_btn = Button(text="Save & Connect", background_color=(0.0, 0.6, 0.8, 1))
         close_btn = Button(text="Close", background_color=(0.3, 0.3, 0.3, 1))
-        btn_row.addWidget(save_btn)
-        btn_row.addWidget(close_btn)
+        btn_row.add_widget(save_btn)
+        btn_row.add_widget(close_btn)
         content.add_widget(btn_row)
 
         popup = Popup(title="⚙️ Settings", content=content, size_hint=(0.85, 0.45))

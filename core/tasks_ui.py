@@ -99,8 +99,9 @@ if _QT_OK:
             add_row.addWidget(self._input, 1)
 
             self._due_in = QLineEdit()
-            self._due_in.setPlaceholderText("ISO due (opt)")
-            self._due_in.setFixedWidth(96)
+            self._due_in.setPlaceholderText("When? 18:30")
+            self._due_in.setToolTip("18:30, tomorrow 9am, fri 7pm, in 20 min")
+            self._due_in.setFixedWidth(110)
             add_row.addWidget(self._due_in)
             root.addLayout(add_row)
 
@@ -155,8 +156,14 @@ if _QT_OK:
             title = self._input.text().strip()
             if not title:
                 return
-            due = self._due_in.text().strip() or None
-            self._store.add_task(title, due_at=due, priority=self._draft_prio)
+            try:
+                self._store.add_task(title, due_at=self._due_in.text().strip() or None, priority=self._draft_prio)
+            except ValueError as exc:
+                self._title_lbl.setText(str(exc))
+                self._due_in.setFocus()
+                self._due_in.selectAll()
+                return
+            self._title_lbl.setText("TASKS & REMINDERS")
             self._input.clear()
             self._due_in.clear()
             self.refresh()
@@ -166,6 +173,10 @@ if _QT_OK:
             for k, btn in self._tab_btns.items():
                 btn.setChecked(k == key)
             self.refresh()
+
+        def showEvent(self, event) -> None:     # noqa: N802
+            super().showEvent(event)
+            self.refresh()      # BT may have changed the list meanwhile
 
         def _clear_done(self) -> None:
             self._store.clear_completed()

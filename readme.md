@@ -3,7 +3,7 @@
 # ⚙️ BT-7274 — MARK LV (55)
 ### The Ultimate Cross-Platform Personal AI Assistant ⚡
 
-A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
+A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming. It runs on your own free Gemini API key, with no subscription to BT.
 
 ---
 
@@ -23,6 +23,22 @@ It's not just an assistant — it's an extension of your digital life.
 
 ## 🚀 Capabilities
 
+### New in 1.1
+| Feature | What you get |
+|---|---|
+| 💬 Chat view | Your messages and BT's answers in readable bubbles, with copy buttons, instead of a terminal log |
+| 🕑 Past conversations | **Ctrl+H** to search everything you talked about, and export it |
+| ❔ Help and search | **F1** for examples and shortcuts, **Ctrl+K** to find any action, setting, skill or routine |
+| ⚙️ Clearer settings | Five groups and a search box |
+| ✅ To-do list | *"Add buy milk to my list, remind me at 6"*. BT reminds you when it is due |
+| 🗓️ Calendar and notes | BT's own calendar on your computer, and daily notes in any Markdown or Obsidian folder |
+| 🔎 Document search | *"Find where my notes talk about entropy"*, in the folders you choose |
+| 🏠 Smart home | Lights, plugs, fans and scenes through your own Home Assistant |
+| 🔔 Missed notifications | *"What did I miss?"* (Linux, off until you switch it on) |
+| ▶️ Routines | *"Start study mode"*: one phrase opens apps, starts a timer and silences notifications |
+| ✋ Interrupt by talking | Talk over BT and it stops to listen. Optional, for headphones |
+| 🛡️ Risky steps wait for you | Messages, code and other risky actions run only after you click |
+
 ### Core Features
 | Feature | Description |
 |---|---|
@@ -41,7 +57,7 @@ It's not just an assistant — it's an extension of your digital life.
 | 🧠 Recallable Memory | No size limit and nothing silently forgotten — the prompt carries what fits, the rest is looked up on demand from a local search |
 | 👁️ Memory Panel | See every fact BT has stored about you, when it learned it, and delete any of it in one click |
 | ↩️ Undo | Take back what the assistant did — files it moved, renamed, created or wrote, and settings it changed |
-| ⚠️ Real Confirmation | Shutdown, restart and WiFi wait for a button **you** press — the model cannot confirm its own irreversible actions |
+| ⚠️ Real Confirmation | Shutdown, restart, WiFi, sending messages and running code wait for a button **you** press — the model cannot confirm its own actions |
 | 🎧 Audio Device Picker | Choose the microphone and speakers by name, filtered to the short list your OS shows — and measured, so every entry actually works |
 | 🔗 Session Continuity | A dropped connection, a voice change or a device change no longer wipes the conversation |
 | 🧩 Plugin System | Drop a single `.py` file into `plugins/` — BT learns a new skill on next launch |
@@ -73,7 +89,6 @@ It's not just an assistant — it's an extension of your digital life.
 | 🎬 YouTube Control | Search, play, and control YouTube playback by voice |
 | 🖱️ Desktop Control | Taskbar, window management, and desktop-level operations |
 | 🧑‍💻 Silent Language Memory | Detects spoken language on first use — all future sessions adapt automatically |
-| 📱 Remote Dashboard | Control the assistant from your phone via QR code pairing |
 | ⚡ Auto-Start on Boot | Registers with the OS startup system (registry / LaunchAgent / .desktop) |
 | 📋 Clipboard Intelligence | Copy any text → floating panel with Translate / Summarise / Explain / Fix |
 | 🪪 Assistant Customization | Change the assistant name, your name, voice, and colour from the UI — takes effect immediately |
@@ -134,7 +149,7 @@ Writing audio to a device returns when the buffer *accepts* the sound, not when 
 
 MARK LV holds a guard open across that gap, sized from the **device's own reported latency** rather than a guessed constant, so a machine with a large audio buffer gets a longer guard and one with a small buffer is not penalised. The microphone is **not muted** during it: both streams are reduced to band energies and as much of what was just played is subtracted from the microphone as fits, so only your assistant's own voice is dropped — replying the instant it stops still works.
 
-> Interrupting it mid-sentence by voice is built on the same machinery and is deliberately **switched off** in this release. It depends too much on the listener's room to ship without testing on real hardware.
+> Interrupting it mid-sentence by voice uses the same machinery. It is a setting, off by default, and works best with headphones: **⚙ → Controls → Camera, wake word**.
 
 ### How it understands itself
 
@@ -181,7 +196,7 @@ Storage and prompt budget are now separate problems:
 
 The part that is easy to get wrong: **a model cannot look something up if it doesn't know the thing exists.** So the prompt also carries an **index of the keys** it had no room for. Without it, "who is Ayşe?" gets "I don't know" while `ayse_sister` sits on disk unread. That index interleaves categories rather than sorting by recency — sorted like the core, a memory with forty preferences pushed the one entry the index existed for off the end.
 
-⚙ → **🧠 MEMORY** shows every stored fact, when it was learned, and a ✕ to forget it. Everything stays in `memory/long_term.json` on your machine.
+⚙ → **🧠 MEMORY** shows every stored fact, when it was learned, and a ✕ to forget it. It is stored in `memory/long_term.json` on your machine.
 
 ### ↩️ Undo — it can take back what it did
 
@@ -271,7 +286,7 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 | **LIII** | Wake word · Gemini 3.1 Flash Live · instant acknowledgment · self-describing action/plugin architecture |
 | **LIV** | Holographic avatar · viseme lip-sync · facial acting · face-as-status · push-to-talk · self-echo guard · runtime self-knowledge & limits |
 | *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a Mark never loses them |
-| **LV+** | Interrupt by voice · conversation history · plugin files: email · quiz mode · calendar · home assistant · 3D-printer |
+| **LV 1.1** | Chat view · conversation history · tasks, calendar, notes and document search · smart home · routines · interrupt by talking |
 
 ---
 
@@ -294,7 +309,7 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 2. **Download & extract** the release archive:
    ```bash
    sha256sum -c SHA256SUMS.txt
-   tar -xzf bt-7274-linux-x86_64.tar.gz
+   tar -xf bt-7274-linux-x86_64.tar.xz
    cd bt-7274-linux-x86_64
    ./install.sh
    ```
@@ -362,13 +377,21 @@ You can talk to BT-7274 naturally in **any language** (English, Hindi, Urdu, Kas
 
 ## ⌨️ Controls & Shortcuts
 
-- **Push-to-Talk**: Hold **`Ctrl + Space`** to speak (releases mic when released).
-- **Wake Word**: Opt-in "Hey BT" hands-free activation from **⚙ → WAKE WORD**.
-- **Settings Overlay**: Click **`⚙`** in the header to customize:
-  - 🎨 UI Themes (**🔴 ULTRON**, **🤖 BT**, **🟢 MATRIX**, **🟠 AMBER**) or custom hex/wheel
-  - 🎙️ Assistant Voice (**Aoede**, **Charon**, **Puck**, **Fenrir**, **Kore**)
-  - 🎧 Audio Input / Output Device Selectors
-  - 🧩 Plugin Manager (Enable / Disable installed skills)
+| Key | What it does |
+|---|---|
+| **F1** | Help |
+| **Ctrl+K** | Find any action, setting, skill, routine or recent message |
+| **Esc** | Stop BT talking or working |
+| **Alt+Shift+B** | Show or hide BT from anywhere (changeable in Settings) |
+| **F4** or **Alt+Shift+M** | Microphone on or off |
+| **Ctrl+Space** (hold) | Push to talk, when it is on |
+| **Ctrl+B** | Show or hide the side panels |
+| **Ctrl+H** | Past conversations |
+| **Ctrl+Shift+T** | Next Titan |
+| **F11** | Full screen |
+
+On KDE Plasma these shortcuts work everywhere without setup. Other Wayland desktops ask once whether BT may use its two global ones.
+Everything else is in **⚙ Settings**, which has a search box.
 
 ---
 
@@ -406,11 +429,14 @@ Mark LV/
 
 ## 🔒 Your Data & Privacy
 
-Everything stays on your machine. There is no external server, no telemetry, and no accounts required.
+BT has no server of its own, no telemetry and no account. Your settings, memory, history, notes and tasks are files on your computer.
 
-- **API Keys & Local Storage**: Kept strictly in `~/.config/bt-7274/api_keys.json` and `~/.config/bt-7274/.env` on Linux (or `config/api_keys.json`, git-ignored).
-- **Local Memory**: Facts are stored on-disk in `~/.config/bt-7274/memory/long_term.json` on Linux.
-- **Audio Stream**: Direct end-to-end connection between your computer and Google Gemini Live API.
+**What leaves your computer:** BT's thinking is done by the AI service you choose. With Gemini, your voice while BT is listening, what you type, and any screenshot, camera picture, file or search result BT needs for an answer are sent to Google under your own API key, and [Google's terms](https://ai.google.dev/gemini-api/terms) apply to them. With a local model such as Ollama, the text stays on your machine. Web search, weather and similar features contact the sites they need. When BT starts it asks GitHub whether a newer version exists; you can switch that off in Settings.
+
+**What never leaves it on its own:** the wake word is recognised locally, documents are searched locally (only the passages found go to the AI), and notifications are collected only if you switch that on.
+
+- **API keys** are kept on this computer, never in the repository: `~/.config/bt-7274/` on Linux.
+- **Memory** is `~/.config/bt-7274/memory/long_term.json` on Linux.
 
 ---
 

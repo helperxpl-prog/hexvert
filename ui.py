@@ -54,7 +54,7 @@ from core.paths import (
     get_user_config_dir,
     resource_path,
 )
-from core import chat_view, settings_index
+from core import barge_in, chat_view, settings_index
 from core.chat_view import ChatView
 from core.splash import apply_app_identity
 
@@ -5057,6 +5057,7 @@ class CustomizeOverlay(QWidget):
         self._build_tab_memory()
         self._build_tab_skills()
         self._build_tab_bt_suite()
+        self._build_tab_routines()
 
         self._switch_tab(0)
 
@@ -6082,6 +6083,23 @@ class CustomizeOverlay(QWidget):
         wake_row.addWidget(self._wake_chk)
         lay.addLayout(wake_row)
 
+        # Interrupt by talking
+        brg_row = QHBoxLayout()
+        brg_row.addWidget(self._lbl("INTERRUPT BY TALKING (WEAR HEADPHONES)", 8, color="#8bb0c0"))
+        brg_row.addStretch()
+        self._barge_chk = QPushButton()
+        self._barge_chk.setFixedHeight(26)
+        self._barge_chk.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        self._barge_chk.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._barge_chk.setCheckable(True)
+        self._barge_chk.setToolTip("Start talking and BT stops to listen. Works with the live Gemini voice.\n"
+                                   "Not used while push to talk is on. Esc always works.")
+        self._barge_chk.setChecked(barge_in.enabled())
+        self._show_barge()
+        self._barge_chk.clicked.connect(lambda on: (barge_in.set_enabled(on), self._show_barge()))
+        brg_row.addWidget(self._barge_chk)
+        lay.addLayout(brg_row)
+
         # Push to Talk
         ptt_row = QHBoxLayout()
         ptt_row.addWidget(self._lbl("PUSH TO TALK (HOLD CTRL+SPACE)", 8, color="#8bb0c0"))
@@ -6190,6 +6208,16 @@ class CustomizeOverlay(QWidget):
         lay.addWidget(fs_btn)
 
         lay.addSpacing(4)
+        from core.version import __version__
+        from memory.config_manager import get_update_check_enabled, save_update_check_enabled
+        lay.addWidget(self._lbl(f"VERSION {__version__}", 8))
+        upd = QCheckBox("Tell me when a new version is out")
+        upd.setToolTip("Asks GitHub for the latest release when BT starts. BT never installs anything itself.")
+        upd.setStyleSheet("QCheckBox { color: #d8f4ff; background: transparent; }")
+        upd.setChecked(get_update_check_enabled())
+        upd.toggled.connect(save_update_check_enabled)
+        lay.addWidget(upd)
+
         lay.addWidget(self._lbl("SYSTEM", 8))
         sys_row = QHBoxLayout()
         sys_row.setSpacing(8)
@@ -6338,6 +6366,12 @@ class CustomizeOverlay(QWidget):
         self._suite_lay.setContentsMargins(0, 0, 0, 0)
         self._suite_widget = None
         self._stack.addWidget(page)
+
+    def _build_tab_routines(self):
+        from core.routines_ui import RoutinesPage
+        self._stack.addWidget(RoutinesPage(
+            input_style=self._input_style(),
+            on_run=lambda name: self.on_run_text(name) if callable(getattr(self, "on_run_text", None)) else None))
 
     def _ensure_bt_suite_tab(self):
         if getattr(self, "_suite_widget", None) is not None:
@@ -6730,6 +6764,11 @@ class CustomizeOverlay(QWidget):
         self._update_toggle_btn(self._wake_chk, self._wake_enabled)
         if callable(getattr(self, 'on_wake_toggle', None)):
             self.on_wake_toggle()
+
+    def _show_barge(self):
+        on = self._barge_chk.isChecked()
+        self._barge_chk.setText("✋  INTERRUPT: " + ("ON" if on else "OFF"))
+        self._update_toggle_btn(self._barge_chk, on)
 
     def _on_ptt_clicked(self):
         self._ptt_enabled = self._ptt_chk.isChecked()
@@ -8562,6 +8601,7 @@ class MainWindow(QMainWindow):
     _gesture_zoom_sig  = pyqtSignal(float)     # scale factor from 2-hand gesture
     _gesture_pan_sig   = pyqtSignal(float, float) # (dx, dy) avatar look pan
     _finger_pointer_sig = pyqtSignal(float, float, str) # (norm_x, norm_y, action: "move"|"open_2finger"|"release")
+    _run_sig            = pyqtSignal(object)            # call this on the UI thread
     _news_cmd_sig       = pyqtSignal(str, int)          # ("close"|"open", index)
     _pip_np_frame_sig   = pyqtSignal(object)            # BGR numpy frame for pilot PIP overlay
     _pip_status_sig     = pyqtSignal(str, bool)         # (message, is_error) from Live HUD worker thread
@@ -8854,6 +8894,7 @@ class MainWindow(QMainWindow):
         self._fullscreen_news_modal.next_requested.connect(self._next_fullscreen_news)
         self.hud.on_card_open_fullscreen = self._open_fullscreen_news
         self._news_cmd_sig.connect(self._handle_news_cmd)
+        self._run_sig.connect(lambda fn: fn())
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
         self._cam_preview = _CameraPreview(self.centralWidget())
@@ -11900,6 +11941,15 @@ class MainWindow(QMainWindow):
 
         lay.addStretch()
 
+        self._update_btn = QPushButton()
+        self._update_btn.setFixedHeight(22)
+        self._update_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        self._update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._update_btn.setStyleSheet("QPushButton { background: #031422; color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 0 8px; }")
+        self._update_btn.setToolTip("Open the download page")
+        self._update_btn.hide()
+        lay.addWidget(self._update_btn)
+
         # Volume / Speaker
         vol_btn = QPushButton("🔊")
         vol_btn.setFixedSize(24, 24)
@@ -12282,6 +12332,7 @@ class MainWindow(QMainWindow):
             ow, oh,
         )
         ov.on_visibility_changed = self._on_settings_visibility_changed
+        ov.on_run_text = self._on_cmd_palette_run
         ov.on_preview = self._preview_ui_color
         ov.on_pip_toggled = self._toggle_webcam_pip
         ov.on_gesture_toggled = lambda en: self._toggle_gestures(en)
@@ -12434,6 +12485,11 @@ class MainWindow(QMainWindow):
             from core.titan_modes import TITAN_ORDER, get_titan
             entries += [(f"Titan: {get_titan(t).name}, {get_titan(t).role}",
                          lambda t=t: self._titan_btn._select_titan(t)) for t in TITAN_ORDER]
+        except Exception:
+            pass
+        try:
+            from core import routines
+            entries += [(f"Routine: {n}", n, "; ".join(s)) for n, s in routines.load().items()]
         except Exception:
             pass
         entries += [(f"Setting: {s.label}", lambda s=s: self._open_setting(s), s.words)
@@ -12792,6 +12848,16 @@ class MainWindow(QMainWindow):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self._toggle_visibility_from_tray()
 
+    def notify(self, title: str, text: str) -> None:
+        """A desktop notification, for when BT's window is not in view."""
+        if self._tray_icon is not None:
+            self._tray_icon.showMessage(f"BT-7274: {title}", text, self.windowIcon(), 15_000)
+
+    def show_update(self, version: str, page: str) -> None:
+        self._update_btn.setText(f"Version {version} is out")
+        self._update_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(page)))
+        self._update_btn.show()
+
     def _toggle_visibility_from_tray(self):
         if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
             self.hide()
@@ -12875,7 +12941,6 @@ class MainWindow(QMainWindow):
     def _on_hotkey_status(self, scope: str, detail: str) -> None:
         """Runs on the portal thread, so only thread-safe things here."""
         self._set_hotkey_health(scope, detail)
-        self._log_sig.emit(f"SYS: Summon hotkey {detail}")
 
     def _on_show_bt_hotkey(self) -> None:
         now = time.monotonic()
@@ -13749,6 +13814,10 @@ class BTUI:
         self._app.setStyle("Fusion")
         apply_app_identity(self._app)
         self._app.setPalette(_dark_palette())
+        self._app.setStyleSheet(      # an empty box is invisible on this dark window without an edge
+            "QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #6ba3b8; border-radius: 3px; "
+            "background: #01070e; } QCheckBox::indicator:checked { background: #00e5ff; border-color: #00e5ff; "
+            "} QCheckBox::indicator:checked:disabled { background: #4a788c; }")
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)
         if splash is not None:
@@ -13778,6 +13847,15 @@ class BTUI:
     @on_text_command.setter
     def on_text_command(self, cb):
         self._win.on_text_command = cb
+
+    def notify(self, title: str, text: str) -> None:
+        self._win._run_sig.emit(lambda: self._win.notify(title, text))
+
+    def show_update(self, version: str, page: str) -> None:
+        self._win._run_sig.emit(lambda: self._win.show_update(version, page))
+
+    def switch_titan(self, titan_id: str) -> None:
+        self._win._run_sig.emit(lambda: self._win._titan_btn._select_titan(titan_id))
 
     @property
     def on_rich_command(self):

@@ -11,6 +11,7 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from core.chat_view import _set_style
+from core.version import __version__
 
 SAY = (
     ("Look and explain", "“What's on my screen?”  “Explain this error.”"),
@@ -25,7 +26,7 @@ SAY = (
 _SHORTCUTS = (
     ("F1", "This help"),
     ("Ctrl+K", "Find any action, setting, skill or recent message"),
-    ("Esc", "Stop BT talking or working"),
+    ("Esc", "Stop BT talking or working (or just talk, when that is on in Settings)"),
     ("F4  or  Alt+Shift+M", "Microphone on or off"),
     ("Ctrl+Space (hold)", "Push to talk, when it is on in Settings"),
     ("Ctrl+B", "Show or hide the side panels"),
@@ -56,7 +57,7 @@ class HelpOverlay(QWidget):
         lay.setContentsMargins(18, 12, 18, 14)
         lay.setSpacing(8)
         top = QHBoxLayout()
-        top.addWidget(self._text("HELP", "#ffffff", 12, True))
+        top.addWidget(self._text(f"HELP  ·  BT-7274 {__version__}", "#ffffff", 12, True))
         top.addStretch()
         x = QPushButton("✕")
         x.setCursor(Qt.CursorShape.PointingHandCursor)

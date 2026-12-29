@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import threading
+import time
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -53,6 +54,9 @@ DEFAULT_SCENES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+# What BT may switch. Locks, covers, alarms and the like stay out of reach.
+SAFE_DOMAINS = ("light", "switch", "fan", "media_player", "scene", "input_boolean")
+
 _PCT_RE = re.compile(r"\b(\d{1,3})\s*%")
 _ACTION_RE = re.compile(r"\b(turn\s+on|turn\s+off|dim|brighten|set|toggle|switch\s+on|switch\s+off)\b", re.I)
 
@@ -80,7 +84,7 @@ def parse_habitat_intent(text: str, aliases: Optional[dict[str, str]] = None) ->
     m_sc = re.search(r"\b(focus|gaming|standby|overwatch)\s+(?:room|scene|lights?)\b", low)
     if m_sc:
         scene_name = m_sc.group(1).lower()
-        return HabitatCommand(domain="scene", service="turn_on", entity_id=f"scene.{scene_name}", payload={"scene": scene_name})
+        return HabitatCommand(domain="scene", service="turn_on", entity_id=f"scene.{scene_name}", payload={"entity_id": f"scene.{scene_name}"})
 
     m_act = _ACTION_RE.search(low)
     if not m_act:
@@ -151,6 +155,9 @@ class HabitatIoTBridge:
                 dry_run=True,
                 message=f"[{mode}] {cmd.domain}.{cmd.service} -> {cmd.entity_id} {cmd.payload}",
             )
+        if cmd.domain not in SAFE_DOMAINS:
+            return HabitatResult(False, cmd, False, f"BT does not control '{cmd.domain}' devices. It can switch: "
+                                 + ", ".join(SAFE_DOMAINS) + ".")
         url = f"{self._base_url}/api/services/{cmd.domain}/{cmd.service}"
         headers = {
             "Authorization": f"Bearer {self._token}",
@@ -176,10 +183,64 @@ class HabitatIoTBridge:
             log.debug("Habitat IoT call failed: %s", exc)
             return HabitatResult(ok=False, command=cmd, dry_run=False, message=f"IoT error: {exc}")
 
+    def configure(self, base_url: str, token: str) -> None:
+        with self._lock:
+            base_url = str(base_url or "").strip().rstrip("/")
+            if (base_url, token) != (self._base_url, self._token):
+                self._base_url, self._token = base_url, token
+                self._devices = None
+
+    def devices(self) -> dict[str, str]:
+        """entity id -> friendly name of everything BT may switch, from Home Assistant."""
+        with self._lock:
+            known = getattr(self, "_devices", None)
+            if known and time.monotonic() - known[0] < 60:
+                return known[1]
+        req = urllib.request.Request(f"{self._base_url}/api/states",
+                                     headers={"Authorization": f"Bearer {self._token}"})
+        with urllib.request.urlopen(req, timeout=4.0) as r:
+            states = json.loads(r.read().decode("utf-8", errors="replace"))
+        found = {str(s["entity_id"]): str((s.get("attributes") or {}).get("friendly_name") or s["entity_id"])
+                 for s in states if str(s.get("entity_id", "")).split(".")[0] in SAFE_DOMAINS}
+        with self._lock:
+            self._devices = (time.monotonic(), found)
+        return found
+
+    def _match_device(self, cmd: HabitatCommand) -> HabitatCommand | HabitatResult:
+        """Swap the guessed entity id for the real device with that name."""
+        try:
+            devices = self.devices()
+        except Exception as exc:
+            return HabitatResult(False, cmd, False, f"Could not reach Home Assistant: {exc}")
+        if cmd.entity_id in devices:
+            return cmd
+        want = set(cmd.entity_id.split(".", 1)[1].split("_"))
+        if cmd.domain == "scene":
+            devices = {e: n for e, n in devices.items() if e.startswith("scene.")}
+        hits = [e for e, n in devices.items()
+                if want <= set(re.sub(r"[^a-z0-9]+", " ", f"{n} {e.split('.', 1)[1]}".lower()).split())]
+        if len(hits) != 1:
+            names = ", ".join(sorted(devices[e] for e in (hits or devices))[:12]) or "none"
+            why = "Several devices match" if hits else "No device has that name"
+            return HabitatResult(False, cmd, False, f"{why}. Devices: {names}.")
+        domain = hits[0].split(".")[0]
+        payload = {**cmd.payload, "entity_id": hits[0]}
+        if domain != "light":
+            payload.pop("brightness_pct", None)
+        return HabitatCommand(domain, cmd.service, hits[0], payload)
+
     def run_text_command(self, text: str, *, dry_run: bool = False) -> Optional[HabitatResult]:
         cmd = parse_habitat_intent(text, aliases=self._aliases)
         if cmd is None:
             return None
+        if not dry_run and not self.configured:
+            return HabitatResult(False, cmd, False, "Smart home is not set up. Add the Home Assistant address and "
+                                 "token in Settings, System, Titans, notes, smart home.")
+        if not dry_run and self._http_poster is None:
+            match = self._match_device(cmd)
+            if isinstance(match, HabitatResult):
+                return match
+            cmd = match
         return self.execute(cmd, dry_run=dry_run)
 
     def run_scene(self, scene_name: str, *, dry_run: bool = False) -> list[HabitatResult]:
@@ -201,6 +262,14 @@ def get_habitat_bridge() -> HabitatIoTBridge:
     with _HAB_LOCK:
         if _DEFAULT_HABITAT is None:
             _DEFAULT_HABITAT = HabitatIoTBridge()
+        try:        # the address and token saved in Settings; the environment wins
+            from core.bt_suite_tab import load_bt_suite_prefs
+            from core.secrets_store import get_secret
+            _DEFAULT_HABITAT.configure(
+                os.getenv("BT_HA_URL", "") or str(load_bt_suite_prefs().get("ha_url") or ""),
+                os.getenv("BT_HA_TOKEN", "") or get_secret("ha_token"))
+        except Exception as exc:
+            log.debug("Smart home settings not read: %s", exc)
         return _DEFAULT_HABITAT
 
 

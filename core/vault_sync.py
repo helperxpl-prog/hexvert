@@ -25,6 +25,13 @@ def _default_vault_dir() -> Path:
     if env:
         return Path(env)
     try:
+        from core.bt_suite_tab import load_bt_suite_prefs
+        saved = str(load_bt_suite_prefs().get("vault_dir") or "").strip()
+        if saved and Path(saved).is_dir():
+            return Path(saved)
+    except Exception:
+        pass
+    try:
         from core.paths import get_data_dir
         return Path(get_data_dir()) / "vault"
     except Exception:
@@ -170,7 +177,7 @@ _VAULT_LOCK = threading.Lock()
 def get_vault_sync() -> VaultSync:
     global _DEFAULT_VAULT
     with _VAULT_LOCK:
-        if _DEFAULT_VAULT is None:
+        if _DEFAULT_VAULT is None or _DEFAULT_VAULT.root != _default_vault_dir().resolve():
             _DEFAULT_VAULT = VaultSync()
         return _DEFAULT_VAULT
 

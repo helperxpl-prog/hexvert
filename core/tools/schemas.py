@@ -14,6 +14,15 @@ from core.ai_router import to_openai_tools as _router_to_openai_tools
 
 _SKETCH_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 
+# Tools the AI is offered from this module, on top of actions/ and plugins/.
+AI_TOOLS = (
+    "list_available_skills", "load_skill", "create_skill",
+    "add_task", "list_tasks", "complete_task", "snooze_task", "delete_task",
+    "calendar_list", "calendar_add", "vault_note", "search_documents",
+    "routine", "habitat_control", "notification_digest",
+    "arduino_list_boards", "arduino_compile_and_upload",
+)
+
 TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "arduino_list_boards": {
         "name": "arduino_list_boards",
@@ -200,12 +209,12 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "add_task": {
         "name": "add_task",
-        "description": "Add a local task or reminder to BT-7274's SQLite To-Do list.",
+        "description": "Add something to the user's to-do list, optionally with a time to be reminded. For a plain one-off alarm with nothing to tick off, use the reminder tool instead.",
         "parameters": {
             "type": "object",
             "properties": {
                 "title": {"type": "string", "description": "Short task title."},
-                "due_at": {"type": "string", "description": "Optional ISO timestamp for reminder."},
+                "due_at": {"type": "string", "description": "When to remind: local ISO time, no time zone (2026-01-31T18:30)."},
                 "priority": {"type": "string", "enum": ["low", "normal", "high", "critical"], "default": "normal"},
                 "recurrence": {"type": "string", "description": "none, daily, weekdays, weekly, monthly, or custom (e.g. 'every 3d').", "default": "none"},
                 "tags": {"type": "array", "items": {"type": "string"}, "default": []},
@@ -217,7 +226,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "list_tasks": {
         "name": "list_tasks",
-        "description": "List tasks from BT-7274's SQLite To-Do list.",
+        "description": "Read the user's to-do list.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -256,7 +265,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "delete_task": {
         "name": "delete_task",
-        "description": "Delete a task permanently from the To-Do list.",
+        "description": "Delete a task from the to-do list. To tick one off, use complete_task.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -266,9 +275,39 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
+    "search_documents": {
+        "name": "search_documents",
+        "description": "Find passages in the user's own documents and notes on this computer (PDF, text, Markdown, code, CSV), with file name and page.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "What to look for."},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+    "routine": {
+        "name": "routine",
+        "description": (
+            "Run, list, save or delete a routine: one phrase that does several things, such as 'study mode'. "
+            "Each step is one line: open <app>; web <address>; timer <minutes>; timer off; silence on; silence off; "
+            "volume <0-100>; titan <name>; lights <what to do>; say <words>. Saving replaces a routine of the same name."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["run", "list", "save", "delete"], "default": "run"},
+                "name": {"type": "string", "default": ""},
+                "steps": {"type": "array", "items": {"type": "string"}, "description": "Only for save.", "default": []},
+            },
+            "required": ["action"],
+            "additionalProperties": False,
+        },
+    },
     "calendar_list": {
         "name": "calendar_list",
-        "description": "List upcoming local calendar events and schedule conflicts.",
+        "description": "Read BT's own calendar for the next days (1 = today). It is not connected to Google or Outlook calendars.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -279,7 +318,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "calendar_add": {
         "name": "calendar_add",
-        "description": "Add an event to the local ICS calendar.",
+        "description": "Add an event to BT's own calendar on this computer.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -294,12 +333,12 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "habitat_control": {
         "name": "habitat_control",
-        "description": "Control smart home lights/switches/scenes via Home Assistant (supports dry-run).",
+        "description": "Switch smart home lights, plugs, fans, speakers and scenes through Home Assistant. Begin with the action: 'turn on desk lamp', 'turn off fan', 'dim bedroom light to 30%'.",
         "parameters": {
             "type": "object",
             "properties": {
                 "command": {"type": "string", "description": "Natural smart home command, e.g. 'dim desk lamp to 30%'."},
-                "dry_run": {"type": "boolean", "default": True},
+                "dry_run": {"type": "boolean", "description": "Only say what would happen.", "default": False},
             },
             "required": ["command"],
             "additionalProperties": False,
@@ -307,7 +346,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "vault_note": {
         "name": "vault_note",
-        "description": "Append to daily Markdown/Obsidian vault note or search vault notes.",
+        "description": "Write a line in today's note (action daily) or search the user's notes (action search).",
         "parameters": {
             "type": "object",
             "properties": {
@@ -333,7 +372,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "notification_digest": {
         "name": "notification_digest",
-        "description": "Summarize missed OS notifications buffered by Notification Radar.",
+        "description": "What the user missed: desktop notifications since they last asked.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -518,6 +557,11 @@ def validate_tool_args(tool_name: str, args: Any) -> tuple[bool, dict[str, Any],
         if prop_name in raw_args:
             val = raw_args[prop_name]
             expected_type = prop_schema.get("type")
+            # Models send 10.0 for 10, and 3 for the text "3".
+            if expected_type == "integer" and isinstance(val, float) and val.is_integer():
+                val = int(val)
+            elif expected_type == "string" and isinstance(val, (int, float)) and not isinstance(val, bool):
+                val = str(int(val)) if float(val).is_integer() else str(val)
             allowed_types = expected_type if isinstance(expected_type, list) else ([expected_type] if expected_type else [])
             if allowed_types and not any(_matches_type(val, t) for t in allowed_types):
                 return (
@@ -554,6 +598,7 @@ def validate_tool_args(tool_name: str, args: Any) -> tuple[bool, dict[str, Any],
 
 
 __all__ = [
+    "AI_TOOLS",
     "TOOL_SCHEMAS",
     "get_tool_schema",
     "sanitize_sketch_name",

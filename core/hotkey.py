@@ -114,13 +114,33 @@ def normalize_qt_hotkey(chord_str: str = DEFAULT_GLOBAL_HOTKEY) -> str:
     return "+".join([mod_labels[m] for m in mods] + [key_label])
 
 
+def kwin_shares_keys(mods: list[str]) -> bool:
+    """Whether KDE Plasma lets X11 programs hear this chord while a Wayland window
+    has focus, which makes an ordinary X11 grab work everywhere. Plasma does so by
+    default for anything held with Ctrl, Alt or Meta (System Settings, Legacy X11
+    App Support)."""
+    import configparser
+    import os
+    if "kde" not in os.environ.get("XDG_CURRENT_DESKTOP", "").lower() or not {"ctrl", "alt", "meta"} & set(mods):
+        return False
+    cfg = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        cfg.read(os.path.join(home, "kwinrc"), encoding="utf-8")
+        choice = cfg.get("Xwayland", "XwaylandEavesdrops", fallback="Combinations")
+    except (configparser.Error, UnicodeDecodeError):
+        choice = "Combinations"
+    return choice in ("Combinations", "All")
+
+
 class GlobalHotkeyManager:
     """
     Cross-platform global hotkey manager to summon/toggle the BT-7274 HUD.
 
     - Windows: native Win32 `RegisterHotKey` message loop on a daemon thread.
     - Linux X11: native `python3-xlib` `XGrabKey` on the root window.
-    - Linux Wayland: the desktop's GlobalShortcuts portal (see
+    - KDE Plasma on Wayland: the same X11 grab, which Plasma feeds by default.
+    - Other Wayland desktops: the desktop's GlobalShortcuts portal (see
       `core/portal_shortcuts.py`). It answers later, through `on_status`; until
       then, or if the user declines, the scope is an honest `'wayland_fallback'`
       and the Qt window shortcut & system tray carry invocation.
@@ -182,11 +202,19 @@ class GlobalHotkeyManager:
                 or bool(os.environ.get("WAYLAND_DISPLAY"))
             )
             has_display = bool(os.environ.get("DISPLAY"))
+            ok, msg = self._start_x11() if has_display else (False, "")
+            shared = ok and is_wayland and kwin_shares_keys(parse_hotkey_chord(self._chord)[0])
             if is_wayland and self._name:
-                self._start_portal()
+                if shared:
+                    self._leave_portal()    # nothing to ask the desktop for
+                else:
+                    self._start_portal()
             if has_display:
-                ok, msg = self._start_x11()
                 if ok:
+                    if shared:
+                        self._scope = "global"
+                        self._status_msg = f"{self._chord}: works everywhere on this desktop"
+                        return self._scope, self._status_msg
                     if is_wayland:
                         self._scope = "wayland_fallback"
                         self._status_msg = (
@@ -221,6 +249,14 @@ class GlobalHotkeyManager:
             from core.portal_shortcuts import get_portal
             get_portal().want(self._name, self._description, self._chord,
                               self._fire, self._on_portal_status)
+        except Exception:
+            pass
+
+    def _leave_portal(self) -> None:
+        """Changing the hotkey may move it from the portal to a plain grab."""
+        try:
+            from core.portal_shortcuts import get_portal
+            get_portal().forget(self._name)
         except Exception:
             pass
 

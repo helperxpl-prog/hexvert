@@ -115,5 +115,34 @@ class PortalFlowTests(unittest.TestCase):
         self.assertTrue(self.status[-1][0])
 
 
+class PlasmaKeysTest(unittest.TestCase):
+    """On Plasma a plain X11 grab already works everywhere, so nothing is asked."""
+
+    def _hotkey(self, kwinrc="", desktop="KDE"):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from core import hotkey
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "kwinrc").write_text(kwinrc)
+            env = {"XDG_CURRENT_DESKTOP": desktop, "XDG_CONFIG_HOME": tmp, "WAYLAND_DISPLAY": "w", "DISPLAY": ":0"}
+            mgr = hotkey.GlobalHotkeyManager(lambda: None, "Alt+Shift+B", name="summon")
+            with mock.patch.dict("os.environ", env), mock.patch("platform.system", return_value="Linux"), \
+                    mock.patch.object(mgr, "_start_x11", return_value=(True, "")), \
+                    mock.patch.object(mgr, "_leave_portal"), mock.patch.object(mgr, "_start_portal") as ask:
+                scope, text = mgr.start()
+            return scope, text, ask.called
+
+    def test_default_plasma_is_global_without_a_question(self):
+        scope, text, asked = self._hotkey("[Xwayland]\nScale=1\n")
+        self.assertEqual((scope, asked), ("global", False))
+        self.assertIn("works everywhere", text)
+
+    def test_other_setups_still_use_the_portal(self):
+        for args in (("[Xwayland]\nXwaylandEavesdrops=None\n",), ("", "GNOME")):
+            scope, _text, asked = self._hotkey(*args)
+            self.assertEqual((scope, asked), ("wayland_fallback", True))
+
+
 if __name__ == "__main__":
     unittest.main()

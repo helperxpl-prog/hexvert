@@ -89,7 +89,7 @@ MODE_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "screen_process", "dev_agent", "save_memory", "recall_memory",
     },
     MODE_STUDY: {
-        "web_search", "read_document", "file_processor", "create_docx",
+        "web_search", "read_document", "file_processor", "create_docx", "search_documents", "vault_note",
         "screen_process", "type_into_active_app", "save_memory", "recall_memory",
     },
     MODE_TERMINAL: {
@@ -107,6 +107,8 @@ MODE_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "send_message", "browser_control", "protocol_control", "system_status",
         "type_into_active_app", "open_in_default_app", "code_helper",
         "computer_settings", "screen_process", "save_memory", "recall_memory",
+        "snooze_task", "delete_task", "calendar_list", "calendar_add", "vault_note",
+        "search_documents", "habitat_control", "notification_digest",
     },
 }
 
@@ -207,7 +209,9 @@ def filter_tools_for_mode(all_decls: list[dict[str, Any]], mode: str) -> list[di
     allow = MODE_TOOL_ALLOWLIST.get(mode)
     if not allow:
         return all_decls
-    always_skill_tools = {"list_available_skills", "load_skill", "create_skill"}
+    # Asked for in the middle of anything: skills, the to-do list and routines.
+    always_skill_tools = {"list_available_skills", "load_skill", "create_skill",
+                          "add_task", "list_tasks", "complete_task", "routine"}
     filtered = [
         d for d in all_decls
         if str(d.get("name") or "") in allow or str(d.get("name") or "") in always_skill_tools

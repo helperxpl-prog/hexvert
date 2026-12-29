@@ -2,7 +2,7 @@
 ; Packages standalone Windows executable distribution into a single Setup.exe
 
 #define MyAppName "BT-7274"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "SRS Vanguard"
 #define MyAppExeName "BT-7274.exe"
 #define MyAppIcon "config\bt-7274.ico"
