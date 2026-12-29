@@ -199,8 +199,10 @@ class TestTrueTitanSwitching(unittest.TestCase):
         # Chat log recognizes all 8 Titan sender prefixes & thread-safe BTUI switch exists
         ui_src = (REPO_ROOT / "ui.py").read_text(encoding="utf-8")
         self.assertIn("_titan_switch_sig", ui_src)
-        self.assertIn('"northstar:"', ui_src)
-        self.assertIn('"scorch:"', ui_src)
+        from core.chat_view import classify
+        from core.titan_modes import TITAN_LOADOUTS
+        for ch in TITAN_LOADOUTS.values():
+            self.assertEqual(classify(f"{ch.hud_name}: ready"), ("ai", ch.hud_name, "ready"))
 
 
 class TestAdaptiveMemoryEngine(unittest.TestCase):
