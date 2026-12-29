@@ -1,548 +1,263 @@
-#computer_control.py
-import io
-import json
-import platform
+"""actions/computer_control.py — Mouse, keyboard and clipboard, step by step."""
+from __future__ import annotations
+
 import re
+import secrets
 import string
-import subprocess
-import sys
-
-if platform.system() == "Windows":
-    _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW}
-else:
-    _WIN_HIDE: dict = {}
 import time
-import random
-import shutil
+from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
-try:
-    from core import desktop_input as pyautogui
-    pyautogui.FAILSAFE = True
-    pyautogui.PAUSE    = 0.005
-    _PYAUTOGUI = True
-except ImportError:
-    _PYAUTOGUI = False
+from core import keyboard
+from core.platform import get_platform_adapter
+from core.tool_host import ToolError
+from core.user_folders import allowed, find_path, folder
 
-try:
-    import pyperclip
-    _PYPERCLIP = True
-except ImportError:
-    _PYPERCLIP = False
 
-from core.paths import get_api_keys_path, get_memory_path, get_project_root
+def _mouse():
+    from core import desktop_input
+    if not desktop_input.available():
+        raise ToolError("The mouse cannot be moved on this desktop.")
+    return desktop_input
 
-_BASE         = get_project_root()
-_CONFIG_PATH  = get_api_keys_path()
-_MEMORY_PATH  = get_memory_path()
 
-def _load_config() -> dict:
+# ── Mouse ────────────────────────────────────────────────────────────────────
+
+def _point(p: dict, x: str = "x", y: str = "y") -> tuple[int, int]:
     try:
-        return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-def _get_os() -> str:
-    return {"Windows": "windows", "Darwin": "mac", "Linux": "linux"}.get(
-        platform.system(), "linux"
-    )
-
-
-def _get_api_key() -> str:
-    return _load_config().get("gemini_api_key", "")
-
-_SAFE_SCREENSHOT_ROOTS = (
-    Path.home(),
-)
-
-def _safe_screenshot_path(requested: str | None) -> Path:
-    fallback = Path.home() / "Desktop" / "hexvert_screenshot.png"
-    if not requested:
-        return fallback
-    try:
-        p = Path(requested).expanduser().resolve()
-        for root in _SAFE_SCREENSHOT_ROOTS:
-            if p.is_relative_to(root.resolve()):
-                p.parent.mkdir(parents=True, exist_ok=True)
-                return p
-    except Exception:
-        pass
-    return fallback
-
-def _require_pyautogui():
-    if not _PYAUTOGUI:
-        raise RuntimeError("PyAutoGUI not installed. Run: pip install pyautogui")
-
-_FIRST_NAMES = [
-    "Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Drew", "Quinn",
-    "Avery", "Blake", "Cameron", "Dakota", "Emerson", "Finley", "Harper",
-]
-_LAST_NAMES = [
-    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller",
-    "Davis", "Wilson", "Moore", "Taylor", "Anderson", "Thomas", "Jackson",
-]
-_DOMAINS = ["gmail.com", "yahoo.com", "outlook.com", "proton.me", "mail.com"]
-
-
-def _random_data(data_type: str) -> str:
-    dt = data_type.lower().strip()
-
-    if dt == "first_name":
-        return random.choice(_FIRST_NAMES)
-
-    if dt == "last_name":
-        return random.choice(_LAST_NAMES)
-
-    if dt == "name":
-        return f"{random.choice(_FIRST_NAMES)} {random.choice(_LAST_NAMES)}"
-
-    if dt == "email":
-        first = random.choice(_FIRST_NAMES).lower()
-        last  = random.choice(_LAST_NAMES).lower()
-        num   = random.randint(10, 999)
-        return f"{first}.{last}{num}@{random.choice(_DOMAINS)}"
-
-    if dt == "username":
-        return f"{random.choice(_FIRST_NAMES).lower()}{random.randint(100, 9999)}"
-
-    if dt == "password":
-        chars = string.ascii_letters + string.digits + "!@#$%"
-        raw   = (
-            random.choice(string.ascii_uppercase)
-            + random.choice(string.digits)
-            + random.choice("!@#$%")
-            + "".join(random.choices(chars, k=9))
-        )
-        return "".join(random.sample(raw, len(raw)))
-
-    if dt == "phone":
-        return f"+1{random.randint(200,999)}{random.randint(1_000_000, 9_999_999)}"
-
-    if dt == "birthday":
-        y = random.randint(1980, 2000)
-        m = random.randint(1, 12)
-        d = random.randint(1, 28)
-        return f"{m:02d}/{d:02d}/{y}"
-
-    if dt == "address":
-        num    = random.randint(100, 9999)
-        street = random.choice(["Main St", "Oak Ave", "Park Blvd", "Elm St", "Cedar Ln"])
-        return f"{num} {street}"
-
-    if dt == "zip_code":
-        return str(random.randint(10000, 99999))
-
-    if dt == "city":
-        return random.choice(["New York", "Los Angeles", "Chicago", "Houston", "Phoenix"])
-
-    return f"random_{data_type}_{random.randint(1000, 9999)}"
-
-def _user_profile() -> dict:
-    """Read identity fields from long-term memory."""
-    try:
-        if _MEMORY_PATH.exists():
-            data     = json.loads(_MEMORY_PATH.read_text(encoding="utf-8"))
-            identity = data.get("identity", {})
-            return {k: v.get("value", "") for k, v in identity.items()}
-    except Exception:
-        pass
-    return {}
-
-def _fast_type_direct(text: str) -> None:
-    if not text:
-        return
-    if platform.system() == "Linux" and shutil.which("ydotool"):
-        try:
-            res = subprocess.run(
-                ["ydotool", "type", "-d", "1", "-H", "1", "--", text],
-                capture_output=True, timeout=5
-            )
-            if res.returncode == 0:
-                return
-        except Exception:
-            pass
-
-    _require_pyautogui()
-    old_pause = pyautogui.PAUSE
-    try:
-        pyautogui.PAUSE = 0.002
-        pyautogui.write(text, interval=0.001)
-    finally:
-        pyautogui.PAUSE = old_pause
-
-
-def _type(text: str, interval: float = 0.001) -> str:
-    _require_pyautogui()
-    time.sleep(0.04)
-    _fast_type_direct(text)
-    return f"Typed: {text[:60]}{'…' if len(text) > 60 else ''}"
-
-
-def _smart_type(text: str, clear_first: bool = True) -> str:
-    _require_pyautogui()
-    if clear_first:
-        _clear_field()
-        time.sleep(0.04)
-
-    _fast_type_direct(text)
-    return f"Smart-typed: {text[:60]}{'…' if len(text) > 60 else ''}"
-
-
-def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
-    _require_pyautogui()
-    if x is not None and y is not None:
-        pyautogui.click(x, y, button=button, clicks=clicks)
-        return f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
-    pyautogui.click(button=button, clicks=clicks)
-    return f"Clicked at current position [{button}]"
-
-
-def _hotkey(*keys) -> str:
-    _require_pyautogui()
-    pyautogui.hotkey(*keys)
-    return f"Hotkey: {'+'.join(keys)}"
-
-
-def _press(key: str) -> str:
-    _require_pyautogui()
-    pyautogui.press(key)
-    return f"Pressed: {key}"
-
-
-def _scroll(direction: str = "down", amount: int = 3) -> str:
-    _require_pyautogui()
-    vertical   = direction in ("up", "down")
-    clicks     = amount if direction in ("up", "right") else -amount
-    pyautogui.scroll(clicks) if vertical else pyautogui.hscroll(clicks)
-    return f"Scrolled {direction} ×{amount}"
-
-
-def _move(x: int, y: int, duration: float = 0.3) -> str:
-    _require_pyautogui()
-    pyautogui.moveTo(x, y, duration=duration)
-    return f"Mouse → ({x}, {y})"
-
-
-def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.5) -> str:
-    _require_pyautogui()
-    pyautogui.moveTo(x1, y1, duration=0.2)
-    pyautogui.dragTo(x2, y2, duration=duration, button="left")
-    return f"Dragged ({x1},{y1}) → ({x2},{y2})"
-
-
-def _clipboard_get() -> str:
-    from core.platform import get_platform_adapter
-    return get_platform_adapter().get_clipboard_text()
-
-
-def _clipboard_paste(text: str) -> str:
-    from core.platform import get_platform_adapter
-    adapter = get_platform_adapter()
-    if adapter.set_clipboard_text(text):
-        time.sleep(0.08)
-        paste_key = "command" if _get_os() == "mac" else "ctrl"
-        if _PYAUTOGUI:
-            pyautogui.hotkey(paste_key, "v")
-        else:
-            adapter.send_keys(paste_key, "v")
-        return f"Pasted: {text[:60]}{'…' if len(text) > 60 else ''}"
-    return "Clipboard unavailable"
-
-
-def _screenshot(save_path: str | None = None) -> str:
-    _require_pyautogui()
-    path = _safe_screenshot_path(save_path)
-    img  = pyautogui.screenshot()
-    img.save(str(path))
-    return f"Screenshot saved: {path}"
-
-
-def _clear_field() -> str:
-    _require_pyautogui()
-    select_key = "command" if _get_os() == "mac" else "ctrl"
-    pyautogui.hotkey(select_key, "a")
-    time.sleep(0.1)
-    pyautogui.press("delete")
-    return "Field cleared"
-
-def _focus_window(title: str) -> str:
-    from core.platform import get_platform_adapter
-    res = get_platform_adapter().window_action("focus", target=title)
-    return res.message
-
-def _screen_find(description: str) -> tuple[int, int] | None:
-    api_key = _get_api_key()
-    if not api_key:
-        print("[ComputerControl] ⚠️ No API key for screen_find")
-        return None
-
-    try:
-        from google import genai
-        from google.genai import types as gtypes
-
-        _require_pyautogui()
-        w, h  = pyautogui.size()
-        img   = pyautogui.screenshot()
-        buf   = io.BytesIO()
-        img.save(buf, format="PNG")
-        image_bytes = buf.getvalue()
-
-        prompt = (
-            f"This is a screenshot of a {w}×{h} pixel screen. "
-            f"Locate the UI element described as: '{description}'. "
-            f"Reply with ONLY the center coordinates as: x,y "
-            f"If the element is not visible, reply: NOT_FOUND"
-        )
-
-        from core import gemini
-        response = gemini.call(
-            [gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"), prompt],
-            tier=gemini.FAST, timeout_ms=20_000,
-        )
-        if response is None:
-            return None
-
-        text = (response.text or "").strip()
-        if "NOT_FOUND" in text.upper():
-            return None
-
-        match = re.search(r"(\d+)\s*,\s*(\d+)", text)
-        if match:
-            return int(match.group(1)), int(match.group(2))
-
-    except Exception as e:
-        print(f"[ComputerControl] ⚠️ screen_find failed: {e}")
-
-    return None
-
-def computer_control(
-    parameters: dict,
-    response=None,
-    player=None,
-    session_memory=None,
-) -> str:
-    """
-    Dispatch table for all computer control actions.
-
-    parameters keys (all optional unless noted):
-      action        : (required) one of the actions listed below
-      text          : text to type or paste
-      x, y          : screen coordinates
-      button        : 'left' | 'right' (default: left)
-      keys          : hotkey string, e.g. 'ctrl+c'
-      key           : single key name, e.g. 'enter'
-      direction     : 'up' | 'down' | 'left' | 'right'
-      amount        : scroll amount (default: 3)
-      seconds       : wait duration
-      title         : window title fragment for focus_window
-      description   : natural-language element description for screen_find/click
-      type          : data type for random_data
-      field         : memory field name for user_data
-      clear_first   : bool, clear field before typing (default: true)
-      path          : save path for screenshot (must be inside home dir)
-
-    Actions:
-      type          — type text at cursor
-      smart_type    — clear field + type (clipboard-backed)
-      click         — left click
-      double_click  — double left click
-      right_click   — right click
-      move          — move mouse
-      drag          — click-drag between two points
-      hotkey        — key combination
-      press         — single key
-      scroll        — scroll the wheel
-      copy          — read clipboard
-      paste         — write + paste clipboard
-      screenshot    — capture screen (safe path only)
-      wait          — sleep N seconds
-      clear_field   — select-all + delete
-      focus_window  — bring window to foreground
-      screen_find   — AI element finder (returns x,y)
-      screen_click  — AI element finder + click
-      random_data   — generate fake form data
-      user_data     — pull real data from memory
-    """
-    params = parameters or {}
-    action = params.get("action", "").lower().strip()
-
-    if not action:
-        return "No action specified for computer_control."
+        return int(float(p[x])), int(float(p[y]))
+    except (KeyError, TypeError, ValueError):
+        raise ToolError(f"Give {x} and {y}, or use screen_click with a description of what to click.") from None
 
+
+def _click(button: str = "left", clicks: int = 1) -> Callable[[dict], str]:
+    def go(p: dict) -> str:
+        which = str(p.get("button") or button)
+        where = () if p.get("x") is None and p.get("y") is None else _point(p)
+        _mouse().click(*where, button=which, clicks=clicks)
+        return f"{'Double-clicked' if clicks == 2 else 'Clicked'} the {which} button " + (
+            f"at {where[0]}, {where[1]}." if where else "where the pointer is.")
+    return go
+
+
+def _move(p: dict) -> str:
+    x, y = _point(p)
+    _mouse().moveTo(x, y, duration=0.2)
+    return f"The pointer is at {x}, {y}."
+
+
+def _drag(p: dict) -> str:
+    start, end = _point(p, "x1", "y1"), _point(p, "x2", "y2")
+    mouse = _mouse()
+    mouse.moveTo(*start, duration=0.2)
+    mouse.dragTo(*end, duration=0.5)
+    return f"Dragged from {start} to {end}."
+
+
+def _scroll(p: dict) -> str:
+    direction = str(p.get("direction") or "down").lower()
+    steps = max(1, min(100, int(p.get("amount") or 3)))
+    if direction not in ("up", "down", "left", "right"):
+        raise ToolError("Scroll up, down, left or right.")
+    sideways = direction in ("left", "right")
+    (_mouse().hscroll if sideways else _mouse().scroll)(steps if direction in ("up", "right") else -steps)
+    return f"Scrolled {direction} by {steps}."
+
+
+# ── Keyboard and clipboard ───────────────────────────────────────────────────
+
+def _type(p: dict) -> str:
+    text = str(p.get("text") or "")
+    if p.get("action") == "smart_type" and str(p.get("clear_first", True)).lower() not in ("false", "0", "no"):
+        _clear({})
+    keyboard.type_text(text)
+    return f"Typed {len(text)} characters into the program in front."
+
+
+def _clear(_p: dict) -> str:
+    keyboard.shortcut("ctrl+a")
+    keyboard.press("delete")
+    return "Emptied the field."
+
+
+def _keys(p: dict) -> str:
+    keys = p.get("keys") or p.get("key") or ("enter" if p.get("action") == "press" else "")
+    combo = "+".join(map(str, keys)) if isinstance(keys, (list, tuple)) else str(keys)
+    times = max(1, min(50, int(p.get("amount") or 1)))
+    keyboard.press(combo, times)
+    return f"Pressed {combo}{f' {times} times' if times > 1 else ''}."
+
+
+def _copy(_p: dict) -> str:
+    text = get_platform_adapter().get_clipboard_text()
+    return f"The clipboard holds:\n{text[:4000]}" if text else "The clipboard is empty."
+
+
+def _paste(p: dict) -> str:
+    if p.get("text"):
+        keyboard.paste_text(str(p["text"]))
+    else:
+        keyboard.shortcut("ctrl+v")
+    return "Pasted into the program in front."
+
+
+# ── Screen ───────────────────────────────────────────────────────────────────
+
+def save_screenshot(where: str = "") -> str:
+    name = f"Screenshot {datetime.now():%Y-%m-%d %H-%M-%S}.png"
+    path = allowed(find_path(where)) if where else folder("desktop") / name
+    if path.is_dir():
+        path = path / name
+    if path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+        path = path.with_name(path.name + ".png")
+    from io import BytesIO
+
+    from PIL import Image
+    data, _mime = get_platform_adapter().capture_screen("fullscreen")
+    if not data:
+        raise ToolError("The screen could not be captured.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.open(BytesIO(data)).convert("RGB").save(path)
+    return f"The screenshot is saved as {path}."
+
+
+def _locate(description: str) -> tuple[int, int]:
+    """Ask Gemini where something is on the screen; the answer is in screen pixels."""
+    if not description:
+        raise ToolError("Describe what to look for on the screen.")
+    from google.genai import types
+
+    from core import gemini
+    data, mime = get_platform_adapter().capture_screen("fullscreen")
+    if not data:
+        raise ToolError("The screen could not be captured.")
+    answer = gemini.text(
+        [types.Part.from_bytes(data=data, mime_type=mime),
+         f"Find this on the screenshot: {description}\n"
+         'Answer with JSON only: {"box_2d": [top, left, bottom, right]} with numbers from 0 to 1000, '
+         "or null if it is not there."],
+        tier=gemini.FAST, timeout_ms=20_000)
+    if not answer:
+        raise ToolError("Looking at the screen timed out. Try again.")
+    found = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", answer)
+    if not found:
+        raise ToolError(f"'{description}' is not visible on the screen right now.")
+    top, left, bottom, right = map(int, found.groups())
+    width, height = _mouse().size()
+    return round((left + right) / 2000 * width), round((top + bottom) / 2000 * height)
+
+
+def _screen_find(p: dict) -> str:
+    x, y = _locate(str(p.get("description") or ""))
+    return f"It is at x={x}, y={y}."
+
+
+def _screen_click(p: dict) -> str:
+    what = str(p.get("description") or "")
+    x, y = _locate(what)
+    _mouse().click(x, y)
+    return f"Clicked '{what}' at {x}, {y}. Use screen_process if you need to see what happened."
+
+
+def _focus(p: dict) -> str:
+    result = get_platform_adapter().window_action("focus", target=str(p.get("title") or ""))
+    if not result.ok:
+        raise ToolError(result.message)
+    return result.message
+
+
+def _wait(p: dict) -> str:
+    seconds = max(0.0, min(30.0, float(p.get("seconds") or 1)))
+    time.sleep(seconds)
+    return f"Waited {seconds:g} seconds."
+
+
+# ── Text for forms ───────────────────────────────────────────────────────────
+
+_FIRST = "Alma Bruno Chen Dalia Emil Farah Goran Hana Ivo Jun Kira Leon Mina Nils Olga Pia Ravi Sara Timo Uma".split()
+_LAST = "Adler Brandt Costa Diaz Eriksen Fischer Gupta Haas Ito Jansen Khan Lund Moreau Novak Okafor Patel Rossi".split()
+_CITIES = "Bergen Porto Leipzig Kyoto Pune Toronto Turin Austin Gdansk Perth".split()
+
+
+def _made_up(p: dict) -> str:
+    kind = str(p.get("type") or "name").strip().lower().replace(" ", "_")
+    pick, number = secrets.choice, lambda low, high: low + secrets.randbelow(high - low + 1)
+    first, last = pick(_FIRST), pick(_LAST)
+    if kind == "password":
+        sets = (string.ascii_lowercase, string.ascii_uppercase, string.digits, "!@#$%-_")
+        letters = [pick(s) for s in sets] + [pick("".join(sets)) for _ in range(12)]
+        secrets.SystemRandom().shuffle(letters)
+        return "".join(letters)
+    makers = {
+        "name": lambda: f"{first} {last}", "first_name": lambda: first, "last_name": lambda: last,
+        "username": lambda: f"{first}{last}{number(10, 999)}".lower(),
+        "email": lambda: f"{first}.{last}{number(10, 999)}@example.com".lower(),
+        "phone": lambda: f"+1 {number(201, 989)} 555 01{number(0, 99):02}",
+        "birthday": lambda: f"{number(1970, 2004)}-{number(1, 12):02}-{number(1, 28):02}",
+        "address": lambda: f"{number(1, 250)} {last} Street", "city": lambda: pick(_CITIES),
+        "zip_code": lambda: str(number(10000, 99999)),
+    }
+    if kind not in makers:
+        raise ToolError(f"Can make up: password, {', '.join(makers)}.")
+    return makers[kind]()
+
+
+def _about_user(p: dict) -> str:
+    from memory.memory_manager import load_memory
+    field = str(p.get("field") or "name").strip().lower()
+    entry = (load_memory().get("identity") or {}).get(field)
+    value = entry.get("value") if isinstance(entry, dict) else entry
+    if not value:
+        raise ToolError(f"The user's {field} is not stored. Ask them for it.")
+    return str(value)
+
+
+_DO: dict[str, Callable[[dict], str]] = {
+    "type": _type, "smart_type": _type, "press": _keys, "hotkey": _keys, "clear_field": _clear,
+    "click": _click(), "double_click": _click(clicks=2), "right_click": _click("right"), "move": _move, "drag": _drag,
+    "scroll": _scroll, "copy": _copy, "paste": _paste, "focus_window": _focus, "wait": _wait,
+    "screenshot": lambda p: save_screenshot(str(p.get("path") or "")), "screen_find": _screen_find,
+    "screen_click": _screen_click, "random_data": _made_up, "user_data": _about_user,
+}
+
+
+def computer_control(parameters: dict, player=None) -> str:
+    action = str(parameters.get("action") or "").strip().lower().replace(" ", "_")
+    action = {"left_click": "click", "type_text": "type", "press_key": "press"}.get(action, action)
+    if action not in _DO:
+        raise ToolError(f"There is no action '{action}'. Choose one of: {', '.join(_DO)}.")
     if player:
-        player.write_log(f"[Computer] {action}")
+        player.write_log(f"[Computer] {action.replace('_', ' ')}")
+    return _DO[action]({**parameters, "action": action})
 
-    print(f"[ComputerControl] ▶ {action}  {params}")
 
-    try:
-
-        if action == "type":
-            return _type(params.get("text", ""))
-
-        if action == "smart_type":
-            return _smart_type(
-                params.get("text", ""),
-                clear_first=params.get("clear_first", True),
-            )
-
-        if action in ("click", "left_click"):
-            return _click(params.get("x"), params.get("y"), "left", 1)
-
-        if action == "double_click":
-            return _click(params.get("x"), params.get("y"), "left", 2)
-
-        if action == "right_click":
-            return _click(params.get("x"), params.get("y"), "right", 1)
-
-        if action == "move":
-            return _move(int(params.get("x", 0)), int(params.get("y", 0)))
-
-        if action == "drag":
-            return _drag(
-                int(params.get("x1", 0)), int(params.get("y1", 0)),
-                int(params.get("x2", 0)), int(params.get("y2", 0)),
-            )
-
-        if action == "hotkey":
-            raw  = params.get("keys", "")
-            keys = [k.strip() for k in raw.split("+")] if isinstance(raw, str) else raw
-            return _hotkey(*keys)
-
-        if action == "press":
-            return _press(params.get("key", "enter"))
-
-        if action == "scroll":
-            return _scroll(
-                direction=params.get("direction", "down"),
-                amount=int(params.get("amount", 3)),
-            )
-
-        if action == "copy":
-            return _clipboard_get()
-
-        if action == "paste":
-            return _clipboard_paste(params.get("text", ""))
-
-        if action == "screenshot":
-            return _screenshot(params.get("path"))
-
-        if action == "screen_find":
-            coords = _screen_find(params.get("description", ""))
-            return f"{coords[0]},{coords[1]}" if coords else "NOT_FOUND"
-
-        if action == "screen_click":
-            desc   = params.get("description", "")
-            coords = _screen_find(desc)
-            if coords:
-                time.sleep(0.2)
-                _click(x=coords[0], y=coords[1])
-                return f"Clicked '{desc}' at {coords}"
-            return f"Element not found on screen: '{desc}'"
-
-        if action == "wait":
-            secs = float(params.get("seconds", 1.0))
-            secs = min(secs, 30.0)
-            time.sleep(secs)
-            return f"Waited {secs}s"
-
-        if action == "clear_field":
-            return _clear_field()
-
-        if action == "focus_window":
-            return _focus_window(params.get("title", ""))
-
-        if action == "random_data":
-            dt     = params.get("type", "name")
-            result = _random_data(dt)
-            print(f"[ComputerControl] 🎲 random {dt} → {result}")
-            return result
-
-        if action == "user_data":
-            field   = params.get("field", "name")
-            profile = _user_profile()
-            value   = profile.get(field, "")
-            if not value:
-                value = _random_data(field)
-                print(f"[ComputerControl] ⚠️ No '{field}' in memory, using random: {value}")
-            return value
-
-        return f"Unknown action: '{action}'"
-
-    except Exception as e:
-        print(f"[ComputerControl] ❌ {action}: {e}")
-        return f"computer_control '{action}' failed: {e}"
+def _number(text: str) -> dict:
+    return {"type": "INTEGER", "description": text}
 
 
 TOOL = {
     "name": "computer_control",
-    "description": "Direct computer control: type, click, hotkeys, scroll, move mouse, screenshots, find elements on screen.",
+    "description": "Works the mouse, keyboard and clipboard in the program in front: keys and shortcuts, typing, clicking "
+                   "something you describe, dragging, scrolling, screenshots to a file.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {
-                "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data"
-            },
-            "text": {
-                "type": "STRING",
-                "description": "Text to type or paste"
-            },
-            "x": {
-                "type": "INTEGER",
-                "description": "X coordinate"
-            },
-            "y": {
-                "type": "INTEGER",
-                "description": "Y coordinate"
-            },
-            "keys": {
-                "type": "STRING",
-                "description": "Key combination e.g. 'ctrl+c'"
-            },
-            "key": {
-                "type": "STRING",
-                "description": "Single key e.g. 'enter'"
-            },
-            "direction": {
-                "type": "STRING",
-                "description": "up | down | left | right"
-            },
-            "amount": {
-                "type": "INTEGER",
-                "description": "Scroll amount (default: 3)"
-            },
-            "seconds": {
-                "type": "NUMBER",
-                "description": "Seconds to wait"
-            },
-            "title": {
-                "type": "STRING",
-                "description": "Window title for focus_window"
-            },
-            "description": {
-                "type": "STRING",
-                "description": "Element description for screen_find/screen_click"
-            },
-            "type": {
-                "type": "STRING",
-                "description": "Data type for random_data"
-            },
-            "field": {
-                "type": "STRING",
-                "description": "Field for user_data: name|email|city"
-            },
-            "clear_first": {
-                "type": "BOOLEAN",
-                "description": "Clear field before typing (default: true)"
-            },
-            "path": {
-                "type": "STRING",
-                "description": "Save path for screenshot"
-            }
+            "action": {"type": "STRING", "enum": list(_DO)},
+            "text": {"type": "STRING", "description": "For type, smart_type (replaces what is there) and paste"},
+            "keys": {"type": "STRING", "description": "For hotkey or press, such as ctrl+n or enter"},
+            "amount": _number("How often to press, or how far to scroll"),
+            "description": {"type": "STRING", "description": "For screen_click and screen_find: what it looks like"},
+            "x": _number("For click and move"), "y": _number("For click and move"),
+            "x1": _number("For drag"), "y1": _number("For drag"), "x2": _number("For drag"), "y2": _number("For drag"),
+            "direction": {"type": "STRING", "enum": ["up", "down", "left", "right"]},
+            "title": {"type": "STRING", "description": "For focus_window"},
+            "seconds": {"type": "NUMBER", "description": "For wait"},
+            "path": {"type": "STRING", "description": "For screenshot; the desktop by default"},
+            "type": {"type": "STRING", "description": "For random_data: name, email, password, ..."},
+            "field": {"type": "STRING", "description": "For user_data: name, city, ..."},
         },
-        "required": [
-            "action"
-        ]
+        "required": ["action"],
     },
     "handler": computer_control,
 }

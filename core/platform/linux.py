@@ -53,7 +53,11 @@ _EVDEV_KEYS: dict[str, int] = {
     "alt": 56, "leftalt": 56,
     "space": 57,
     "slash": 53, "/": 53,
-    "f11": 87,
+    "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63, "f6": 64, "f7": 65, "f8": 66, "f9": 67, "f10": 68,
+    "f11": 87, "f12": 88,
+    "-": 12, "minus": 12, "=": 13, "equal": 13, "[": 26, "]": 27, ";": 39, "'": 40, "`": 41, "\\": 43,
+    ",": 51, "comma": 51, ".": 52, "period": 52, "capslock": 58, "insert": 110, "printscreen": 99, "menu": 127,
+    "altgr": 100, "rightctrl": 97, "rightshift": 54,
     "home": 102, "up": 103, "pageup": 104, "pgup": 104,
     "left": 105, "right": 106, "end": 107, "down": 108,
     "pagedown": 109, "pgdn": 109, "delete": 111,
@@ -1263,8 +1267,6 @@ class LinuxPlatformAdapter(PlatformAdapter):
             for k in flat:
                 if k in _EVDEV_KEYS:
                     codes.append(_EVDEV_KEYS[k])
-                elif k.isdigit():
-                    codes.append(int(k))
             if len(codes) == len(flat):
                 seq = [f"{c}:1" for c in codes] + [f"{c}:0" for c in reversed(codes)]
                 ok, out = self._run(["ydotool", "key", *seq], timeout=2.5, env=self._ydotool_env())
@@ -1290,12 +1292,8 @@ class LinuxPlatformAdapter(PlatformAdapter):
     def type_text(self, text: str) -> ActionResult:
         if not text:
             return ActionResult(True, "Empty text.")
-        if shutil.which("ydotool"):
-            clean = "".join(ch for ch in text if ch.isascii() and ch.isprintable())
-            if clean:
-                ok, _ = self._run(["ydotool", "type", "-d", "1", "-H", "1", "--", clean], timeout=5.0, env=self._ydotool_env())
-                if ok:
-                    return ActionResult(True, f"Typed {len(clean)} chars.")
+        if self._ydotool_daemon_alive()[0]:
+            return self._type_with_ydotool(text)
         if shutil.which("xdotool"):
             ok, _ = self._run(["xdotool", "type", "--delay", "1", "--", text], timeout=5.0)
             if ok:
@@ -1306,6 +1304,35 @@ class LinuxPlatformAdapter(PlatformAdapter):
             return ActionResult(True, f"Typed {len(text)} chars.")
         except Exception as exc:
             return ActionResult(False, f"type_text failed: {exc}")
+
+    def _type_with_ydotool(self, text: str) -> ActionResult:
+        """ydotool knows the keys of a keyboard, so everything else is pasted."""
+        typed = 0
+        for part in re.findall(r"[\n]|[\t]|[ -~]+|[^\n\t -~]+", text):
+            if part in ("\n", "\t"):
+                ok, out = self._run(["ydotool", "key", *(("28:1", "28:0") if part == "\n" else ("15:1", "15:0"))],
+                                    timeout=2.0, env=self._ydotool_env())
+            elif part.isascii():
+                ok, out = self._run(["ydotool", "type", "-e", "0", "-d", "1", "-H", "1", "--", part],
+                                    timeout=5.0 + len(part) * 0.02, env=self._ydotool_env())
+            else:
+                ok, out = self._paste_once(part)
+            if not ok:
+                return ActionResult(False, f"Stopped after {typed} of {len(text)} characters: {out}")
+            typed += len(part)
+        return ActionResult(True, f"Typed {typed} characters.")
+
+    def _paste_once(self, text: str) -> tuple[bool, str]:
+        """Paste `text` and give the user their own clipboard back."""
+        before = self.get_clipboard_text()
+        if not self.set_clipboard_text(text):
+            return False, "the clipboard cannot be used"
+        time.sleep(0.08)
+        result = self.send_keys("ctrl", "v")
+        time.sleep(0.15)
+        if before:
+            self.set_clipboard_text(before)
+        return result.ok, result.message
 
     # ── Native Terminal & Per-Character Live Typing (Wayland/X11) ─────────────
 

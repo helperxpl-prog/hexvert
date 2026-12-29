@@ -610,7 +610,14 @@ class DarwinPlatformAdapter(PlatformAdapter):
             "alt": "option down", "option": "option down",
             "shift": "shift down",
         }
-        key_codes = {"tab": 48, "space": 49, "enter": 36, "return": 36, "esc": 53, "escape": 53, "f11": 103}
+        key_codes = {
+            "tab": 48, "space": 49, "enter": 36, "return": 36, "esc": 53, "escape": 53, "backspace": 51, "delete": 117,
+            "left": 123, "right": 124, "down": 125, "up": 126, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+            "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109,
+            "f11": 103, "f12": 111,
+        }
+        if normalized[-1] not in key_codes and normalized[-1] not in mods_map and len(normalized[-1]) > 1:
+            return ActionResult(False, f"There is no key called {normalized[-1]}.")
         mods = [mods_map[k] for k in normalized if k in mods_map]
         main_keys = [k for k in normalized if k not in mods_map]
         if not main_keys:
