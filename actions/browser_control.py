@@ -400,19 +400,13 @@ def _step(action: str, p: dict, name: str) -> str:
         raise ToolError(f"The page did not let {action} happen: {_brief(exc)}") from exc
 
 
-def page_text(url: str, wait_for: str = "", seconds: float = 15) -> str:
-    """Open `url` in the steered browser and return its text, once `wait_for` (a pattern) shows up."""
-    def step() -> str:
+def steer(url: str, step: Callable[[Any], Any]) -> Any:
+    """Open `url` in the steered browser and let another tool work on that page."""
+    def work() -> Any:
         page = _steered.page()
         _go(page, url)
-        text = ""
-        for _ in range(int(seconds * 2)):
-            text = page.inner_text("body")
-            if not wait_for or re.search(wait_for, text):
-                break
-            page.wait_for_timeout(500)
-        return text
-    return _steered.do(step)
+        return step(page)
+    return _steered.do(work)
 
 
 # ── The tool ─────────────────────────────────────────────────────────────────

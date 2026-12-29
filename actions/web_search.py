@@ -8,6 +8,7 @@ everything else asks Gemini first, and each stands in for the other.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
@@ -52,7 +53,8 @@ def _duckduckgo(kind: str, query: str, count: int) -> list[dict]:
         log.warning("DuckDuckGo %s did not answer: %s", kind, exc)
         return []
     return [{"title": r.get("title") or "", "snippet": r.get("body") or "", "url": r.get("url") or r.get("href") or "",
-             "source": r.get("source") or ""} for r in found]
+             "source": r.get("source") or ""} for r in found
+            if not re.search(r"bing\.com/aclick|duckduckgo\.com/y\.js", str(r.get("href") or r.get("url")))]     # advertisements
 
 
 def web_results(query: str, count: int = 6) -> list[dict]:

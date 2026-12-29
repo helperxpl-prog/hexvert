@@ -94,7 +94,7 @@ class InsideAPage(unittest.TestCase):
         self.assertIn("site.html", do(action="get_url"))
         with self.assertRaisesRegex(ToolError, "no 'Unicorn'"):
             do(action="click", description="Unicorn")
-        self.assertIn("Page two", bc.page_text(self.url + "two.html", "two"))
+        self.assertIn("Page two", bc.steer(self.url + "two.html", lambda page: page.inner_text("body")))
 
 
 if __name__ == "__main__":
