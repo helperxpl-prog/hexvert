@@ -9555,6 +9555,11 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
                 setattr(self, ov_attr, None)
+        try:
+            from core.portal_shortcuts import get_portal
+            get_portal().close()
+        except Exception:
+            pass
         if getattr(self, "_hotkey_mgr", None):
             try:
                 self._hotkey_mgr.stop()
@@ -12631,15 +12636,13 @@ class MainWindow(QMainWindow):
             mgr = GlobalHotkeyManager(
                 on_trigger=lambda: self._hotkey_sig.emit(),
                 chord=chord,
+                name="summon",
+                description="Show or hide BT-7274",
+                on_status=self._on_hotkey_status,
             )
             scope, detail = mgr.start()
             self._hotkey_mgr = mgr
-            try:
-                from core.subsystem_health import get_health_tracker
-                st = "online" if scope == "global" else "degraded"
-                get_health_tracker().set_status("hotkey", st, detail)
-            except Exception:
-                pass
+            self._set_hotkey_health(scope, detail)
         except Exception as exc:
             print(f"[Hotkey] Init note: {exc}")
 
@@ -12649,6 +12652,8 @@ class MainWindow(QMainWindow):
                 on_trigger=lambda: self._mute_hotkey_sig.emit(),
                 chord=DEFAULT_MUTE_HOTKEY,
                 hotkey_id=0xB775,
+                name="mute",
+                description="Mute or unmute the microphone",
             )
             mute_mgr.start()
             self._mute_hotkey_mgr = mute_mgr
@@ -12666,6 +12671,31 @@ class MainWindow(QMainWindow):
             self._show_bt_hk_mgr = sbt_mgr
         except Exception:
             pass
+        self._allow_portal_hotkeys()
+
+    def _allow_portal_hotkeys(self) -> None:
+        """On Wayland the desktop asks the user about our hotkeys once. Wait
+        until setup is done, so its question does not land on top of ours."""
+        if sys.platform.startswith("linux") and getattr(self, "_ready", False):
+            try:
+                from core.portal_shortcuts import get_portal
+                get_portal().allow()
+            except Exception as exc:
+                print(f"[Hotkey] Portal note: {exc}")
+
+    @staticmethod
+    def _set_hotkey_health(scope: str, detail: str) -> None:
+        try:
+            from core.subsystem_health import get_health_tracker
+            get_health_tracker().set_status(
+                "hotkey", "online" if scope == "global" else "degraded", detail)
+        except Exception:
+            pass
+
+    def _on_hotkey_status(self, scope: str, detail: str) -> None:
+        """Runs on the portal thread, so only thread-safe things here."""
+        self._set_hotkey_health(scope, detail)
+        self._log_sig.emit(f"SYS: Summon hotkey {detail}")
 
     def _on_show_bt_hotkey(self) -> None:
         now = time.monotonic()
@@ -13493,6 +13523,7 @@ class MainWindow(QMainWindow):
             self._overlay = None
         self._sync_ready_ui()
         self._apply_state("MUTED" if self._muted else "LISTENING")
+        self._allow_portal_hotkeys()
         self._assistant_name = _read_full_config().get("assistant_name", "BT-7274") or "BT-7274"
         self._log.append_log(
             f"SYS: BT-7274 ONLINE — Backend={provider.upper()} ({model or 'default'}), OS={os_name.upper()}."
