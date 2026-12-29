@@ -34,6 +34,17 @@ for _stream in ("stdout", "stderr"):
     except Exception:
         pass          # pythonw / redirected pipes / anything exotic — never fatal
 
+# ── Startup animation ────────────────────────────────────────────────────────
+# Shown here, before the slow imports below, which it preloads while it plays.
+# The command-line triggers print and exit, so they never open a window.
+_SPLASH = None
+if __name__ == "__main__" and not {"--copilot-trigger", "--point-to-ask"} & set(_sys.argv):
+    try:
+        from core.splash import start_splash
+        _SPLASH = start_splash()
+    except Exception as _splash_err:
+        print(f"[INFO] Startup animation unavailable ({_splash_err})")
+
 # ─────────────────────────────────────────────────────────────────────────────
 
 import asyncio
@@ -3895,7 +3906,7 @@ def main():
 
     ensure_user_config_initialized()
     check_optional_integrations()
-    ui = BTUI("face.png")
+    ui = BTUI("face.png", splash=_SPLASH)
 
     def runner():
         ui.wait_for_api_key()

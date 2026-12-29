@@ -1,3 +1,5 @@
+<img src="config/bt-7274.png" alt="BT-7274 logo" width="128">
+
 # ⚙️ BT-7274 — MARK LV (55)
 ### The Ultimate Cross-Platform Personal AI Assistant ⚡
 
