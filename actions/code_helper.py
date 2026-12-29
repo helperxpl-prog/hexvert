@@ -659,7 +659,6 @@ def code_helper(
         return f"Unknown action: '{action}'. Use write, edit, explain, run, build, optimize, or screen_debug."
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "code_helper",
     "description": "Writes, edits, explains, runs, or builds code files.",

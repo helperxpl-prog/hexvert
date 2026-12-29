@@ -300,17 +300,17 @@ class TestCrossAppBridgeToolsAndHUD(unittest.TestCase):
         fake_adapter.set_clipboard_text.assert_not_called()
 
     def test_all_11_tools_discovered_and_hud_file_card_offscreen(self):
-        from core.action_loader import discover_actions
+        from core.tool_host import load_actions
         from core.ai_router import to_openai_tools
 
-        reg = discover_actions(ROOT / "actions")
+        reg = load_actions(ROOT / "actions")
         expected = {
             "create_docx", "edit_docx", "create_pptx", "edit_pptx",
             "create_xlsx", "edit_xlsx", "convert_file", "read_document",
             "organize_files", "open_in_default_app", "type_into_active_app",
         }
         self.assertTrue(expected.issubset(reg.names()), f"Missing tools: {expected - reg.names()}")
-        openai_tools = to_openai_tools(reg.get_tool_declarations())
+        openai_tools = to_openai_tools(reg.declarations())
         o_names = {t["function"]["name"] for t in openai_tools}
         self.assertTrue(expected.issubset(o_names))
 

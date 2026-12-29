@@ -1,45 +1,34 @@
 """
-Drop-in Hexvert plugin template.
+Start here to give Hexvert a new tool.
 
-Copy this file, rename it (no leading underscore), fill in PLUGIN and run().
-No other file needs to change — Hexvert discovers this automatically at startup.
+Copy this file to a name without the underscore, change the three parts below
+and restart Hexvert. Settings, Plugins lists it and says so if something is wrong.
 """
+from core.tool_host import ToolError
 
+# 1. What the assistant reads to decide when to use the tool.
 PLUGIN = {
-    "name": "my_plugin",                     # snake_case, unique, ^[a-zA-Z_][a-zA-Z0-9_]{0,63}$
-    "description": (
-        "One or two sentences Gemini uses to decide when to call this tool. "
-        "Be explicit about trigger phrases and, if it could be confused with "
-        "another tool, say which tool NOT to use instead (see game_updater's "
-        "description in main.py for the pattern)."
-    ),
+    "name": "roll_dice",
+    "description": "Rolls dice and says the total. Use it when the user asks for a dice roll.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "example_arg": {"type": "STRING", "description": "What this argument means"},
+            "count": {"type": "INTEGER", "description": "How many dice, 1 if not said"},
+            "sides": {"type": "INTEGER", "description": "Sides on each die, 6 if not said"},
         },
-        "required": [],   # omit or leave empty for a zero-argument tool
+        "required": [],
     },
 }
 
-def run(parameters: dict, player=None, session_memory=None) -> str:
-    """
-    parameters: dict of the args Gemini extracted, matching PLUGIN['parameters'].
-    player: the HexvertUI instance — use player.write_log(f"Hexvert: ...") to log,
-            same as actions/*.py. May be None.
-    session_memory: reserved, usually None today (core tools mostly pass None too).
-    Return a short natural-language string — this is spoken back to the user.
-    Never raise: catch your own errors and return a spoken error string instead
-    (the loader also catches exceptions as a second safety net, but don't rely on it).
-    """
-    example_arg = parameters.get("example_arg", "")
-    try:
-        result_text = f"Did the thing with {example_arg}."
-    except Exception as e:
-        return f"Sir, my_plugin failed: {e}"
-    if player:
-        try:
-            player.write_log(f"Hexvert: {result_text}")
-        except Exception:
-            pass
-    return result_text
+
+# 2. What it does. Add `player` as a second argument if you need the window,
+#    for example player.write_log("SYS: ...").
+def run(parameters: dict) -> str:
+    import random
+
+    count, sides = int(parameters.get("count") or 1), int(parameters.get("sides") or 6)
+    if not (1 <= count <= 100 and sides >= 2):
+        # 3. Raise ToolError when it cannot be done, and say why.
+        raise ToolError("Roll between 1 and 100 dice with at least 2 sides.")
+    rolls = [random.randint(1, sides) for _ in range(count)]
+    return f"Rolled {', '.join(map(str, rolls))}. Total {sum(rolls)}."

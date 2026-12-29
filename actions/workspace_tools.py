@@ -1,7 +1,7 @@
 """
 actions/workspace_tools.py — Multi-Tool Router Interface for Hexvert Productivity & Cross-App Engine.
 
-Exposes structured tools auto-discovered by `core.action_loader`:
+Exposes structured tools auto-discovered by `core.tool_host`:
 - create_docx / edit_docx
 - create_pptx / edit_pptx
 - create_xlsx / edit_xlsx

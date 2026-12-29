@@ -7715,7 +7715,7 @@ class PluginSettingsOverlay(QWidget):
     """Floating overlay — renders per-plugin settings forms.
 
     Fully generic: it iterates the settings schemas a plugin declared via its
-    PLUGIN_SETTINGS constant (delivered by PluginRegistry.settings_schemas) and
+    PLUGIN_SETTINGS constant (delivered by ToolSet.settings_forms) and
     builds a form for each. It knows NOTHING about any specific plugin, so the
     core stays clean and plugins remain pure drop-in — install a plugin that
     declares fields (e.g. the 3D-printer suite) and its section appears here;

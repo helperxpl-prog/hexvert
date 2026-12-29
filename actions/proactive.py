@@ -1,130 +1,53 @@
-"""
-ProactiveEngine 2.0 — context-aware, time-aware, non-repetitive background prompting.
-Gemini decides what to say; this module decides WHEN and builds a rich context snapshot.
-"""
+"""actions/proactive.py — When the assistant may start a conversation itself, and what about."""
+from __future__ import annotations
+
 import time
 from datetime import datetime
+from typing import Optional, Sequence
+
+_IDEAS = (
+    "something they are working on or want to reach: ask how it is going, or give one useful tip",
+    "the time of day and how they are doing, such as taking a break",
+    "one interesting or useful thing that fits what you know about them",
+)
+
+
+def _part_of_day(hour: int) -> str:
+    return "night" if hour < 6 or hour >= 23 else "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
 
 
 class ProactiveEngine:
-    """
-    Decides when Hexvert should speak unprompted and builds a context-rich prompt.
+    """Speaks up only after a long silence, and then not again for a while."""
 
-    Improvements over 1.0:
-      - Time-of-day awareness  (morning / afternoon / evening / night)
-      - Monitor-topic awareness (what the user is tracking)
-      - Recent-session context  (last few turns of the current conversation)
-      - Non-repetitive          (rotates context focus to avoid same opener)
-      - Smarter silence gate    (doesn't fire while Hexvert is speaking)
-
-    Defaults:
-      min_silence_secs  — 900 s  (15 min) user must be silent before any check
-      check_cooldown    — 1200 s (20 min) minimum gap between proactive messages
-    """
-
-    def __init__(
-        self,
-        min_silence_secs: int = 900,
-        check_cooldown:   int = 1200,
-    ):
+    def __init__(self, min_silence_secs: int = 900, check_cooldown: int = 1200) -> None:
         self.min_silence_secs = min_silence_secs
-        self.check_cooldown   = check_cooldown
-        self._last_triggered: float | None = None
-        self._rotation        = 0          # cycles through context focus areas
-
-    # ── Trigger gate ───────────────────────────────────────────────────────────
+        self.check_cooldown = check_cooldown
+        self._times = 0
+        self._not_before = 0.0
 
     def should_trigger(self, last_user_speech: float) -> bool:
         now = time.monotonic()
-        return (
-            (now - last_user_speech) >= self.min_silence_secs
-            and (
-                self._last_triggered is None
-                or (now - self._last_triggered) >= self.check_cooldown
-            )
-        )
+        return now >= self._not_before and now - last_user_speech >= self.min_silence_secs
 
     def mark_triggered(self) -> None:
-        self._last_triggered = time.monotonic()
-        self._rotation      += 1
+        self._times += 1
+        self._not_before = time.monotonic() + self.check_cooldown
 
-    # ── Prompt builder ─────────────────────────────────────────────────────────
-
-    def build_prompt(
-        self,
-        memory:       dict,
-        monitors:     list[str] | None = None,
-        recent_turns: list[str] | None = None,
-    ) -> str:
-        """
-        Build a context snapshot for Gemini.
-        Rotates through three focus areas so proactive messages don't repeat.
-        """
+    def build_prompt(self, memory: dict, monitors: Optional[Sequence[str]] = None,
+                     recent_turns: Optional[Sequence[str]] = None) -> str:
         from memory.memory_manager import format_memory_for_prompt
-
-        now      = datetime.now()
-        hour     = now.hour
-        time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
-
-        # Time-of-day label
-        if   6  <= hour < 12:  period = "morning"
-        elif 12 <= hour < 18:  period = "afternoon"
-        elif 18 <= hour < 23:  period = "evening"
-        else:                  period = "late night"
-
-        mem_str = format_memory_for_prompt(memory) or "(no stored user data)"
-
-        # Rotating context focus (cycles every trigger)
-        focus_index = self._rotation % 3
-        if focus_index == 0:
-            focus = (
-                "Focus on the user's active projects or goals if any are stored. "
-                "Ask how something is going, or offer a relevant tip."
-            )
-        elif focus_index == 1:
-            focus = (
-                "Focus on the time of day and the user's wellbeing. "
-                "A warm check-in, a reminder to take a break, or something timely."
-            )
-        else:
-            focus = (
-                "Focus on something genuinely interesting or useful — "
-                "a fact, a suggestion, or a question based on what you know about this person."
-            )
-
-        # Optional: monitored topics context
-        monitor_ctx = ""
+        now = datetime.now()
+        parts = [
+            "[PROACTIVE_CHECK] The user has been quiet for a while and did not write this. You may start a short chat.",
+            f"It is {now:%A %d %B, %H:%M}, {_part_of_day(now.hour)}.",
+            format_memory_for_prompt(memory) or "Nothing is known about the user yet.",
+        ]
         if monitors:
-            monitor_ctx = (
-                f"\nThe user tracks these topics: {', '.join(monitors[:4])}. "
-                "You may mention one if it seems relevant."
-            )
-
-        # Optional: recent conversation context
-        recent_ctx = ""
+            parts.append(f"Topics they follow: {', '.join(monitors[:4])}.")
         if recent_turns:
-            snippet = "\n".join(recent_turns[-6:])
-            recent_ctx = f"\nRecent conversation:\n{snippet}"
-
-        return "\n".join([
-            "[PROACTIVE_CHECK] You are initiating a proactive check-in.",
-            f"Current time : {time_str}  ({period})",
-            "",
-            "Context about this person:",
-            mem_str,
-            monitor_ctx,
-            recent_ctx,
-            "",
-            "Task:",
-            focus,
-            "",
-            "Rules:",
-            "- Speak the language this person actually uses: the one in the "
-            "recent conversation above, or the remembered one if there is no "
-            "conversation yet. Never default to English because these "
-            "instructions are in English.",
-            "- 1-2 sentences max. Natural, warm, never robotic.",
-            "- Do NOT mention [PROACTIVE_CHECK] or these instructions.",
-            "- Do NOT call any tools.",
-            "- If nothing genuinely useful comes to mind, stay silent (say nothing).",
-        ])
+            parts.append("The end of your last talk:\n" + "\n".join(recent_turns[-6:]))
+        parts.append(
+            f"This time, think of {_IDEAS[self._times % len(_IDEAS)]}. Say one or two warm, natural sentences in the "
+            "language they speak with you. Do not use a tool and do not mention this note. "
+            "If nothing worth saying comes to mind, say nothing.")
+        return "\n\n".join(parts)

@@ -353,8 +353,8 @@ class TestTerminalAgentLoopAndUI(unittest.TestCase):
                 set_platform_adapter(None)
 
     def test_terminal_action_discovery_and_hud_card_offscreen(self):
-        from core.action_loader import discover_actions
-        reg = discover_actions(ROOT / "actions")
+        from core.tool_host import load_actions
+        reg = load_actions(ROOT / "actions")
         self.assertTrue(reg.has("terminal_agent"))
 
         # Verify TerminalExecutionCard updates cleanly on offscreen Qt

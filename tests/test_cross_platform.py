@@ -555,14 +555,14 @@ class TestHotkeyProtocolsHealthAudio(unittest.TestCase):
         self.assertIn("OPTICS", tracker.format_report())
 
     def test_schema_sanitizer_and_api_key_normalization(self):
-        from core.action_loader import discover_actions, sanitize_tool_schema
+        from core.tool_host import clean_schema, load_actions
         from core import gemini
         from memory.config_manager import _clean_api_key
 
         self.assertEqual(_clean_api_key('  "AQ.Ab8TestKey123"\n '), "AQ.Ab8TestKey123")
 
         raw = {"type": "OBJECT", "properties": {"rows": {"type": "ARRAY", "items": {"type": "ARRAY"}}}}
-        sanitized = sanitize_tool_schema(raw)
+        sanitized = clean_schema(raw)
         self.assertIn("items", sanitized["properties"]["rows"]["items"])
 
         # Ensure every active action schema passes strict ARRAY.items checks
@@ -575,8 +575,8 @@ class TestHotkeyProtocolsHealthAudio(unittest.TestCase):
                 return any(_has_missing_items(v) for v in node)
             return False
 
-        reg = discover_actions(ROOT / "actions")
-        for d in reg.get_tool_declarations():
+        reg = load_actions(ROOT / "actions")
+        for d in reg.declarations():
             self.assertFalse(_has_missing_items(d.get("parameters")), d.get("name"))
 
         gemini._cached_key = "stale"

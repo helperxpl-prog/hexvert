@@ -17,17 +17,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import actions.youtube_video as yt
-import main
 from core.gesture_tracker import GestureTracker
 
 
 class TestPlaylistTabSpamGuard(unittest.TestCase):
     def setUp(self) -> None:
         yt._RECENT_URLS.clear()
-        main._RECENT_TOOL_CALLS.clear()
-        main._LAST_TOOL_SIG = ""
-        main._LAST_TOOL_TS = 0.0
-        main._reset_turn_tool_guard("play a chill playlist")
 
     def test_youtube_open_url_deduplicates_within_cooldown(self) -> None:
         with mock.patch("webbrowser.open", return_value=True) as mock_open:
@@ -62,22 +57,6 @@ class TestPlaylistTabSpamGuard(unittest.TestCase):
             self.assertIn("SUCCESS: Opened playlist", r1)
             self.assertIn("SUCCESS:", r2)
             self.assertEqual(mock_open.call_count, 1)
-
-    def test_main_tool_guard_blocks_duplicate_and_extra_tabs_per_turn(self) -> None:
-        # 1st playlist open allowed
-        self.assertIsNone(main._check_tool_guard("youtube_video", {"action": "play_mood_mix", "query": "lofi"}))
-        # Consecutive identical call blocked
-        b1 = main._check_tool_guard("youtube_video", {"action": "play_mood_mix", "query": "lofi"})
-        self.assertIsNotNone(b1)
-        self.assertIn("SUCCESS:", b1)
-        # Different playlist/tab in same turn blocked by cap=1
-        b2 = main._check_tool_guard("youtube_video", {"action": "play", "query": "rock playlist"})
-        self.assertIsNotNone(b2)
-        self.assertIn("Already opened 1 tab", b2)
-        # Explicit multi-tab request lifts the per-turn cap (different URLs still work)
-        main._reset_turn_tool_guard("open multiple tabs for coding")
-        self.assertIsNone(main._check_tool_guard("browser_tab_control", {"action": "new_tab", "value": "https://a.com"}))
-        self.assertIsNone(main._check_tool_guard("browser_tab_control", {"action": "new_tab", "value": "https://b.com"}))
 
 
 class TestScrollDownGesture(unittest.TestCase):

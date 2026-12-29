@@ -1,7 +1,7 @@
 """
 actions/terminal_agent.py — Bundled Smart Terminal, Error-Fixing & Live-Typing Tool.
 
-Discovered automatically by `core.action_loader`. Exposes one unified entry point
+Discovered automatically by `core.tool_host`. Exposes one unified entry point
 (`terminal_agent`) supporting:
 - diagnose_and_fix: Run read-only system/error diagnostics -> plan fix -> open/focus native
   terminal -> type command character-by-character -> verify (max 3 retries).

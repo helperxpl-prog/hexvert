@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from core.tool_host import ToolError
 from core import action_gate, confirm
 from core.terminal_agent import classify_command
 
@@ -41,11 +42,11 @@ class ReadOnlyClassifierTests(unittest.TestCase):
 class GateTests(unittest.TestCase):
     def setUp(self):
         self.shown, self.done, self.ran = [], [], []
-        confirm._pending = None
+        confirm._question = None
         confirm.bind(show=lambda t, d: self.shown.append((t, d)), hide=lambda: None,
                      done=lambda t, r: self.done.append((t, r)))
         self.addCleanup(confirm.bind, None, None)
-        self.addCleanup(setattr, confirm, "_pending", None)
+        self.addCleanup(setattr, confirm, "_question", None)
         for target, value in (("_terminal_focused", False), ("_terminal_waiting", False)):
             p = mock.patch.object(action_gate, target, return_value=value)
             setattr(self, target, p.start())
@@ -53,6 +54,11 @@ class GateTests(unittest.TestCase):
 
     def call(self, name, **args):
         return action_gate.check(name, args, lambda: self.ran.append(name) or "sent")
+
+    def refused(self, name, **args):
+        with self.assertRaises(ToolError) as caught:
+            self.call(name, **args)
+        return str(caught.exception)
 
     def wait_done(self):
         for _ in range(100):
@@ -83,15 +89,16 @@ class GateTests(unittest.TestCase):
 
     def test_second_request_cannot_replace_the_banner(self):
         self.call("send_message", receiver="Ana", message_text="hi")
-        self.assertIn("already", confirm.request("x", "Other", "", lambda: "no"))
+        with self.assertRaisesRegex(ToolError, "still has to answer"):
+            confirm.request("x", "Other", "", lambda: "no")
         self.assertEqual(len(self.shown), 1)
 
     def test_model_cannot_click_or_type_while_something_waits(self):
         self.call("send_message", receiver="Ana", message_text="hi")
-        self.assertIn("only the user", self.call("computer_control", action="screen_click", description="CONFIRM"))
-        confirm._pending = None
+        self.assertIn("only the user", self.refused("computer_control", action="screen_click", description="CONFIRM"))
+        confirm._question = None
         self._terminal_waiting.return_value = True
-        self.assertIn("only the user", self.call("computer_control", action="press", key="enter"))
+        self.assertIn("only the user", self.refused("computer_control", action="press", key="enter"))
         self.assertIsNone(self.call("computer_control", action="screenshot"))
 
     def test_enter_is_refused_only_in_a_terminal(self):
@@ -104,7 +111,7 @@ class GateTests(unittest.TestCase):
             self.assertIsNone(self.call(name, **args), args)
         self._terminal_focused.return_value = True
         for name, args in presses:
-            self.assertIn("only the user", self.call(name, **args), args)
+            self.assertIn("only the user", self.refused(name, **args), args)
         self.assertIsNone(self.call("computer_control", action="type", text="hello"))
 
     def test_terminal_tool_cannot_press_enter(self):
@@ -119,7 +126,7 @@ class GateTests(unittest.TestCase):
         with mock.patch.object(code_helper, "_run_action") as run, \
                 mock.patch.object(dev_agent, "_build_project") as build:
             self.assertIn("PENDING", code_helper.code_helper({"action": "run", "file_path": "/tmp/x.py"}))
-            confirm._pending = None
+            confirm._question = None
             self.assertIn("PENDING", dev_agent.dev_agent({"description": "a game"}))
             run.assert_not_called()
             build.assert_not_called()
