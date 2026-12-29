@@ -7,6 +7,7 @@ while it does. Playing itself needs no lock: sounds may overlap.
 from __future__ import annotations
 
 import io
+import logging
 import threading
 import wave
 from typing import Any
@@ -15,7 +16,8 @@ import numpy as np
 
 try:
     import sounddevice as sd
-except (ImportError, OSError):          # OSError: the package is there, PortAudio is not
+except Exception as problem:            # no package, no PortAudio, or a computer without any sound system (its own PortAudioError)
+    logging.getLogger("hexvert.audio").warning("Sound is unavailable: %s", problem)
     sd = None
 
 DOOR = threading.RLock()
@@ -24,7 +26,7 @@ DOOR = threading.RLock()
 def play(samples: Any, rate: int, device: int | None = None, stopped: threading.Event | None = None) -> None:
     """Returns when the sound was heard, or soon after `stopped` is set. Raises when it cannot be played."""
     if sd is None:
-        raise OSError("PortAudio is not installed")
+        raise OSError("sound is unavailable on this computer")
     samples = np.ascontiguousarray(samples, dtype=np.float32)
     samples = samples.reshape(len(samples), -1)
     with DOOR:
