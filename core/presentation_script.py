@@ -82,7 +82,7 @@ PRESENTATION_CHAPTERS: tuple[PresentationChapter, ...] = (
             "Hand tracking pairs OpenCV shared camera frames with MediaPipe twenty-one landmark extraction, normalized by palm size so pinches work at any distance.",
             "Cursor movement passes through a One Euro filter and adaptive EMA smoothing with hysteresis and frame debouncing to prevent jitter and stuck clicks.",
             "When you speak, an atomic gesture state snapshot tells me whether you're dragging a window without spamming the chat feed.",
-            "Point-to-Ask adds a three-finger pinch over a translucent PyQt6 overlay, cropping strictly desktop pixels via mss and Pillow—or spectacle on Wayland.",
+            "Point-to-Ask adds a three-finger pinch over a translucent PySide6 overlay, cropping strictly desktop pixels via mss and Pillow—or spectacle on Wayland.",
         ),
     ),
     PresentationChapter(
@@ -124,8 +124,8 @@ PRESENTATION_CHAPTERS: tuple[PresentationChapter, ...] = (
         ),
         transition="Wrapping up with reliability and architecture.",
         beats=(
-            "The interface runs on PyQt6 with QPainter software rendering for my animated face, paired with psutil and pynvml telemetry and cryptography secret storage.",
-            "Concurrency cleanly splits PyQt6 on the main thread, asyncio for Gemini Live, and daemon threads for vision, Owner Lock, and SpeechStack.",
+            "The interface runs on PySide6 with QPainter software rendering for my animated face, paired with psutil and pynvml telemetry and cryptography secret storage.",
+            "Concurrency cleanly splits PySide6 on the main thread, asyncio for Gemini Live, and daemon threads for vision, Owner Lock, and SpeechStack.",
             "It packages with PyInstaller and Inno Setup across EndeavourOS Linux Wayland and Windows from one fault-isolated Python codebase.",
             "That's the full tour—feel free to interrupt anytime or ask about any specific library or design decision.",
         ),

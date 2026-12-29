@@ -315,7 +315,7 @@ class TestCrossAppBridgeToolsAndHUD(unittest.TestCase):
         self.assertTrue(expected.issubset(o_names))
 
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication
         import ui
         from core.workspace_engine import FileActionEvent
 

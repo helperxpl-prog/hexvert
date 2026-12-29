@@ -14,9 +14,9 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import PIL.Image
-from PyQt6.QtCore import QBuffer, QRectF
-from PyQt6.QtGui import QGuiApplication, QImage, QPainter
-from PyQt6.QtSvg import QSvgRenderer
+from PySide6.QtCore import QBuffer, QRectF
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
+from PySide6.QtSvg import QSvgRenderer
 
 CONFIG = Path(__file__).resolve().parent.parent / "config"
 ICO_SIZES = (256, 128, 64, 48, 32, 24, 16)

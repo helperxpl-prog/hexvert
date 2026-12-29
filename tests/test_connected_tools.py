@@ -225,7 +225,7 @@ class RoutineTests(unittest.TestCase):
         self.assertEqual(said, ["Hello"])
 
     def test_the_settings_page(self):
-        from PyQt6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])
         from core.routines_ui import RoutinesPage
         ran = []

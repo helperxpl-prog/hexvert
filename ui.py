@@ -20,16 +20,16 @@ if platform.system() == "Windows":
 else:
     _WIN_HIDE: dict = {}
 
-from PyQt6.QtCore import (
+from PySide6.QtCore import (
     QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
-    QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QUrl, pyqtSignal,
+    QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal,
 )
-from PyQt6.QtGui import (
+from PySide6.QtGui import (
     QAction, QBrush, QColor, QConicalGradient, QCursor, QDragEnterEvent, QDropEvent, QFont,
     QFontDatabase, QGuiApplication, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath,
     QPalette, QPen, QPixmap, QRadialGradient, QShortcut,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
     QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QSystemTrayIcon, QTextEdit, QVBoxLayout,
@@ -2179,7 +2179,7 @@ class _EqualizerBars(QWidget):
 class _MediaSeekBar(QWidget):
     """4px sleek horizontal progress bar with glowing hover thumb and click/drag seek."""
 
-    seek_requested = pyqtSignal(float)
+    seek_requested = Signal(float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -2417,7 +2417,7 @@ class _MediaIconButton(QPushButton):
 class MediaPlayerCard(QWidget):
     """Live cross-platform OS media player HUD card replacing the 4 static status cards."""
 
-    _state_sig = pyqtSignal(object)
+    _state_sig = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -2883,8 +2883,8 @@ class _PillToggle(QPushButton):
 class ShowHexvertPreviewDialog(QWidget):
     """Compact dark-cyan confirmation overlay for a single Show Hexvert webcam snapshot."""
 
-    send_requested = pyqtSignal(bytes, str, str)  # (jpg_bytes, mime, prompt)
-    cancelled = pyqtSignal()
+    send_requested = Signal(bytes, str, str)  # (jpg_bytes, mime, prompt)
+    cancelled = Signal()
 
     def __init__(self, jpg_bytes: bytes, parent=None):
         super().__init__(parent)
@@ -3047,12 +3047,12 @@ class _LiveHudIcon(QWidget):
 class VisionControlsCard(QWidget):
     """Compact dark-cyan VISION CONTROLS card placed directly below the Media Player."""
 
-    show_hexvert_clicked = pyqtSignal()
-    live_hud_clicked = pyqtSignal()
-    auto_pause_toggled = pyqtSignal(bool)
-    owner_lock_toggled = pyqtSignal(bool)
-    _status_sig = pyqtSignal(str)
-    _live_hud_sig = pyqtSignal(str, str)
+    show_hexvert_clicked = Signal()
+    live_hud_clicked = Signal()
+    auto_pause_toggled = Signal(bool)
+    owner_lock_toggled = Signal(bool)
+    _status_sig = Signal(str)
+    _live_hud_sig = Signal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -3663,7 +3663,7 @@ def _fmt_size(size: int) -> str:
 
 
 class FileDropZone(QWidget):
-    file_selected = pyqtSignal(str)
+    file_selected = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -4285,10 +4285,10 @@ class WebcamPIPOverlay(QWidget):
 class SetupOverlay(QWidget):
     """Zero-friction first-launch onboarding wizard with local server discovery & connection test."""
 
-    done = pyqtSignal(object)  # emits dict with provider/model/base_url/api_key/os_system/live_voice
-    size_changed = pyqtSignal()
-    _scan_done_sig = pyqtSignal(object)
-    _test_done_sig = pyqtSignal(object)
+    done = Signal(object)  # emits dict with provider/model/base_url/api_key/os_system/live_voice
+    size_changed = Signal()
+    _scan_done_sig = Signal(object)
+    _test_done_sig = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -4349,7 +4349,7 @@ class SetupOverlay(QWidget):
             QPushButton {{ background: rgba(0, 229, 255, 0.12); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 4px; }}
             QPushButton:hover {{ background: rgba(0, 229, 255, 0.25); }}
         """)
-        from PyQt6.QtGui import QDesktopServices
+        from PySide6.QtGui import QDesktopServices
         self._get_key_btn.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl("https://aistudio.google.com/app/apikey")))
         layout.addWidget(self._get_key_btn)
@@ -4662,8 +4662,8 @@ class HueWheel(QWidget):
     is a live preview of the selected colour.
     """
 
-    hue_picked    = pyqtSignal(str)   # while dragging (live)
-    hue_committed = pyqtSignal(str)   # when the handle is released
+    hue_picked    = Signal(str)   # while dragging (live)
+    hue_committed = Signal(str)   # when the handle is released
 
     _RING = 16   # ring thickness (px)
 
@@ -4752,10 +4752,10 @@ class HueWheel(QWidget):
 class CustomizeOverlay(QWidget):
     """The settings window."""
 
-    saved = pyqtSignal(str, str, str, str)   # assistant_name, user_name, ui_color, voice
-    _ai_scan_sig = pyqtSignal(object)
-    _ai_test_sig = pyqtSignal(object)
-    _cam_list_sig = pyqtSignal(object)
+    saved = Signal(str, str, str, str)   # assistant_name, user_name, ui_color, voice
+    _ai_scan_sig = Signal(object)
+    _ai_test_sig = Signal(object)
+    _cam_list_sig = Signal(object)
     _OW, _OH = 700, 640
 
     def __init__(self, assistant_name="Hexvert", user_name="",
@@ -6463,7 +6463,7 @@ class CustomizeOverlay(QWidget):
 
     def _on_export_memories_clicked(self):
         try:
-            from PyQt6.QtWidgets import QFileDialog
+            from PySide6.QtWidgets import QFileDialog
             from core.adaptive_memory import get_adaptive_memory
             path, _ = QFileDialog.getSaveFileName(self, "Export Adaptive Memories", "hexvert_adaptive_memory.json", "JSON (*.json)")
             if not path:
@@ -6475,7 +6475,7 @@ class CustomizeOverlay(QWidget):
 
     def _on_import_memories_clicked(self):
         try:
-            from PyQt6.QtWidgets import QFileDialog
+            from PySide6.QtWidgets import QFileDialog
             from core.adaptive_memory import get_adaptive_memory
             path, _ = QFileDialog.getOpenFileName(self, "Import Adaptive Memories", "", "JSON (*.json)")
             if not path:
@@ -6488,7 +6488,7 @@ class CustomizeOverlay(QWidget):
 
     def _on_edit_memory_clicked(self, mem_id: int, current_text: str):
         try:
-            from PyQt6.QtWidgets import QInputDialog
+            from PySide6.QtWidgets import QInputDialog
             from core.adaptive_memory import get_adaptive_memory
             new_txt, ok = QInputDialog.getText(self, "Edit Memory", "Update memory content:", text=current_text)
             if ok and new_txt.strip():
@@ -7065,7 +7065,7 @@ class ConfirmBanner(_HudOverlay):
     talking, so this costs no latency — unlike the old gate, which spent two
     tool round trips on every power command."""
 
-    answered = pyqtSignal(bool)
+    answered = Signal(bool)
     _OW = 430
 
     def __init__(self, title: str, detail: str, parent=None):
@@ -7156,8 +7156,8 @@ class AudioDeviceOverlay(_HudOverlay):
     is plugged in. 'Hexvert can't hear me' is usually 'Hexvert is listening to the
     webcam'."""
 
-    picked = pyqtSignal()      # emitted after Apply, when something changed
-    _devices_sig = pyqtSignal(object)
+    picked = Signal()      # emitted after Apply, when something changed
+    _devices_sig = Signal(object)
     _OW = 460
 
     def __init__(self, parent=None):
@@ -7302,8 +7302,8 @@ class AudioDeviceOverlay(_HudOverlay):
 class CameraDeviceOverlay(_HudOverlay):
     """Choose which camera Hexvert uses for vision, PiP feed, and gesture tracking."""
 
-    picked = pyqtSignal(int)      # emitted after Apply, when camera changed
-    _cams_sig = pyqtSignal(object)
+    picked = Signal(int)      # emitted after Apply, when camera changed
+    _cams_sig = Signal(object)
     _OW = 460
 
     def __init__(self, parent=None):
@@ -7700,7 +7700,7 @@ class MemoryOverlay(_HudOverlay):
 class ClipboardPanel(QWidget):
     """Disabled: clipboard detection popup removed to keep PROTOCOL lines unobstructed."""
 
-    action_requested = pyqtSignal(str)
+    action_requested = Signal(str)
     _W, _H = 0, 0
 
     def __init__(self, parent=None):
@@ -7722,7 +7722,7 @@ class PluginSettingsOverlay(QWidget):
     install none and this panel simply says there's nothing to configure.
     """
 
-    _test_done = pyqtSignal(str, bool, str)   # namespace, ok, message
+    _test_done = Signal(str, bool, str)   # namespace, ok, message
     _OW = 460
 
     def __init__(self, sections: list[dict], parent=None):
@@ -7973,9 +7973,9 @@ class FullscreenNewsModal(QWidget):
     Provides glassmorphic backdrop, glowing neon cybernetic borders, 
     large title, full formatted story text, inside navigation arrows, and close button.
     """
-    closed = pyqtSignal()
-    prev_requested = pyqtSignal()
-    next_requested = pyqtSignal()
+    closed = Signal()
+    prev_requested = Signal()
+    next_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -8112,11 +8112,11 @@ class TerminalExecutionCard(QWidget):
     """Live transparency card displayed in the HUD during terminal diagnostics,
     character-by-character typing, Enter gating, verification, or emergency abort."""
 
-    abort_clicked = pyqtSignal()
-    approve_clicked = pyqtSignal()
-    ctrl_c_clicked = pyqtSignal()
-    dismiss_clicked = pyqtSignal()
-    copy_fallback_clicked = pyqtSignal(str)
+    abort_clicked = Signal()
+    approve_clicked = Signal()
+    ctrl_c_clicked = Signal()
+    dismiss_clicked = Signal()
+    copy_fallback_clicked = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -8339,10 +8339,10 @@ class TerminalExecutionCard(QWidget):
 class FileActionCard(QWidget):
     """Compact HUD card shown after file creation, edit, conversion, or organization."""
 
-    open_clicked = pyqtSignal(str)
-    reveal_clicked = pyqtSignal(str)
-    undo_clicked = pyqtSignal(str, str)   # (backup_id, file_path)
-    dismiss_clicked = pyqtSignal()
+    open_clicked = Signal(str)
+    reveal_clicked = Signal(str)
+    undo_clicked = Signal(str, str)   # (backup_id, file_path)
+    dismiss_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -8466,57 +8466,57 @@ class FileActionCard(QWidget):
 
 
 class MainWindow(QMainWindow):
-    _log_sig        = pyqtSignal(str)
-    _state_sig      = pyqtSignal(str)
-    _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
-    _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
-    _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
-    _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
-    _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
-    _clipboard_sig  = pyqtSignal(str)        # clipboard text changed (thread-safe)
-    _confirm_sig    = pyqtSignal(str, str)   # (title, detail) — irreversible-action gate
-    _confirm_hide_sig = pyqtSignal()
-    _wake_dl_sig    = pyqtSignal(bool, str)  # wake-word install finished (ok, message)
-    _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
-    _quiz_hide_sig  = pyqtSignal()
-    _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
-    _gesture_swipe_sig = pyqtSignal(str)       # "left" | "right" | "up" | "down"
-    _gesture_zoom_sig  = pyqtSignal(float)     # scale factor from 2-hand gesture
-    _gesture_pan_sig   = pyqtSignal(float, float) # (dx, dy) avatar look pan
-    _finger_pointer_sig = pyqtSignal(float, float, str) # (norm_x, norm_y, action: "move"|"open_2finger"|"release")
-    _run_sig            = pyqtSignal(object)            # call this on the UI thread
-    _news_cmd_sig       = pyqtSignal(str, int)          # ("close"|"open", index)
-    _pip_np_frame_sig   = pyqtSignal(object)            # BGR numpy frame for user PIP overlay
-    _pip_status_sig     = pyqtSignal(str, bool)         # (message, is_error) from Live HUD worker thread
-    _gesture_feedback_sig = pyqtSignal(str)           # thread-safe gesture action HUD banner
-    _gesture_state_sig  = pyqtSignal(str, str, int)     # (state, detail, generation) from GestureTracker
-    _cam_state_sig      = pyqtSignal(str, str)          # kept for compatibility
-    _disable_gestures_sig = pyqtSignal()                # closed fist -> thread-safe gesture disable
-    _sleep_sig          = pyqtSignal(bool)              # low-power standby mode toggle (thread-safe)
-    _toggle_gestures_sig = pyqtSignal(object)          # thread-safe gesture toggle (bool | None)
-    _hotkey_sig         = pyqtSignal()                  # global HUD toggle hotkey pressed
-    _mute_hotkey_sig    = pyqtSignal()                  # global mute/unmute hotkey (Alt+Shift+M) pressed
-    _show_hexvert_sig        = pyqtSignal(object, str)       # (jpg_bytes_or_None, err_msg) from Show Hexvert capture
-    _show_hexvert_hk_sig     = pyqtSignal()                  # Show Hexvert hotkey triggered from global hook
-    _proto_mode_sig     = pyqtSignal(int, object)       # (mode, ProtocolMeta)
-    _pomodoro_sig       = pyqtSignal(object)            # PomodoroState
-    _guard_sig          = pyqtSignal(object)            # GuardWarning
-    _screen_cap_sig     = pyqtSignal(bytes, str)        # captured screenshot (bytes, mime) -> main thread
-    _ctx_cap_sig        = pyqtSignal(object)            # captured external CTX dict -> main thread
-    _term_exec_sig      = pyqtSignal(object)            # TerminalExecutionSnapshot -> HUD card
-    _file_action_sig    = pyqtSignal(object)            # FileActionEvent -> HUD file card
-    _external_hide_sig  = pyqtSignal()                  # thread-safe HUD hide for capture/typing
-    _external_restore_sig = pyqtSignal()                # thread-safe HUD restore after capture/abort
-    _status_toast_sig   = pyqtSignal(str)               # thread-safe non-blocking HUD toast
-    _p2a_state_sig      = pyqtSignal(object, object)    # (PointToAskState, CropRect|None) -> main thread
-    _p2a_vision_sig     = pyqtSignal(bytes, str)        # (jpeg_bytes, mime) -> main thread
-    _p2a_hide_sig       = pyqtSignal()                  # hide overlay safely on main thread
-    _p2a_flash_sig      = pyqtSignal()                  # flash border fade safely on main thread
-    _vision_fallback_sig = pyqtSignal(str, object, str, object)  # (cur_model, alt_cfg, retry_text, retry_images)
-    _cap_hide_sig       = pyqtSignal(object)            # (threading.Event) hide windows for Win32 fallback capture
-    _cap_restore_sig    = pyqtSignal()                  # restore windows after Win32 fallback capture
-    _skill_pill_sig     = pyqtSignal(str, str)          # (skill_name, display_name) active skill pill update
-    _unit_switch_sig   = pyqtSignal(str)               # thread-safe auto/voice unit switch
+    _log_sig        = Signal(str)
+    _state_sig      = Signal(str)
+    _content_sig    = Signal(str, str)   # (title, text) — thread-safe content display
+    _reconfig_sig   = Signal()           # trigger setup overlay from any thread
+    _camera_sig     = Signal(bytes)      # show camera frame preview (small overlay)
+    _cam_stream_sig = Signal(bool)       # True=start live stream, False=stop
+    _cam_frame_sig  = Signal(bytes)      # live camera frame → HUD area
+    _clipboard_sig  = Signal(str)        # clipboard text changed (thread-safe)
+    _confirm_sig    = Signal(str, str)   # (title, detail) — irreversible-action gate
+    _confirm_hide_sig = Signal()
+    _wake_dl_sig    = Signal(bool, str)  # wake-word install finished (ok, message)
+    _quiz_sig       = Signal(str, object, object)  # (topic, questions, grader)
+    _quiz_hide_sig  = Signal()
+    _review_sig     = Signal(str, str, object, object)  # document review payload
+    _gesture_swipe_sig = Signal(str)       # "left" | "right" | "up" | "down"
+    _gesture_zoom_sig  = Signal(float)     # scale factor from 2-hand gesture
+    _gesture_pan_sig   = Signal(float, float) # (dx, dy) avatar look pan
+    _finger_pointer_sig = Signal(float, float, str) # (norm_x, norm_y, action: "move"|"open_2finger"|"release")
+    _run_sig            = Signal(object)            # call this on the UI thread
+    _news_cmd_sig       = Signal(str, int)          # ("close"|"open", index)
+    _pip_np_frame_sig   = Signal(object)            # BGR numpy frame for user PIP overlay
+    _pip_status_sig     = Signal(str, bool)         # (message, is_error) from Live HUD worker thread
+    _gesture_feedback_sig = Signal(str)           # thread-safe gesture action HUD banner
+    _gesture_state_sig  = Signal(str, str, int)     # (state, detail, generation) from GestureTracker
+    _cam_state_sig      = Signal(str, str)          # kept for compatibility
+    _disable_gestures_sig = Signal()                # closed fist -> thread-safe gesture disable
+    _sleep_sig          = Signal(bool)              # low-power standby mode toggle (thread-safe)
+    _toggle_gestures_sig = Signal(object)          # thread-safe gesture toggle (bool | None)
+    _hotkey_sig         = Signal()                  # global HUD toggle hotkey pressed
+    _mute_hotkey_sig    = Signal()                  # global mute/unmute hotkey (Alt+Shift+M) pressed
+    _show_hexvert_sig        = Signal(object, str)       # (jpg_bytes_or_None, err_msg) from Show Hexvert capture
+    _show_hexvert_hk_sig     = Signal()                  # Show Hexvert hotkey triggered from global hook
+    _proto_mode_sig     = Signal(int, object)       # (mode, ProtocolMeta)
+    _pomodoro_sig       = Signal(object)            # PomodoroState
+    _guard_sig          = Signal(object)            # GuardWarning
+    _screen_cap_sig     = Signal(bytes, str)        # captured screenshot (bytes, mime) -> main thread
+    _ctx_cap_sig        = Signal(object)            # captured external CTX dict -> main thread
+    _term_exec_sig      = Signal(object)            # TerminalExecutionSnapshot -> HUD card
+    _file_action_sig    = Signal(object)            # FileActionEvent -> HUD file card
+    _external_hide_sig  = Signal()                  # thread-safe HUD hide for capture/typing
+    _external_restore_sig = Signal()                # thread-safe HUD restore after capture/abort
+    _status_toast_sig   = Signal(str)               # thread-safe non-blocking HUD toast
+    _p2a_state_sig      = Signal(object, object)    # (PointToAskState, CropRect|None) -> main thread
+    _p2a_vision_sig     = Signal(bytes, str)        # (jpeg_bytes, mime) -> main thread
+    _p2a_hide_sig       = Signal()                  # hide overlay safely on main thread
+    _p2a_flash_sig      = Signal()                  # flash border fade safely on main thread
+    _vision_fallback_sig = Signal(str, object, str, object)  # (cur_model, alt_cfg, retry_text, retry_images)
+    _cap_hide_sig       = Signal(object)            # (threading.Event) hide windows for Win32 fallback capture
+    _cap_restore_sig    = Signal()                  # restore windows after Win32 fallback capture
+    _skill_pill_sig     = Signal(str, str)          # (skill_name, display_name) active skill pill update
+    _unit_switch_sig   = Signal(str)               # thread-safe auto/voice unit switch
 
 
     def __init__(self, face_path: str):
@@ -10617,7 +10617,7 @@ class MainWindow(QMainWindow):
             self._update_gesture_btn_ui(False, label_override="STARTING...")
 
             # Wire live Point-to-Ask controller + crisp click-through HUD overlay
-            # All UI updates marshal strictly via real PyQt6 signals (safe from camera thread & Wayland).
+            # All UI updates marshal strictly via real PySide6 signals (safe from camera thread & Wayland).
             _p2a_ctrl = None
             try:
                 from core.vision.point_to_ask import MonitorBounds, PointToAskController
@@ -10875,7 +10875,7 @@ class MainWindow(QMainWindow):
 
     def toggle_gestures(self, enable: bool = None) -> bool:
         """Thread-safe toggle or set gesture tracking state from voice/commands/plugins."""
-        from PyQt6.QtCore import QThread
+        from PySide6.QtCore import QThread
         if self.thread() == QThread.currentThread():
             self._toggle_gestures(enable)
         else:
@@ -12040,7 +12040,7 @@ class MainWindow(QMainWindow):
         and a short timer closes it; held down, auto-repeat keeps pushing that
         timer out, which behaves like holding a key.
         """
-        from PyQt6.QtGui import QKeySequence, QShortcut
+        from PySide6.QtGui import QKeySequence, QShortcut
         from core.hotkey import qt_sequence
 
         if not needed:
@@ -13050,7 +13050,7 @@ class MainWindow(QMainWindow):
             pass
 
     def _request_hide_for_capture_bg(self) -> bool:
-        from PyQt6.QtCore import QThread
+        from PySide6.QtCore import QThread
         if QThread.currentThread() == self.thread():
             ev = threading.Event()
             self._on_cap_hide_for_fallback(ev)
@@ -13060,7 +13060,7 @@ class MainWindow(QMainWindow):
         return ev.wait(timeout=0.35)
 
     def _request_restore_after_capture_bg(self) -> None:
-        from PyQt6.QtCore import QThread
+        from PySide6.QtCore import QThread
         if QThread.currentThread() == self.thread():
             self._on_cap_restore_after_fallback()
             return
@@ -13226,7 +13226,7 @@ class MainWindow(QMainWindow):
     def _setup_skill_autocomplete(self, line_edit: QLineEdit) -> None:
         """Lightweight @skill / /skill autocomplete backed by the local skill registry."""
         try:
-            from PyQt6.QtWidgets import QCompleter
+            from PySide6.QtWidgets import QCompleter
             from core.skills.registry import get_default_registry
             names = [s.name for s in get_default_registry().list_usable()]
             words = [f"@{n}" for n in names] + [f"/{n}" for n in names]

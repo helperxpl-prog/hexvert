@@ -1,8 +1,8 @@
 """
-core/tasks_ui.py — Collapsible Tasks Drawer & Reminder Banner (PyQt6).
+core/tasks_ui.py — Collapsible Tasks Drawer & Reminder Banner (PySide6).
 
 Uses active unit semantic palette tokens from `core.unit_modes`.
-Headless/import-safe when PyQt6 is unavailable.
+Headless/import-safe when PySide6 is unavailable.
 """
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from core.tasks.todo_store import TaskItem, TodoStore, cycle_priority, get_todo_
 from core.unit_modes import get_unit_manager
 
 try:
-    from PyQt6.QtCore import Qt, pyqtSignal
-    from PyQt6.QtGui import QFont
-    from PyQt6.QtWidgets import (
+    from PySide6.QtCore import Qt, Signal
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import (
         QCheckBox,
         QHBoxLayout,
         QLabel,
@@ -49,7 +49,7 @@ if _QT_OK:
     class TasksDrawer(QWidget):  # type: ignore[misc]
         """Collapsible local task drawer with quick-add, filters & reminder snooze."""
 
-        task_count_changed = pyqtSignal(int, int)  # (pending, overdue)
+        task_count_changed = Signal(int, int)  # (pending, overdue)
 
         def __init__(
             self,

@@ -11,11 +11,11 @@ ROOT = Path(SPECPATH).resolve()
 datas = []
 binaries = []
 hiddenimports = [
-    "PyQt6.QtCore",
-    "PyQt6.QtGui",
-    "PyQt6.QtWidgets",
-    "PyQt6.QtSvg",
-    "PyQt6.QtDBus",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
+    "PySide6.QtDBus",
     "sounddevice",
     "cv2",
     "numpy",
@@ -219,7 +219,7 @@ for pkg in ("actions", "core", "plugins", "memory", "google.genai", "httpx"):
     except Exception:
         hiddenimports += collect_submodules(pkg)
 
-_EXCLUDED_PKGS = ["PySide6", "PyQt5", "tests"]
+_EXCLUDED_PKGS = ["PyQt6", "PyQt5", "tests"]
 try:
     import aiohttp as _aio_chk
     if hasattr(_aio_chk, "ClientConnectorError"):

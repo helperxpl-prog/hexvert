@@ -11,9 +11,9 @@ import re
 import time
 from typing import Callable, Optional
 
-from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QFont, QTextDocument, QTextOption
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFont, QTextDocument, QTextOption
+from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QSizePolicy, QTextBrowser, QVBoxLayout, QWidget,
 )
@@ -306,14 +306,14 @@ class _Card(QFrame):
 class ChatView(QScrollArea):
     """The conversation column."""
 
-    message_added = pyqtSignal(str, str, str)    # role ("you"/"ai"), name, text
-    suggestion = pyqtSignal(str)
-    _sig = pyqtSignal(str)
-    _clear_sig = pyqtSignal()
-    _card_sig = pyqtSignal(str, str, object, str)
-    _stream_start_sig = pyqtSignal(str, int)
-    _stream_chunk_sig = pyqtSignal(str, int)
-    _stream_end_sig = pyqtSignal(int)
+    message_added = Signal(str, str, str)    # role ("you"/"ai"), name, text
+    suggestion = Signal(str)
+    _sig = Signal(str)
+    _clear_sig = Signal()
+    _card_sig = Signal(str, str, object, str)
+    _stream_start_sig = Signal(str, int)
+    _stream_chunk_sig = Signal(str, int)
+    _stream_end_sig = Signal(int)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)

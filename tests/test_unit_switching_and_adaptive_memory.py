@@ -125,7 +125,7 @@ class TestTrueUnitSwitching(unittest.TestCase):
 
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-        from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+        from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
         import ui
 

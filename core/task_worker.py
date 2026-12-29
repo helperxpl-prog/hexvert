@@ -2,7 +2,7 @@
 core/task_worker.py — Non-Blocking Multi-Step Background Task Queue & Audit Trail.
 
 Multi-step jobs (deep web research, multi-file scans, report generation) run on
-background worker threads so the live voice loop and PyQt6 UI never block.
+background worker threads so the live voice loop and PySide6 UI never block.
 Provides:
   - Immediate spoken ack (`"Copy that. Running that in the background."`)
   - Live task status, progress step (0.0–1.0), and cooperative cancellation

@@ -1,5 +1,5 @@
 """
-core/qol_ui.py — Command Palette (`Ctrl+K`) & Compact Floating Mini-HUD Orb (PyQt6).
+core/qol_ui.py — Command Palette (`Ctrl+K`) & Compact Floating Mini-HUD Orb (PySide6).
 """
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from core.unit_modes import get_unit_manager
 from core.unit_optics import UnitOpticWidget
 
 try:
-    from PyQt6.QtCore import QEvent, Qt
-    from PyQt6.QtGui import QFont
-    from PyQt6.QtWidgets import (
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import (
         QHBoxLayout,
         QLineEdit,
         QListWidget,
