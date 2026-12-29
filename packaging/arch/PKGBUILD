@@ -5,7 +5,12 @@ pkgrel=1
 pkgdesc="Cross-platform desktop voice assistant (Wayland/X11/KDE & Windows parity)"
 arch=('x86_64')
 url="https://github.com/helperxpl-prog/hexvert"
-license=('MIT')
+# The same choice as in every other build: legal/settings.ini
+if grep -q '^edition *= *paid' "${startdir:-.}/../../legal/settings.ini" 2>/dev/null; then
+    license=('LicenseRef-Hexvert')
+else
+    license=('CC-BY-NC-4.0')
+fi
 depends=('python' 'qt6-base' 'portaudio')
 makedepends=('python-pip' 'pyinstaller')
 optdepends=(
@@ -33,6 +38,8 @@ package() {
     install -d "${pkgdir}/opt/hexvert"
     cp -a "${bundle}/." "${pkgdir}/opt/hexvert/"
     rm -f "${pkgdir}/opt/hexvert/install.sh"
+
+    install -Dm644 "${bundle}/LICENSE.txt" "${pkgdir}/usr/share/licenses/hexvert/LICENSE.txt"
 
     install -d "${pkgdir}/usr/bin"
     cat > "${pkgdir}/usr/bin/hexvert" <<'EOF'

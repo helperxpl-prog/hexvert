@@ -100,6 +100,11 @@ def stage_non_secret_assets(target_dir: Path):
     if face_png.exists():
         shutil.copy2(face_png, target_dir / "face.png")
 
+    # Licence (legal/settings.ini says which), privacy notice, software by others
+    subprocess.run([sys.executable, str(ROOT_DIR / "scripts" / "legal_files.py"), str(target_dir / "legal")], check=True)
+    for name in ("LICENSE.txt", "PRIVACY.txt", "THIRD_PARTY_NOTICES.txt"):
+        shutil.copy2(target_dir / "legal" / name, target_dir / name)
+
     # 3. Memory baseline
     dist_mem = target_dir / "memory"
     dist_mem.mkdir(parents=True, exist_ok=True)

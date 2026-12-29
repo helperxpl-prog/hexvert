@@ -3,6 +3,8 @@
 PyInstaller spec for Hexvert Linux x86_64 standalone release bundle.
 Built via: ./build_linux.sh
 """
+import subprocess
+import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
@@ -159,6 +161,11 @@ for src_rel, dst_rel in asset_files:
     src_path = ROOT / src_rel
     if src_path.exists():
         datas.append((str(src_path), dst_rel))
+
+# Licence (legal/settings.ini says which), privacy notice, software by others
+legal_dir = ROOT / "build" / "legal"
+subprocess.run([sys.executable, str(ROOT / "scripts" / "legal_files.py"), str(legal_dir)], check=True)
+datas.append((str(legal_dir), "legal"))
 
 sounds_dir = ROOT / "config" / "sounds"
 if sounds_dir.exists():

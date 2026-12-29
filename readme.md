@@ -215,4 +215,8 @@ Hexvert has no server of its own, no telemetry and no account. Your settings, me
 
 ## 👤 Credits and licence
 
+<!-- licence:start -->
 Hexvert is made by [@helperxpl-prog](https://github.com/helperxpl-prog) and is based on the **Mark** assistant by [FatihMakes](https://github.com/FatihMakes). Like Mark, it is licensed under [CC BY-NC 4.0](LICENSE): you may use, change and share it with credit, but not commercially.
+<!-- licence:end -->
+
+More: [privacy notice](legal/PRIVACY.md) and [software by others in Hexvert](legal/THIRD_PARTY_NOTICES.txt).

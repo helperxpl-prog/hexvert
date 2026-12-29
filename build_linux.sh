@@ -63,14 +63,7 @@ done
 echo "[Build] Staging install.sh and README into release bundle..."
 cp -f "${ROOT_DIR}/scripts/install_linux.sh" "${BUNDLE_DIR}/install.sh"
 chmod +x "${BUNDLE_DIR}/install.sh"
-if [[ -f "${ROOT_DIR}/README.md" ]]; then
-    cp -f "${ROOT_DIR}/README.md" "${BUNDLE_DIR}/README.md"
-elif [[ -f "${ROOT_DIR}/readme.md" ]]; then
-    cp -f "${ROOT_DIR}/readme.md" "${BUNDLE_DIR}/README.md"
-fi
-if [[ -f "${ROOT_DIR}/LICENSE" ]]; then
-    cp -f "${ROOT_DIR}/LICENSE" "${BUNDLE_DIR}/LICENSE"
-fi
+cp -f "${BUNDLE_DIR}/_internal/legal/"* "${BUNDLE_DIR}/"      # licence, privacy notice, readme
 
 echo "[Build] Creating ${ARCHIVE_PATH}..."
 # xz: about a quarter smaller to download than gzip.

@@ -4850,6 +4850,12 @@ class CustomizeOverlay(QWidget):
         upd.setChecked(get_update_check_enabled())
         upd.toggled.connect(save_update_check_enabled)
         lay.addWidget(upd)
+        legal = QLabel('<a href="legal" style="color:#5a8fa8">Licence, privacy notice and software by others</a>')
+        legal.setStyleSheet("background: transparent;")
+        legal.setToolTip("Opens the folder with these texts")
+        legal.linkActivated.connect(
+            lambda _: QDesktopServices.openUrl(QUrl.fromLocalFile(str(resource_path("legal")))))
+        lay.addWidget(legal)
 
         lay.addWidget(self._lbl("SYSTEM", 8))
         sys_row = QHBoxLayout()

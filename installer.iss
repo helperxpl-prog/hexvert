@@ -3,7 +3,7 @@
 
 #define MyAppName "Hexvert"
 #define MyAppVersion "1.2.0"
-#define MyAppPublisher "helperxpl-prog"
+#define MyAppPublisher "helperXpl"
 #define MyAppExeName "Hexvert.exe"
 #define MyAppIcon "config\hexvert.ico"
 
@@ -18,7 +18,9 @@ AppUpdatesURL=https://github.com/helperxpl-prog/hexvert
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-LicenseFile=LICENSE
+; Written by the build: legal/settings.ini says which licence it is
+LicenseFile=dist\Hexvert\LICENSE.txt
+InfoBeforeFile=dist\Hexvert\PRIVACY.txt
 OutputDir=Output
 OutputBaseFilename=Hexvert-Setup
 SetupIconFile={#MyAppIcon}
