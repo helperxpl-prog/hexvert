@@ -1,5 +1,5 @@
 """
-core/mac_input.py — Native macOS Input & Window Control Backend for BT-7274.
+core/mac_input.py — Native macOS Input & Window Control Backend for Hexvert.
 
 Provides native CoreGraphics / Quartz input simulation via ctypes for macOS,
 handling cursor navigation, mouse clicks, drags, wheel scrolling, and modifier
@@ -16,7 +16,7 @@ import subprocess
 import sys
 from typing import Optional, Tuple
 
-log = logging.getLogger("bt7274.mac_input")
+log = logging.getLogger("hexvert.mac_input")
 
 _IS_MAC = sys.platform == "darwin"
 _CG = None
@@ -123,7 +123,7 @@ def get_cursor_position() -> Tuple[float, float]:
 
     # Fallback to pyautogui
     try:
-        import pyautogui
+        from core import desktop_input as pyautogui
         p = pyautogui.position()
         return float(p[0]), float(p[1])
     except Exception:
@@ -160,7 +160,7 @@ def send_relative_move(dx: int, dy: int) -> bool:
 
     # 3. PyAutoGUI fallback
     try:
-        import pyautogui
+        from core import desktop_input as pyautogui
         pyautogui.moveRel(dx, dy, _pause=False)
         return True
     except Exception:
@@ -192,7 +192,7 @@ def send_left_click() -> bool:
             pass
 
     try:
-        import pyautogui
+        from core import desktop_input as pyautogui
         pyautogui.click(button="left", _pause=False)
         return True
     except Exception:
@@ -221,7 +221,7 @@ def send_mouse_down() -> bool:
             pass
 
     try:
-        import pyautogui
+        from core import desktop_input as pyautogui
         pyautogui.mouseDown(button="left", _pause=False)
         return True
     except Exception:
@@ -250,7 +250,7 @@ def send_mouse_up() -> bool:
             pass
 
     try:
-        import pyautogui
+        from core import desktop_input as pyautogui
         pyautogui.mouseUp(button="left", _pause=False)
         return True
     except Exception:
@@ -271,7 +271,7 @@ def send_scroll(direction: int, amount: int = 5) -> bool:
             log.debug(f"CoreGraphics scroll failed: {e}")
 
     try:
-        import pyautogui
+        from core import desktop_input as pyautogui
         pyautogui.scroll(delta * 20, _pause=False)
         return True
     except Exception:

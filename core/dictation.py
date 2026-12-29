@@ -1,7 +1,7 @@
 """
 core/dictation.py — System-Wide Dictation Cleaner & Cursor-Typing Controller.
 
-Provides a Wispr-style hold-to-dictate flow built directly on BT-7274's
+Provides a Wispr-style hold-to-dictate flow built directly on Hexvert's
 zero-clipboard `core/live_typer.py`:
   - Strips filler words ("um", "uh", "er", "like you know")
   - Normalizes spacing, capitalizes first character, adds smart period

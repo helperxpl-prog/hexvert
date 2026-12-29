@@ -1,20 +1,20 @@
 """
-core/tasks_ui.py — Collapsible Tasks Drawer & Reminder Banner (PyQt6).
+core/tasks_ui.py — Collapsible Tasks Drawer & Reminder Banner (PySide6).
 
-Uses active Titan semantic palette tokens from `core.titan_modes`.
-Headless/import-safe when PyQt6 is unavailable.
+Uses active unit semantic palette tokens from `core.unit_modes`.
+Headless/import-safe when PySide6 is unavailable.
 """
 from __future__ import annotations
 
 from typing import Callable, Optional
 
 from core.tasks.todo_store import TaskItem, TodoStore, cycle_priority, get_todo_store
-from core.titan_modes import get_titan_manager
+from core.unit_modes import get_unit_manager
 
 try:
-    from PyQt6.QtCore import Qt, pyqtSignal
-    from PyQt6.QtGui import QFont
-    from PyQt6.QtWidgets import (
+    from PySide6.QtCore import Qt, Signal
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import (
         QCheckBox,
         QHBoxLayout,
         QLabel,
@@ -49,7 +49,7 @@ if _QT_OK:
     class TasksDrawer(QWidget):  # type: ignore[misc]
         """Collapsible local task drawer with quick-add, filters & reminder snooze."""
 
-        task_count_changed = pyqtSignal(int, int)  # (pending, overdue)
+        task_count_changed = Signal(int, int)  # (pending, overdue)
 
         def __init__(
             self,
@@ -99,8 +99,9 @@ if _QT_OK:
             add_row.addWidget(self._input, 1)
 
             self._due_in = QLineEdit()
-            self._due_in.setPlaceholderText("ISO due (opt)")
-            self._due_in.setFixedWidth(96)
+            self._due_in.setPlaceholderText("When? 18:30")
+            self._due_in.setToolTip("18:30, tomorrow 9am, fri 7pm, in 20 min")
+            self._due_in.setFixedWidth(110)
             add_row.addWidget(self._due_in)
             root.addLayout(add_row)
 
@@ -138,7 +139,7 @@ if _QT_OK:
             self.refresh()
 
         def apply_theme(self) -> None:
-            pal = get_titan_manager().active.palette
+            pal = get_unit_manager().active.palette
             self.setStyleSheet(
                 f"QWidget {{ background: {pal.bg}; color: {pal.text}; border: 1px solid {pal.border}; }}"
                 f"QLineEdit {{ background: {pal.surface}; color: {pal.text}; border: 1px solid {pal.border}; padding: 3px 6px; border-radius: 4px; }}"
@@ -155,8 +156,14 @@ if _QT_OK:
             title = self._input.text().strip()
             if not title:
                 return
-            due = self._due_in.text().strip() or None
-            self._store.add_task(title, due_at=due, priority=self._draft_prio)
+            try:
+                self._store.add_task(title, due_at=self._due_in.text().strip() or None, priority=self._draft_prio)
+            except ValueError as exc:
+                self._title_lbl.setText(str(exc))
+                self._due_in.setFocus()
+                self._due_in.selectAll()
+                return
+            self._title_lbl.setText("TASKS & REMINDERS")
             self._input.clear()
             self._due_in.clear()
             self.refresh()
@@ -166,6 +173,10 @@ if _QT_OK:
             for k, btn in self._tab_btns.items():
                 btn.setChecked(k == key)
             self.refresh()
+
+        def showEvent(self, event) -> None:     # noqa: N802
+            super().showEvent(event)
+            self.refresh()      # Hexvert may have changed the list meanwhile
 
         def _clear_done(self) -> None:
             self._store.clear_completed()

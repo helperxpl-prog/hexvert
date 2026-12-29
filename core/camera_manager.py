@@ -1,11 +1,11 @@
 """
-core/camera_manager.py — Single shared, thread-safe camera hub for BT-7274.
+core/camera_manager.py — Single shared, thread-safe camera hub for Hexvert.
 
 ARCHITECTURE
-    CameraManager is the ONLY component in BT-7274 allowed to call
+    CameraManager is the ONLY component in Hexvert allowed to call
     ``cv2.VideoCapture(...)`` and ``cap.release()`` for live streaming.
 
-    Multiple consumers (e.g. ``"gestures"``, ``"pilot_feed"``, ``"hud_stream"``,
+    Multiple consumers (e.g. ``"gestures"``, ``"owner_feed"``, ``"hud_stream"``,
     ``"vision_snapshot"``) share ONE background capture thread and ONE open
     device via reference-counted subscriptions:
         - First consumer (0 -> 1): starts capture thread & opens camera with
@@ -35,7 +35,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
-log = logging.getLogger("bt7274.camera_manager")
+log = logging.getLogger("hexvert.camera_manager")
 
 # Camera lifecycle states
 STATE_IDLE = "idle"
@@ -387,7 +387,7 @@ class CameraManager:
                 self._detail = f"Opening camera {desired_idx}..."
                 listeners = list(self._listeners)
                 start_new = True
-                t = threading.Thread(target=self._capture_loop, daemon=True, name="bt-camera-manager")
+                t = threading.Thread(target=self._capture_loop, daemon=True, name="hexvert-camera-manager")
                 self._thread = t
                 self._cond.notify_all()
             else:
@@ -483,7 +483,7 @@ class CameraManager:
 
     def capture_snapshot(
         self,
-        consumer_name: str = "show_bt",
+        consumer_name: str = "show_hexvert",
         warmup_frames: int = 4,
         timeout: float = 4.5,
     ) -> tuple[Any, str]:

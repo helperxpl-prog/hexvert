@@ -2,8 +2,8 @@
 core/workspace_safety.py — Non-Destructive Backup Manager, File-Lock Guard & 1-Click Undo.
 
 Before editing or overwriting any existing file:
-1. Snapshot the original to the OS backup directory (`~/.local/share/bt-7274/backups/`,
-   `%APPDATA%\\BT-7274\\backups\\`, `~/Library/Application Support/BT-7274/backups/`)
+1. Snapshot the original to the OS backup directory (`~/.local/share/hexvert/backups/`,
+   `%APPDATA%\\Hexvert\\backups\\`, `~/Library/Application Support/Hexvert/backups/`)
    with timestamped filename + JSON metadata entry.
 2. Register restoration on both `core.undo.push_undo` and an ID-keyed lookup so
    both voice/chat Undo and the HUD File Action Card `Undo Edit` button work in 1 click.
@@ -30,7 +30,7 @@ from typing import Any, Callable, Optional
 from core.paths import get_backups_dir
 from core.undo import push_undo
 
-log = logging.getLogger("bt7274.workspace_safety")
+log = logging.getLogger("hexvert.workspace_safety")
 
 _INDEX_LOCK = threading.RLock()
 _MAX_INDEX_ENTRIES = 200
@@ -236,10 +236,10 @@ def list_backups(limit: int = 20) -> list[dict[str, Any]]:
 
 def suggest_sidecar_path(target_path: Path | str) -> Path:
     p = Path(target_path).expanduser()
-    cand = p.with_name(f"{p.stem}_bt_edited{p.suffix}")
+    cand = p.with_name(f"{p.stem}_hexvert_edited{p.suffix}")
     idx = 2
     while cand.exists():
-        cand = p.with_name(f"{p.stem}_bt_edited_{idx}{p.suffix}")
+        cand = p.with_name(f"{p.stem}_hexvert_edited_{idx}{p.suffix}")
         idx += 1
     return cand
 
@@ -342,7 +342,7 @@ def atomic_write_via_temp(
     """Write via a temporary sibling file, then atomically replace `dest_path`."""
     dest = Path(dest_path).expanduser().resolve()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".bt_{dest.stem}_", suffix=dest.suffix, dir=str(dest.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=f".hexvert_{dest.stem}_", suffix=dest.suffix, dir=str(dest.parent))
     os.close(fd)
     tmp = Path(tmp_name)
     try:

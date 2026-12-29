@@ -3,9 +3,12 @@ plugins/vesktop_messenger.py — Cross-platform Discord/Vesktop messenger plugin
 """
 from __future__ import annotations
 
+import json
 import time
 
+from core.paths import get_user_config_dir
 from core.platform import get_platform_adapter
+from core.tool_host import ToolError, worked
 
 PLUGIN = {
     "name": "vesktop_messenger",
@@ -36,10 +39,14 @@ PLUGIN = {
     },
 }
 
-ALIASES = {
-    "senetix": "@senetixgaming",
-    "senetixgaming": "@senetixgaming",
-}
+
+def _nicknames() -> dict[str, str]:
+    """The user's own short names for friends, from discord_nicknames.json in the settings folder: {"sam": "@sam_plays"}."""
+    try:
+        names = json.loads((get_user_config_dir() / "discord_nicknames.json").read_text(encoding="utf-8"))
+        return {str(short).strip().lower(): str(name).strip() for short, name in names.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def _ensure_discord_focused(adapter) -> tuple[bool, str]:
@@ -64,37 +71,39 @@ def run(parameters: dict, **kwargs) -> str:
     auto_send = bool(params.get("auto_send", True))
 
     if not message:
-        return "No message content provided, Pilot."
+        raise ToolError("No message content provided.")
 
     adapter = get_platform_adapter()
     try:
         ok, info = _ensure_discord_focused(adapter)
         if not ok:
-            return info
+            raise ToolError(info)
 
-        adapter.send_keys("escape")
+        worked(adapter.send_keys("escape"))
         time.sleep(0.12)
 
         use_quick_switcher = raw_recipient and raw_recipient.lower() not in ("current", "here", "this", "active")
         if use_quick_switcher:
-            target = ALIASES.get(raw_recipient.lower(), raw_recipient)
+            target = _nicknames().get(raw_recipient.lower()) or raw_recipient
             if not target.startswith(("@", "#", "!")):
                 target = f"@{target}"
-            adapter.send_keys("ctrl", "k")
+            worked(adapter.send_keys("ctrl", "k"))
             time.sleep(0.25)
-            adapter.send_keys("ctrl", "a")
-            adapter.send_keys("backspace")
+            worked(adapter.send_keys("ctrl", "a"))
+            worked(adapter.send_keys("backspace"))
             time.sleep(0.08)
-            adapter.type_text(target)
+            worked(adapter.type_text(target))
             time.sleep(0.30)
-            adapter.send_keys("enter")
+            worked(adapter.send_keys("enter"))
             time.sleep(0.35)
 
-        adapter.type_text(message)
+        worked(adapter.type_text(message))
         if auto_send:
             time.sleep(0.10)
-            adapter.send_keys("enter")
-            return f"Sent to {raw_recipient or 'active chat'} on Discord/Vesktop, Pilot."
+            worked(adapter.send_keys("enter"))
+            return f"Sent to {raw_recipient or 'active chat'} on Discord/Vesktop."
         return f"Staged message for {raw_recipient or 'active chat'} in Discord/Vesktop."
+    except ToolError:
+        raise
     except Exception as exc:
-        return f"Discord/Vesktop comms error: {exc}"
+        raise ToolError(f"Discord/Vesktop comms error: {exc}") from exc

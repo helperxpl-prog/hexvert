@@ -19,6 +19,7 @@ from typing import Optional
 
 import psutil
 
+from core.platform import startup
 from core.platform.base import (
     APP_ALIASES,
     ActionResult,
@@ -28,7 +29,7 @@ from core.platform.base import (
     compress_image_bytes,
 )
 
-log = logging.getLogger("bt7274.platform.linux")
+log = logging.getLogger("hexvert.platform.linux")
 
 _TERMINAL_FALLBACKS = (
     "konsole",
@@ -53,7 +54,11 @@ _EVDEV_KEYS: dict[str, int] = {
     "alt": 56, "leftalt": 56,
     "space": 57,
     "slash": 53, "/": 53,
-    "f11": 87,
+    "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63, "f6": 64, "f7": 65, "f8": 66, "f9": 67, "f10": 68,
+    "f11": 87, "f12": 88,
+    "-": 12, "minus": 12, "=": 13, "equal": 13, "[": 26, "]": 27, ";": 39, "'": 40, "`": 41, "\\": 43,
+    ",": 51, "comma": 51, ".": 52, "period": 52, "capslock": 58, "insert": 110, "printscreen": 99, "menu": 127,
+    "altgr": 100, "rightctrl": 97, "rightshift": 54,
     "home": 102, "up": 103, "pageup": 104, "pgup": 104,
     "left": 105, "right": 106, "end": 107, "down": 108,
     "pagedown": 109, "pgdn": 109, "delete": 111,
@@ -384,7 +389,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
                     continue
                 pname = str(proc.info.get("name") or "").lower()
                 cmdline = " ".join(proc.info.get("cmdline") or []).lower()
-                if "bt-7274" in cmdline or "main.py" in cmdline:
+                if "hexvert" in cmdline or "main.py" in cmdline:
                     continue
                 if any(c in pname or (len(c) >= 4 and c in cmdline) for c in candidates):
                     proc.terminate()
@@ -694,7 +699,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
         if self._dnd_inhibit_cookie is not None:
             return True
         try:
-            from PyQt6 import QtDBus
+            from PySide6 import QtDBus
             bus = QtDBus.QDBusConnection.sessionBus()
             if bus.isConnected():
                 iface = QtDBus.QDBusInterface(
@@ -726,7 +731,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
         enabled = bool(enabled)
         # 1. Persistent in-process D-Bus Inhibition (Freedesktop / KDE Plasma)
         try:
-            from PyQt6 import QtDBus
+            from PySide6 import QtDBus
             bus = QtDBus.QDBusConnection.sessionBus()
             if bus.isConnected():
                 iface = QtDBus.QDBusInterface(
@@ -739,7 +744,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
                     self._dnd_dbus_iface = iface
                     if enabled:
                         if self._dnd_inhibit_cookie is None:
-                            reply = iface.call("Inhibit", "bt-7274", "BT-7274 Protocol 2 Focus Mode", {})
+                            reply = iface.call("Inhibit", "hexvert", "Focus mode", {})
                             args = reply.arguments()
                             if args and isinstance(args[0], int):
                                 self._dnd_inhibit_cookie = args[0]
@@ -1160,84 +1165,39 @@ class LinuxPlatformAdapter(PlatformAdapter):
         stats.gpu_mem_total_mb = gpu_mt
         return stats
 
-    # ── Desktop / Autostart ───────────────────────────────────────────────────
-
-    def get_desktop_dir(self) -> Path:
-        home = Path.home()
-        if shutil.which("xdg-user-dir"):
-            ok, out = self._run(["xdg-user-dir", "DESKTOP"], timeout=2.0)
-            if ok and out:
-                p = Path(out.strip())
-                if p != home and p.is_dir():
-                    return p
-        try:
-            cfg = home / ".config" / "user-dirs.dirs"
-            if cfg.exists():
-                for line in cfg.read_text(encoding="utf-8").splitlines():
-                    line = line.strip()
-                    if line.startswith("XDG_DESKTOP_DIR"):
-                        val = line.split("=", 1)[1].strip().strip('"')
-                        p = Path(val.replace("$HOME", str(home)))
-                        if p != home and p.is_dir():
-                            return p
-        except Exception:
-            pass
-        return home / "Desktop"
+    # ── Icon on the desktop, and starting at login ────────────────────────────
 
     def create_desktop_shortcut(self, script_path: Path, icon_path: Optional[Path] = None) -> ActionResult:
         try:
-            desktop = self.get_desktop_dir()
-            desktop.mkdir(parents=True, exist_ok=True)
-            is_frozen = getattr(sys, "frozen", False)
-            python = Path(sys.executable)
-            exec_line = f'"{python}"' if is_frozen else f'"{python}" "{script_path}"'
-            work_dir = python.parent if is_frozen else script_path.parent
-            icon_line = f"Icon={icon_path}\n" if (icon_path and icon_path.exists()) else ""
-            desk = desktop / "BT-7274.desktop"
-            desk.write_text(
-                "[Desktop Entry]\n"
-                "Version=1.0\n"
-                "Name=BT-7274\n"
-                "GenericName=Vanguard-Class AI Assistant\n"
-                f"Exec={exec_line}\n"
-                f"Path={work_dir}\n"
-                "Type=Application\n"
-                "Terminal=false\n"
-                "StartupNotify=true\n"
-                "StartupWMClass=bt-7274\n"
-                "Categories=Utility;\n"
-                + icon_line,
-                encoding="utf-8",
-            )
-            desk.chmod(desk.stat().st_mode | 0o755)
-            return ActionResult(True, f"Desktop shortcut created at {desk}.")
-        except Exception as exc:
+            made = self.get_desktop_dir() / "Hexvert.desktop"
+            made.parent.mkdir(parents=True, exist_ok=True)
+            made.write_text(startup.linux_entry(script_path, icon=icon_path), encoding="utf-8")
+            made.chmod(0o755)
+        except (OSError, subprocess.SubprocessError) as exc:
             return ActionResult(False, f"Desktop shortcut failed: {exc}")
+        return ActionResult(True, f"Desktop shortcut created at {made}.")
 
     def is_autostart_enabled(self) -> bool:
-        return (Path.home() / ".config" / "autostart" / "bt-7274.desktop").exists()
+        return startup.linux_login_file().exists()
 
-    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "BT-7274") -> ActionResult:
+    def _drop_old_autostart(self) -> bool:
+        old = startup.linux_login_file("bt-7274")
+        if not old.exists():
+            return False
+        old.unlink()
+        return True
+
+    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
         try:
-            desk_dir = Path.home() / ".config" / "autostart"
-            desk_dir.mkdir(parents=True, exist_ok=True)
-            desk = desk_dir / "bt-7274.desktop"
-            if not enabled:
-                desk.unlink(missing_ok=True)
-                return ActionResult(True, "Auto-start disabled.")
-            is_frozen = getattr(sys, "frozen", False)
-            exec_line = f'"{sys.executable}"' if is_frozen else f'"{sys.executable}" "{script_path}"'
-            desk.write_text(
-                "[Desktop Entry]\n"
-                f"Name={assistant_name}\n"
-                f"Exec={exec_line}\n"
-                "Type=Application\nTerminal=false\n"
-                "X-GNOME-Autostart-enabled=true\n",
-                encoding="utf-8",
-            )
-            return ActionResult(True, "Auto-start enabled.")
-        except Exception as exc:
+            place = startup.linux_login_file()
+            if enabled:
+                place.parent.mkdir(parents=True, exist_ok=True)
+                place.write_text(startup.linux_entry(script_path, assistant_name, **{"X-GNOME-Autostart-enabled": "true"}), encoding="utf-8")
+            else:
+                place.unlink(missing_ok=True)
+        except OSError as exc:
             return ActionResult(False, f"Auto-start failed: {exc}")
+        return ActionResult(True, "Auto-start enabled." if enabled else "Auto-start disabled.")
 
     # ── Input Automation ──────────────────────────────────────────────────────
 
@@ -1256,8 +1216,6 @@ class LinuxPlatformAdapter(PlatformAdapter):
             for k in flat:
                 if k in _EVDEV_KEYS:
                     codes.append(_EVDEV_KEYS[k])
-                elif k.isdigit():
-                    codes.append(int(k))
             if len(codes) == len(flat):
                 seq = [f"{c}:1" for c in codes] + [f"{c}:0" for c in reversed(codes)]
                 ok, out = self._run(["ydotool", "key", *seq], timeout=2.5, env=self._ydotool_env())
@@ -1271,7 +1229,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
                 return ActionResult(True, f"Sent keys via xdotool: {'+'.join(flat)}")
 
         try:
-            import pyautogui
+            from core import desktop_input as pyautogui
             if len(flat) == 1:
                 pyautogui.press(flat[0])
             else:
@@ -1283,22 +1241,47 @@ class LinuxPlatformAdapter(PlatformAdapter):
     def type_text(self, text: str) -> ActionResult:
         if not text:
             return ActionResult(True, "Empty text.")
-        if shutil.which("ydotool"):
-            clean = "".join(ch for ch in text if ch.isascii() and ch.isprintable())
-            if clean:
-                ok, _ = self._run(["ydotool", "type", "-d", "1", "-H", "1", "--", clean], timeout=5.0, env=self._ydotool_env())
-                if ok:
-                    return ActionResult(True, f"Typed {len(clean)} chars.")
+        if self._ydotool_daemon_alive()[0]:
+            return self._type_with_ydotool(text)
         if shutil.which("xdotool"):
             ok, _ = self._run(["xdotool", "type", "--delay", "1", "--", text], timeout=5.0)
             if ok:
                 return ActionResult(True, f"Typed {len(text)} chars.")
         try:
-            import pyautogui
+            from core import desktop_input as pyautogui
             pyautogui.write(text, interval=0.002)
             return ActionResult(True, f"Typed {len(text)} chars.")
         except Exception as exc:
             return ActionResult(False, f"type_text failed: {exc}")
+
+    def _type_with_ydotool(self, text: str) -> ActionResult:
+        """ydotool knows the keys of a keyboard, so everything else is pasted."""
+        typed = 0
+        for part in re.findall(r"[\n]|[\t]|[ -~]+|[^\n\t -~]+", text):
+            if part in ("\n", "\t"):
+                ok, out = self._run(["ydotool", "key", *(("28:1", "28:0") if part == "\n" else ("15:1", "15:0"))],
+                                    timeout=2.0, env=self._ydotool_env())
+            elif part.isascii():
+                ok, out = self._run(["ydotool", "type", "-e", "0", "-d", "1", "-H", "1", "--", part],
+                                    timeout=5.0 + len(part) * 0.02, env=self._ydotool_env())
+            else:
+                ok, out = self._paste_once(part)
+            if not ok:
+                return ActionResult(False, f"Stopped after {typed} of {len(text)} characters: {out}")
+            typed += len(part)
+        return ActionResult(True, f"Typed {typed} characters.")
+
+    def _paste_once(self, text: str) -> tuple[bool, str]:
+        """Paste `text` and give the user their own clipboard back."""
+        before = self.get_clipboard_text()
+        if not self.set_clipboard_text(text):
+            return False, "the clipboard cannot be used"
+        time.sleep(0.08)
+        result = self.send_keys("ctrl", "v")
+        time.sleep(0.15)
+        if before:
+            self.set_clipboard_text(before)
+        return result.ok, result.message
 
     # ── Native Terminal & Per-Character Live Typing (Wayland/X11) ─────────────
 
@@ -1421,7 +1404,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
         working_dir: Optional[str] = None,
         preferred: str = "",
         shell: str = "",
-        title: str = "BT-7274 // Ops Terminal",
+        title: str = "Hexvert // Ops Terminal",
     ) -> ActionResult:
         cwd = str(Path(working_dir).expanduser()) if working_dir else os.getcwd()
         if not os.path.isdir(cwd):

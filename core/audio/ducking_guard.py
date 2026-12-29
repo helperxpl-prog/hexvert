@@ -19,7 +19,7 @@ import subprocess
 import sys
 from typing import Callable, Iterator, Optional
 
-log = logging.getLogger("bt7274.audio.ducking_guard")
+log = logging.getLogger("hexvert.audio.ducking_guard")
 
 DEFAULT_DUCK_PCT = 28
 _MANUAL_OVERRIDE_DELTA = 10  # percentage points
@@ -54,7 +54,7 @@ def detect_linux_call_active(run_fn: Optional[Callable[..., tuple[bool, str]]] =
                 low = block.lower()
                 if not low.strip():
                     continue
-                if f'process.id = "{own_pid}"' in low or "bt-7274" in low or "bt7274" in low:
+                if f'process.id = "{own_pid}"' in low or "hexvert" in low or "hexvert" in low:
                     continue
                 for app in CALL_APPS:
                     if app in low:
@@ -75,7 +75,7 @@ def detect_linux_call_active(run_fn: Optional[Callable[..., tuple[bool, str]]] =
                             continue
                         pid = str(props.get("application.process.id") or "")
                         app_name = str(props.get("application.name") or props.get("node.name") or "").lower()
-                        if pid == own_pid or "bt-7274" in app_name or "bt7274" in app_name:
+                        if pid == own_pid or "hexvert" in app_name or "hexvert" in app_name:
                             continue
                         for app in CALL_APPS:
                             if app in app_name:

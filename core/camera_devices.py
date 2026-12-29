@@ -1,10 +1,10 @@
 """
-core/camera_devices.py — Discover, enumerate, and switch video cameras for BT-7274.
+core/camera_devices.py — Discover, enumerate, and switch video cameras for Hexvert.
 
 WHY
-    BT-7274 uses cameras for visual perception (actions/screen_processor.py),
+    Hexvert uses cameras for visual perception (actions/screen_processor.py),
     top-center PiP feed (ui.py WebcamPIPOverlay), and hand gesture tracking (core/gesture_tracker.py).
-    When a pilot plugs in an external USB camera or has multiple video inputs,
+    When a user plugs in an external USB camera or has multiple video inputs,
     they need a reliable way to view, select, and switch between cameras without
     manual configuration file editing or restarting the app.
 
@@ -30,7 +30,7 @@ import threading
 import time
 from typing import Any, Callable
 
-log = logging.getLogger("bt7274.camera_devices")
+log = logging.getLogger("hexvert.camera_devices")
 
 _cache: list[dict[str, Any]] | None = None
 _cache_time: float = 0.0
@@ -72,7 +72,7 @@ def prefetch_cameras(force_refresh: bool = False) -> None:
     threading.Thread(
         target=lambda: list_cameras(force_refresh=force_refresh),
         daemon=True,
-        name="bt-camera-prefetch",
+        name="hexvert-camera-prefetch",
     ).start()
 
 

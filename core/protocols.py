@@ -1,13 +1,13 @@
 """
-core/protocols.py — BT-7274 Protocol Modes (1, 2, and 3).
+core/protocols.py — Hexvert modes: normal, focus and system guard.
 
-- Protocol 1 — Link (Default):
+- Mode 1, normal (default):
     Standard assistant + OS quick actions.
-- Protocol 2 — Uphold the Mission (Focus Mode):
+- Mode 2, focus:
     Launches configured focus/dev apps, starts a built-in Pomodoro timer in the HUD,
     enables OS Do-Not-Disturb / mutes non-essential alerts, and switches AI prompt
     instructions to concise, zero-filler technical mode.
-- Protocol 3 — Protect the Pilot (System Guard):
+- Mode 3, system guard:
     Lightweight background telemetry monitoring CPU, RAM, battery, thermals,
     runaway processes, and configurable long-session break reminders.
 """
@@ -26,7 +26,7 @@ from memory.config_manager import (
     save_protocol_mode,
 )
 
-log = logging.getLogger("bt7274.protocols")
+log = logging.getLogger("hexvert.protocols")
 
 PROTOCOL_META = {
     1: {
@@ -69,7 +69,7 @@ class PomodoroState:
 
 
 class ProtocolManager:
-    """Coordinates Protocol 1/2/3 transitions, Pomodoro timer, and System Guard."""
+    """Coordinates mode changes, Pomodoro timer, and System Guard."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -129,7 +129,7 @@ class ProtocolManager:
         if mode == 2:
             return (
                 "[FOCUS MODE ACTIVE]\n"
-                "The Pilot is in deep focus. Respond with concise, zero-filler, "
+                "The user is in deep focus. Respond with concise, zero-filler, "
                 "high-signal technical answers. Avoid small talk, greetings, or unprompted digressions."
             )
         return ""
@@ -198,7 +198,7 @@ class ProtocolManager:
             if self._thread and self._thread.is_alive():
                 return
             self._stop.clear()
-            self._thread = threading.Thread(target=self._loop, daemon=True, name="bt-protocol-mgr")
+            self._thread = threading.Thread(target=self._loop, daemon=True, name="hexvert-protocol-mgr")
             self._thread.start()
             # Apply initial mode side-effects safely on startup if saved mode is 2
             if self._mode == 2:
@@ -259,7 +259,7 @@ class ProtocolManager:
             def _launch():
                 for res in adapter.launch_app_group(apps):
                     self._emit_log(f"SYS: Focus app -> {res.message}")
-            threading.Thread(target=_launch, daemon=True, name="bt-p2-apps").start()
+            threading.Thread(target=_launch, daemon=True, name="hexvert-p2-apps").start()
 
     def _deactivate_protocol2(self) -> None:
         if self._dnd_enabled_by_us:
@@ -272,12 +272,13 @@ class ProtocolManager:
 
     # ── Pomodoro Timer ────────────────────────────────────────────────────────
 
-    def start_pomodoro(self) -> str:
+    def start_pomodoro(self, minutes: Optional[int] = None) -> str:
+        """Start or resume. `minutes` sets the first block, once."""
         self.reload_config()
         with self._lock:
             if self._pomodoro.phase == "IDLE":
                 self._pomodoro.phase = "FOCUS"
-                self._pomodoro.remaining_sec = int(self._cfg["pomodoro_work_min"]) * 60
+                self._pomodoro.remaining_sec = int(minutes or self._cfg["pomodoro_work_min"]) * 60
             self._pomodoro.running = True
             self._pomodoro.paused = False
         self._emit_pomo()
@@ -306,7 +307,7 @@ class ProtocolManager:
         with self._lock:
             self._last_break_prompt = time.monotonic()
 
-    # ── Background Loop (1s Pomodoro tick + 10s Protocol 3 Guard) ─────────────
+    # ── Background Loop (1s Pomodoro tick + 10s system guard) ─────────────
 
     def _loop(self) -> None:
         tick = 0
@@ -330,7 +331,7 @@ class ProtocolManager:
                     self._pomodoro.cycles_completed += 1
                     self._pomodoro.phase = "BREAK"
                     self._pomodoro.remaining_sec = int(self._cfg["pomodoro_break_min"]) * 60
-                    transition = f"Focus block complete — take a {self._cfg['pomodoro_break_min']}m break, Pilot."
+                    transition = f"Focus block complete — take a {self._cfg['pomodoro_break_min']}m break."
                 else:
                     self._pomodoro.phase = "FOCUS"
                     self._pomodoro.remaining_sec = int(self._cfg["pomodoro_work_min"]) * 60
@@ -345,7 +346,7 @@ class ProtocolManager:
                 pass
             try:
                 # Even during Focus DND, notify when timer completes via HUD + critical alert
-                get_platform_adapter().send_notification("BT-7274 // POMODORO", transition, "normal")
+                get_platform_adapter().send_notification("Hexvert // POMODORO", transition, "normal")
             except Exception:
                 pass
 
@@ -358,7 +359,7 @@ class ProtocolManager:
         return False
 
     def check_guard_once(self) -> list[GuardWarning]:
-        """Run one Protocol 3 System Guard inspection pass and emit any warnings."""
+        """Run one system guard inspection pass and emit any warnings."""
         self.reload_config()
         stats = get_platform_adapter().get_system_stats(include_processes=True)
         warnings: list[GuardWarning] = []
@@ -425,7 +426,7 @@ class ProtocolManager:
                 GuardWarning(
                     kind="battery",
                     title="LOW BATTERY ALERT",
-                    message=f"Battery at {stats.battery_percent:.0f}% and discharging. Connect power, Pilot.",
+                    message=f"Battery at {stats.battery_percent:.0f}% and discharging. Connect power.",
                 )
             )
 
@@ -438,7 +439,7 @@ class ProtocolManager:
             warnings.append(
                 GuardWarning(
                     kind="break",
-                    title="PILOT WELLBEING CHECK",
+                    title="OWNER WELLBEING CHECK",
                     message=f"Continuous session at {elapsed_m} min. Consider stretching, hydrating, and resting your eyes.",
                 )
             )

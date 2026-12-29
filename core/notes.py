@@ -14,9 +14,9 @@ from typing import Optional
 def _default_notes_db_path() -> Path:
     try:
         from core.paths import get_user_data_dir
-        return get_user_data_dir() / "data" / "bt_notes.db"
+        return get_user_data_dir() / "data" / "hexvert_notes.db"
     except Exception:
-        return Path.home() / ".local" / "share" / "bt-7274" / "data" / "bt_notes.db"
+        return Path.home() / ".local" / "share" / "hexvert" / "data" / "hexvert_notes.db"
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ class ScratchpadStore:
 
     def export_markdown(self, output_path: Path | str) -> Path:
         notes = self.search_notes(limit=1000)
-        lines = ["# BT-7274 Scratchpad Notes", ""]
+        lines = ["# Hexvert Scratchpad Notes", ""]
         for n in reversed(notes):
             lines.append(f"## {n.created_at}")
             lines.append(n.content)

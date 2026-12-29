@@ -1,5 +1,5 @@
 """
-tests/test_skills_system.py — Comprehensive mocked test suite for the BT-7274
+tests/test_skills_system.py — Comprehensive mocked test suite for the Hexvert
 Modular Skills System.
 
 Covers:
@@ -67,7 +67,7 @@ EXPECTED_BUILTINS = {
 
 class TestSkillsSystem(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="bt_skills_test_")
+        self._tmp = tempfile.TemporaryDirectory(prefix="hexvert_skills_test_")
         self.tmp_path = Path(self._tmp.name)
         self.user_dir = self.tmp_path / "user_skills"
         self.user_dir.mkdir(parents=True, exist_ok=True)
@@ -224,7 +224,7 @@ class TestSkillsSystem(unittest.TestCase):
         self.assertIn("screen_analyst", names2)
 
         # Casual prompt activates ZERO skills (progressive disclosure)
-        matches3, _ = route_skills("hello bt", usable)
+        matches3, _ = route_skills("hello hexvert", usable)
         self.assertEqual(matches3, [])
 
         # Active window Konsole boosts linux_arch_helper
@@ -306,7 +306,7 @@ class TestSkillsSystem(unittest.TestCase):
             "requires_confirm: true\n"
             "triggers: [\"danger op\"]\n"
             "---\n"
-            "Ask Pilot first.\n",
+            "Ask User first.\n",
             encoding="utf-8",
         )
         reg = self._make_registry(platform_name="linux")

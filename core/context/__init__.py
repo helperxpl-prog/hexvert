@@ -1,5 +1,5 @@
 """
-core/context — Per-app dynamic persona & tool-filtering router for BT-7274.
+core/context — Per-app dynamic persona & tool-filtering router for Hexvert.
 """
 from core.context.persona_router import (
     PERSONA_PROFILES,

@@ -1,5 +1,5 @@
 """
-whatsappmsg.py - WhatsApp (Desktop / Web) Comm-Link plugin for BT-7274.
+whatsappmsg.py - WhatsApp (Desktop / Web) Comm-Link plugin for Hexvert.
 
 Capabilities:
 - Open WhatsApp Web (launch in default browser or bring existing window to focus)
@@ -14,15 +14,16 @@ import logging
 from typing import Optional
 
 from core.whatsapp_comms import get_whatsapp_comms, resolve_contact
+from core.tool_host import ToolError
 
-log = logging.getLogger("bt7274.whatsapp")
+log = logging.getLogger("hexvert.whatsapp")
 
 PLUGIN = {
     "name": "whatsapp_send_message",
     "description": (
         "Control WhatsApp: open WhatsApp Web in the browser, locate an open WhatsApp window, "
         "send a message to a contact (or to yourself), or reply to the currently active chat. "
-        "Strictly send and reply only: reading chats is disabled for pilot privacy."
+        "Strictly send and reply only: reading chats is disabled for user privacy."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -68,7 +69,7 @@ def execute(action="send", contact="", message="", **kwargs) -> str:
     action = (action or "send").strip().lower()
 
     if action in _READ_ACTIONS:
-        return "Pilot, WhatsApp chat reading is disabled for your privacy. I am only authorized to send messages or reply to active chats."
+        return "WhatsApp chat reading is disabled for your privacy. I am only authorized to send messages or reply to active chats."
 
     contact = " ".join(
         str(contact or kwargs.get("target") or kwargs.get("name") or kwargs.get("to") or "").split()
@@ -90,31 +91,33 @@ def execute(action="send", contact="", message="", **kwargs) -> str:
 
         if action in _REPLY_ACTIONS:
             if not message:
-                return "WhatsApp: no message specified to reply with, Pilot."
+                raise ToolError("WhatsApp: no message specified to reply with.")
             if contact:
                 return comms.send_message(contact, message, search_shortcut=shortcut)
             return comms.reply_message(message)
 
         if action in _SEARCH_ACTIONS:
             if not contact:
-                return "WhatsApp: no contact specified to search, Pilot."
+                raise ToolError("WhatsApp: no contact specified to search.")
             return comms.search_contact(contact, search_shortcut=shortcut)
 
         if action in _SEND_ACTIONS:
             if not contact:
-                return "WhatsApp: no contact specified to send message to, Pilot."
+                raise ToolError("WhatsApp: no contact specified to send message to.")
             if not message:
-                return "WhatsApp: no message specified to send, Pilot."
+                raise ToolError("WhatsApp: no message specified to send.")
             return comms.send_message(contact, message, search_shortcut=shortcut)
 
-        return f"WhatsApp plugin: unsupported action '{action}', Pilot."
+        raise ToolError(f"WhatsApp plugin: unsupported action '{action}'.")
 
+    except ToolError:
+        raise
     except Exception as exc:  # noqa: BLE001 - plugin boundary, must not crash assistant
         log.exception("Unexpected WhatsApp plugin error")
-        return f"WhatsApp plugin error: {exc}"
+        raise ToolError(f"WhatsApp plugin error: {exc}") from exc
 
 
 def run(parameters, player=None, session_memory=None) -> str:
-    """Entrypoint called by core/plugin_loader.py."""
+    """Entrypoint called by core/tool_host.py."""
     params = {str(k): v for k, v in (parameters or {}).items()}
     return execute(**params)

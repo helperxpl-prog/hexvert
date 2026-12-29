@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-log = logging.getLogger("bt7274.git_copilot")
+log = logging.getLogger("hexvert.git_copilot")
 
 
 @dataclass(frozen=True)

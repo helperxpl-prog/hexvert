@@ -1,9 +1,9 @@
 """
-core/diagnostics.py — One-Click System Self-Check Panel Backend for BT-7274.
+core/diagnostics.py — One-Click System Self-Check Panel Backend for Hexvert.
 
 Returns clean ``OK`` / ``WARN`` / ``OFF`` badges plus one-line fix hints for:
   Gemini API key & fallback model, Ollama/local LLM, Camera + MediaPipe,
-  Pilot Lock, Mic & TTS, Wake Word, bt_memory.db, bt_tasks.db, File RAG,
+  Owner Lock, Mic & TTS, Wake Word, hexvert_memory.db, hexvert_tasks.db, File RAG,
   and OS Launcher (`platform.system()`).
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ def _has_mod(mod: str) -> bool:
 
 
 def run_self_check() -> list[DiagnosticCheck]:
-    """Execute a fast, fault-isolated self-check across all BT-7274 subsystems."""
+    """Execute a fast, fault-isolated self-check across all Hexvert subsystems."""
     checks: list[DiagnosticCheck] = []
 
     # 1. Gemini API key & fallback model
@@ -48,8 +48,8 @@ def run_self_check() -> list[DiagnosticCheck]:
 
     # 2. Ollama / local LLM
     try:
-        from core.ai_router import scan_local_servers
-        found = scan_local_servers(timeout=0.35)
+        from core.ai_router import scan_local_llm_servers
+        found = scan_local_llm_servers(timeout=0.35)
         if found:
             checks.append(DiagnosticCheck("Local LLM", "OK", f"Detected: {', '.join(found)}"))
         else:
@@ -65,13 +65,13 @@ def run_self_check() -> list[DiagnosticCheck]:
     else:
         checks.append(DiagnosticCheck("Camera & MediaPipe", "WARN", f"cv2={has_cv2}, mediapipe={has_mp}", "pip install opencv-contrib-python mediapipe"))
 
-    # 4. Pilot Lock
+    # 4. Owner Lock
     try:
-        from core.pilot_verifier import PilotVerifier
-        pv = PilotVerifier()
-        checks.append(DiagnosticCheck("Pilot Lock", "OK" if pv.available else "WARN", "Ready" if pv.available else str(pv.reason), "" if pv.available else "Ensure YuNet/SFace ONNX models exist."))
+        from core.owner_verifier import OwnerVerifier
+        pv = OwnerVerifier()
+        checks.append(DiagnosticCheck("Owner Lock", "OK" if pv.available else "WARN", "Ready" if pv.available else str(pv.reason), "" if pv.available else "Ensure YuNet/SFace ONNX models exist."))
     except Exception as exc:
-        checks.append(DiagnosticCheck("Pilot Lock", "WARN", str(exc), "Check core/pilot_verifier.py and ONNX models."))
+        checks.append(DiagnosticCheck("Owner Lock", "WARN", str(exc), "Check core/owner_verifier.py and ONNX models."))
 
     # 5. Mic & TTS
     has_sd = _has_mod("sounddevice")
@@ -80,11 +80,11 @@ def run_self_check() -> list[DiagnosticCheck]:
     # 6. Wake Word
     try:
         from core.wake_word import is_ready
-        checks.append(DiagnosticCheck("Wake Word", "OK" if is_ready() else "OFF", "openWakeWord ready" if is_ready() else "Not installed/downloaded", "Optional: enable in Settings -> Wake Word."))
+        checks.append(DiagnosticCheck("Wake Word", "OK" if is_ready() else "OFF", "Hey Hexvert ready" if is_ready() else "Not installed/downloaded", "Optional: enable in Settings -> Wake Word."))
     except Exception:
-        checks.append(DiagnosticCheck("Wake Word", "OFF", "Unavailable", "Optional: pip install openwakeword."))
+        checks.append(DiagnosticCheck("Wake Word", "OFF", "Unavailable", "Optional: pip install vosk."))
 
-    # 7. bt_memory.db
+    # 7. hexvert_memory.db
     try:
         from core.memory_store import MemoryStore
         cnt = len(MemoryStore().list_all(limit=1000))
@@ -92,7 +92,7 @@ def run_self_check() -> list[DiagnosticCheck]:
     except Exception as exc:
         checks.append(DiagnosticCheck("Memory DB", "WARN", str(exc), "Check user data folder write permissions."))
 
-    # 8. bt_tasks.db
+    # 8. hexvert_tasks.db
     try:
         from core.tasks.todo_store import get_todo_store
         c = get_todo_store().counts()

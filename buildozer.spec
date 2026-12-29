@@ -1,7 +1,7 @@
 [app]
 
 # (str) Title of your application
-title = MARK LIV
+title = Hexvert
 
 # (str) Package name
 package.name = markliv
@@ -10,7 +10,9 @@ package.name = markliv
 package.domain = org.kashurengineer
 
 # (str) Source code where the main.py lives
-source.dir = .
+# build_apk.sh puts only the phone app here. Never point this at the project
+# folder: that packaged the desktop app and config/api_keys.json.
+source.dir = build/apk
 
 # (list) Source files to include (let empty to include all the files)
 source.include_exts = py,png,jpg,kv,atlas,json,txt,obj,ico
@@ -19,7 +21,7 @@ source.include_exts = py,png,jpg,kv,atlas,json,txt,obj,ico
 source.exclude_dirs = tests, bin, .venv, .git, .github
 
 # (str) Application versioning (method 1)
-version = 1.0.0
+version = 1.2.0
 
 # (list) Application requirements
 # comma separated e.g. requirements = sqlite3,kivy

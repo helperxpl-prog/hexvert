@@ -1,7 +1,7 @@
 """
 core/tasks/todo_store.py — Local SQLite To-Do List & Recurring Reminder Engine.
 
-Stored strictly on-device in ``data/bt_tasks.db`` (cross-OS safe on Linux & Windows).
+Stored strictly on-device in ``data/hexvert_tasks.db`` (cross-OS safe on Linux & Windows).
 Supports:
   - Priority levels: ``low``, ``normal``, ``high``, ``critical``
   - Statuses: ``pending``, ``done``, ``snoozed``
@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-log = logging.getLogger("bt7274.tasks.todo")
+log = logging.getLogger("hexvert.tasks.todo")
 
 VALID_PRIORITIES: tuple[str, ...] = ("low", "normal", "high", "critical")
 VALID_STATUSES: tuple[str, ...] = ("pending", "done", "snoozed")
@@ -34,9 +34,9 @@ _CUSTOM_REC_RE = re.compile(r"^\s*(?:every\s+)?(\d+)\s*([mhdw])\s*$", re.I)
 def _default_tasks_db_path() -> Path:
     try:
         from core.paths import get_user_data_dir
-        return get_user_data_dir() / "data" / "bt_tasks.db"
+        return get_user_data_dir() / "data" / "hexvert_tasks.db"
     except Exception:
-        return Path.home() / ".local" / "share" / "bt-7274" / "data" / "bt_tasks.db"
+        return Path.home() / ".local" / "share" / "hexvert" / "data" / "hexvert_tasks.db"
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ class TaskItem:
     due_at: Optional[str]
     recurrence: str
     tags: tuple[str, ...]
-    linked_titan: str
+    linked_unit: str
     created_at: str
     completed_at: Optional[str]
     reminded_at: Optional[str]
@@ -61,6 +61,57 @@ class TaskItem:
             return datetime.fromisoformat(self.due_at)
         except Exception:
             return None
+
+
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def parse_due(text: Optional[str], *, now: Optional[datetime] = None) -> Optional[str]:
+    """A due time as people write it ("18:30", "tomorrow 9am", "fri 7pm",
+    "in 20 min", or ISO) as local ISO text. ValueError when it makes no sense."""
+    raw = " ".join(str(text or "").strip().split())
+    if not raw:
+        return None
+    now = (now or datetime.now()).replace(second=0, microsecond=0)
+    try:
+        iso = datetime.fromisoformat(raw.replace("Z", "+00:00") if raw.endswith("Z") else raw)
+        if iso.tzinfo is not None:
+            iso = iso.astimezone().replace(tzinfo=None)
+        if len(raw) <= 10:
+            iso = iso.replace(hour=9)
+        return iso.isoformat(timespec="seconds")
+    except ValueError:
+        pass
+    low = raw.lower()
+    m = re.fullmatch(r"(?:in )?(\d{1,4}) ?(m|min|mins|minutes?|h|hrs?|hours?|d|days?)", low)
+    if m:
+        unit = {"m": "minutes", "h": "hours", "d": "days"}[m.group(2)[0]]
+        return (now + timedelta(**{unit: int(m.group(1))})).isoformat(timespec="seconds")
+    m = re.fullmatch(r"(?:(today|tomorrow|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\b ?)?"
+                     r"(?:at )?(?:(\d{1,2})(?:[:.](\d{2}))? ?(am|pm)?)?", low)
+    bad = ValueError(f"'{raw}' is not a time. Try 18:30, tomorrow 9am or in 20 min")
+    if not m or not (m.group(1) or m.group(2)):
+        raise bad
+    day, hour, minute = m.group(1), int(m.group(2) or 9), int(m.group(3) or 0)
+    if m.group(4):
+        if not 1 <= hour <= 12:
+            raise bad
+        hour = hour % 12 + (12 if m.group(4) == "pm" else 0)
+    if hour > 23 or minute > 59:
+        raise bad
+    due = now.replace(hour=hour, minute=minute)
+    if day == "tomorrow":
+        due += timedelta(days=1)
+    elif day and day != "today":
+        index = next((i for i, d in enumerate(_DAYS) if d.startswith(day)), None)
+        if index is None:
+            raise bad
+        due += timedelta(days=(index - now.weekday()) % 7)
+        if due <= now:
+            due += timedelta(days=7)
+    elif not day and due <= now:
+        due += timedelta(days=1)
+    return due.isoformat(timespec="seconds")
 
 
 def compute_next_due(base_iso: Optional[str], recurrence: str, *, now: Optional[datetime] = None) -> Optional[str]:
@@ -178,7 +229,7 @@ class TodoStore:
                         due_at TEXT,
                         recurrence TEXT NOT NULL DEFAULT 'none',
                         tags_json TEXT NOT NULL DEFAULT '[]',
-                        linked_titan TEXT NOT NULL DEFAULT '',
+                        linked_unit TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         completed_at TEXT,
                         reminded_at TEXT
@@ -204,7 +255,7 @@ class TodoStore:
             due_at=row[5],
             recurrence=str(row[6] or "none"),
             tags=tags,
-            linked_titan=str(row[8] or ""),
+            linked_unit=str(row[8] or ""),
             created_at=str(row[9]),
             completed_at=row[10],
             reminded_at=row[11],
@@ -219,7 +270,7 @@ class TodoStore:
         recurrence: str = "none",
         tags: Optional[Sequence[str]] = None,
         notes: Optional[str] = None,
-        linked_titan: str = "",
+        linked_unit: str = "",
     ) -> TaskItem:
         clean_title = str(title or "").strip()
         if not clean_title:
@@ -230,17 +281,17 @@ class TodoStore:
         rec = str(recurrence or "none").strip().lower() or "none"
         tag_list = [str(t).strip().lower() for t in (tags or ()) if str(t).strip()]
         created = self._now().isoformat(timespec="seconds")
-        due_clean = str(due_at).strip() if due_at else None
+        due_clean = parse_due(due_at, now=self._now())
 
         with self._lock:
             conn = self._connect()
             try:
                 cur = conn.execute(
                     """
-                    INSERT INTO tasks (title, notes, priority, status, due_at, recurrence, tags_json, linked_titan, created_at)
+                    INSERT INTO tasks (title, notes, priority, status, due_at, recurrence, tags_json, linked_unit, created_at)
                     VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)
                     """,
-                    (clean_title, str(notes or ""), prio, due_clean, rec, json.dumps(tag_list), str(linked_titan or ""), created),
+                    (clean_title, str(notes or ""), prio, due_clean, rec, json.dumps(tag_list), str(linked_unit or ""), created),
                 )
                 conn.commit()
                 row = conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -387,6 +438,16 @@ class TodoStore:
             finally:
                 conn.close()
 
+    def get_task(self, task_id_or_title: int | str) -> Optional[TaskItem]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                tid = self._resolve_task_id(conn, task_id_or_title)
+                row = conn.execute("SELECT * FROM tasks WHERE id = ?", (tid,)).fetchone() if tid else None
+                return self._row_to_item(row) if row else None
+            finally:
+                conn.close()
+
     def delete_task(self, task_id_or_title: int | str) -> bool:
         with self._lock:
             conn = self._connect()
@@ -463,7 +524,7 @@ class TodoStore:
                 target=self._run_loop,
                 args=(max(1.0, float(poll_s)),),
                 daemon=True,
-                name="bt-todo-reminders",
+                name="hexvert-todo-reminders",
             )
             self._thread.start()
 
@@ -517,8 +578,19 @@ def snooze_task(task_id_or_title, minutes: int = 15) -> dict:
 
 
 def delete_task(task_id_or_title) -> dict:
-    ok = get_todo_store().delete_task(task_id_or_title)
-    return {"ok": ok, "error": None if ok else f"Task '{task_id_or_title}' not found."}
+    store = get_todo_store()
+    item = store.get_task(task_id_or_title)
+    if item is None or not store.delete_task(item.id):
+        return {"ok": False, "error": f"Task '{task_id_or_title}' not found."}
+    from core.undo import push_undo
+
+    def _bring_back() -> str:
+        store.add_task(item.title, due_at=item.due_at, priority=item.priority, recurrence=item.recurrence,
+                       tags=item.tags, notes=item.notes, linked_unit=item.linked_unit)
+        return f"Task '{item.title}' is back."
+
+    push_undo(f"deleted the task '{item.title}'", _bring_back)
+    return {"ok": True, "title": item.title, "error": None}
 
 
 __all__ = [

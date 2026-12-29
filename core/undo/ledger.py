@@ -1,5 +1,5 @@
 """
-core/undo/ledger.py — Atomic ring-buffer Undo Ledger for BT-7274.
+core/undo/ledger.py — Atomic ring-buffer Undo Ledger for Hexvert.
 
 Records reversible pre-action snapshots before state-changing operations:
   - `file_write` / `file_patch` / `arduino_sketch_write`: pre-change bytes or `existed: False`
@@ -26,7 +26,7 @@ from typing import Any, Callable, Optional
 
 from core.paths import get_user_data_dir
 
-log = logging.getLogger("bt7274.undo.ledger")
+log = logging.getLogger("hexvert.undo.ledger")
 
 DEFAULT_MAX_ENTRIES = 30
 DEFAULT_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
@@ -79,7 +79,7 @@ class UndoResult:
 
 def _atomic_write_bytes(dest: Path, data: bytes) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".bt_undo_", dir=str(dest.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=".hexvert_undo_", dir=str(dest.parent))
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -129,7 +129,7 @@ def _is_safe_relaunch(item: dict[str, Any]) -> bool:
 
 
 class UndoLedger:
-    """Thread-safe, bounded ring-buffer ledger for reversible BT-7274 actions."""
+    """Thread-safe, bounded ring-buffer ledger for reversible Hexvert actions."""
 
     def __init__(
         self,

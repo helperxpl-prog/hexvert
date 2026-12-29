@@ -1,5 +1,5 @@
 """
-core/comms_bridge.py — BT-7274 Native Email & Calendar Bridge (Opt-In, Zero-Leak).
+core/comms_bridge.py — Hexvert Native Email & Calendar Bridge (Opt-In, Zero-Leak).
 
 Supports:
   - Local `.ics` calendar read/write & conflict detection (zero cloud setup required)
@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-log = logging.getLogger("bt7274.comms_bridge")
+log = logging.getLogger("hexvert.comms_bridge")
 
 
 @dataclass(frozen=True)
@@ -111,9 +111,9 @@ def _decode_mime_header(val: str) -> str:
 def _default_ics_path() -> Path:
     try:
         from core.paths import get_data_dir
-        return Path(get_data_dir()) / "bt_calendar.ics"
+        return Path(get_data_dir()) / "hexvert_calendar.ics"
     except Exception:
-        return Path("data") / "bt_calendar.ics"
+        return Path("data") / "hexvert_calendar.ics"
 
 
 class CommsBridge:
@@ -128,7 +128,7 @@ class CommsBridge:
 
     def _parse_ics_text(self, text: str, source: str = "local") -> list[CalendarEvent]:
         events: list[CalendarEvent] = []
-        blocks = re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", text, flags=re.S | re.I)
+        blocks = re.findall(r"^BEGIN:VEVENT(.*?)^END:VEVENT", text, flags=re.S | re.I | re.M)
         for blk in blocks:
             fields: dict[str, str] = {}
             for line in blk.splitlines():
@@ -174,12 +174,14 @@ class CommsBridge:
         location: str = "",
         notes: str = "",
     ) -> CalendarEvent:
-        clean_summary = str(summary or "").strip() or "Untitled Event"
+        # One line each: a line break would end the field in the .ics file.
+        summary, location, notes = (" ".join(str(t or "").split()) for t in (summary, location, notes))
+        clean_summary = summary or "Untitled Event"
         ev_end = end or (start + _dt.timedelta(hours=1))
         if ev_end <= start:
             ev_end = start + _dt.timedelta(minutes=30)
         ev = CalendarEvent(
-            uid=f"bt-{uuid.uuid4().hex[:12]}@bt7274.local",
+            uid=f"hexvert-{uuid.uuid4().hex[:12]}@hexvert.local",
             summary=clean_summary,
             start=start,
             end=ev_end,
@@ -209,7 +211,7 @@ class CommsBridge:
                 updated = (
                     "BEGIN:VCALENDAR\r\n"
                     "VERSION:2.0\r\n"
-                    "PRODID:-//BT-7274//Local Schedule//EN\r\n"
+                    "PRODID:-//Hexvert//Local Schedule//EN\r\n"
                     + block
                     + "END:VCALENDAR\r\n"
                 )
@@ -235,7 +237,7 @@ class CommsBridge:
     # ── Email (Opt-in IMAP + Confirm-Gated Drafts) ─────────────────────────
 
     def email_configured(self) -> bool:
-        return bool(os.getenv("BT_IMAP_HOST") and os.getenv("BT_IMAP_USER") and os.getenv("BT_IMAP_PASS"))
+        return bool(os.getenv("HEXVERT_IMAP_HOST") and os.getenv("HEXVERT_IMAP_USER") and os.getenv("HEXVERT_IMAP_PASS"))
 
     def fetch_unread_emails(
         self,
@@ -243,9 +245,9 @@ class CommsBridge:
         limit: int = 8,
         imap_factory=None,
     ) -> list[EmailDigest]:
-        host = os.getenv("BT_IMAP_HOST", "").strip()
-        user = os.getenv("BT_IMAP_USER", "").strip()
-        pwd = os.getenv("BT_IMAP_PASS", "")
+        host = os.getenv("HEXVERT_IMAP_HOST", "").strip()
+        user = os.getenv("HEXVERT_IMAP_USER", "").strip()
+        pwd = os.getenv("HEXVERT_IMAP_PASS", "")
         if not (host and user and pwd):
             return []
         factory = imap_factory or imaplib.IMAP4_SSL

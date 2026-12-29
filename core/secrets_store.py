@@ -1,10 +1,10 @@
 """
-core/secrets_store.py — Secure local API key storage for BT-7274.
+core/secrets_store.py — Secure local API key storage for Hexvert.
 
 - On Windows: encrypts secrets with Windows DPAPI (CryptProtectData / CryptUnprotectData)
-  bound to the current Windows user account, stored in `%APPDATA%\\BT-7274\\secrets.enc`.
+  bound to the current Windows user account, stored in `%APPDATA%\\Hexvert\\secrets.enc`.
 - On Linux/macOS: encrypts secrets with `cryptography.fernet` using an owner-only
-  (`0o600`) local keystore file in `~/.config/bt-7274/.keystore`.
+  (`0o600`) local keystore file in `~/.config/hexvert/.keystore`.
 - Degrades safely if `cryptography` is absent, always enforcing `0o600` on POSIX.
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ from core.paths import (
     get_secrets_path,
 )
 
-log = logging.getLogger("bt7274.secrets")
+log = logging.getLogger("hexvert.secrets")
 _LOCK = threading.RLock()
 
 
@@ -41,7 +41,7 @@ def _dpapi_protect(raw: bytes) -> bytes:
     buf = ctypes.create_string_buffer(raw)
     in_blob = DATA_BLOB(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_byte)))
     out_blob = DATA_BLOB()
-    if not crypt32.CryptProtectData(ctypes.byref(in_blob), "BT-7274", None, None, None, 0, ctypes.byref(out_blob)):
+    if not crypt32.CryptProtectData(ctypes.byref(in_blob), "Hexvert", None, None, None, 0, ctypes.byref(out_blob)):
         raise OSError("CryptProtectData failed")
     try:
         return ctypes.string_at(out_blob.pbData, out_blob.cbData)

@@ -1,4 +1,4 @@
-"""Lightweight presence-based media auto-pause controller for BT-7274.
+"""Lightweight presence-based media auto-pause controller for Hexvert.
 
 Subscribes to the shared ``CameraManager`` as consumer ``"auto_pause"`` at ~1 FPS,
 downscales frames to 320x240 grayscale, and runs OpenCV's built-in Haar cascade
@@ -197,7 +197,7 @@ class PresenceMonitor:
             return False
 
         self._emit_status(STATUS_PRESENT)
-        t = threading.Thread(target=self._loop, name="bt-auto-pause", daemon=True)
+        t = threading.Thread(target=self._loop, name="hexvert-auto-pause", daemon=True)
         with self._lock:
             self._thread = t
         t.start()

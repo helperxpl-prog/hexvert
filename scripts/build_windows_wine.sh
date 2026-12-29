@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BT-7274 Isolated Wine Build Script for Linux
+# Hexvert Isolated Wine Build Script for Linux
 # Builds Windows Standalone Executable & Setup.exe from Linux via Wine.
 #
-# GUARANTEE: Strictly isolated in /tmp/bt7274_wine_build.
+# GUARANTEE: Strictly isolated in /tmp/hexvert_wine_build.
 #            NEVER touches ~/.wine, ~/.wine_luatools, or any existing prefix.
 # ==============================================================================
 
@@ -13,19 +13,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 # Strictly isolated Wine prefix
-export WINEPREFIX="/tmp/bt7274_wine_build"
+export WINEPREFIX="/tmp/hexvert_wine_build"
 export WINEDEBUG="-all"
 export WINEARCH="win64"
 
 echo "=================================================================="
-echo "  BT-7274 Windows Build Pipeline (Wine Sandbox)"
+echo "  Hexvert Windows Build Pipeline (Wine Sandbox)"
 echo "=================================================================="
 echo "Project Root: ${REPO_ROOT}"
 echo "Isolated Prefix: ${WINEPREFIX}"
 
-# Safety guard: ensure WINEPREFIX is strictly /tmp/bt7274_wine_build
-if [[ "${WINEPREFIX}" != "/tmp/bt7274_wine_build" ]]; then
-    echo "ERROR: Safety check failed! WINEPREFIX is not /tmp/bt7274_wine_build" >&2
+# Safety guard: ensure WINEPREFIX is strictly /tmp/hexvert_wine_build
+if [[ "${WINEPREFIX}" != "/tmp/hexvert_wine_build" ]]; then
+    echo "ERROR: Safety check failed! WINEPREFIX is not /tmp/hexvert_wine_build" >&2
     exit 1
 fi
 
@@ -71,11 +71,11 @@ cd "${REPO_ROOT}"
 wine "${PYTHON_WIN}" build_windows.py --compiler pyinstaller
 
 # Verify standalone executable
-if [ ! -f "${REPO_ROOT}/dist/BT-7274/BT-7274.exe" ]; then
-    echo "ERROR: Standalone BT-7274.exe was not created!" >&2
+if [ ! -f "${REPO_ROOT}/dist/Hexvert/Hexvert.exe" ]; then
+    echo "ERROR: Standalone Hexvert.exe was not created!" >&2
     exit 1
 fi
-echo "✅ Standalone Windows executable successfully built at dist/BT-7274/BT-7274.exe"
+echo "✅ Standalone Windows executable successfully built at dist/Hexvert/Hexvert.exe"
 
 # Check for Inno Setup (iscc)
 ISCC_CMD=""
@@ -89,8 +89,8 @@ if [ -n "${ISCC_CMD}" ]; then
     echo "Compiling Inno Setup installer..."
     mkdir -p "${REPO_ROOT}/Output"
     ${ISCC_CMD} "${REPO_ROOT}/installer.iss"
-    if [ -f "${REPO_ROOT}/Output/BT-7274-Setup.exe" ]; then
-        echo "✅ Output/BT-7274-Setup.exe created successfully!"
+    if [ -f "${REPO_ROOT}/Output/Hexvert-Setup.exe" ]; then
+        echo "✅ Output/Hexvert-Setup.exe created successfully!"
     fi
 else
     echo "INFO: Inno Setup compiler (iscc) not found in Wine or Linux path."
@@ -98,5 +98,5 @@ else
 fi
 
 echo "=================================================================="
-echo "  Build Complete! Standalone folder is ready at: dist/BT-7274"
+echo "  Build Complete! Standalone folder is ready at: dist/Hexvert"
 echo "=================================================================="

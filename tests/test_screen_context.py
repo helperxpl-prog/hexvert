@@ -73,7 +73,7 @@ class TestScreenContext(unittest.TestCase):
         clock = _FakeClock()
         seq = iter([
             ("Konsole", "yay -Syu"),
-            ("BT-7274", "SRS // BT-7274"),
+            ("Hexvert", "Hexvert"),
             ("Firefox", "StackOverflow — Python ImportError"),
         ])
         calls = 0
@@ -94,7 +94,7 @@ class TestScreenContext(unittest.TestCase):
         self.assertEqual(s1_cached.app_name, "Konsole")
         self.assertEqual(calls, 1)
 
-        # After TTL: BT-7274 self-window ignored in recent history
+        # After TTL: Hexvert self-window ignored in recent history
         clock.advance(0.5)
         col.get_snapshot()
         clock.advance(1.0)
@@ -103,7 +103,7 @@ class TestScreenContext(unittest.TestCase):
         tag = s3.format_tag()
         self.assertIn("ACTIVE_WINDOW: Firefox", tag)
         self.assertIn("yay -Syu", tag)
-        self.assertNotIn("BT-7274", tag)
+        self.assertNotIn("Hexvert", tag)
 
     def test_enrichment_non_referential_vs_visual_fallback(self) -> None:
         col = ScreenContextCollector(

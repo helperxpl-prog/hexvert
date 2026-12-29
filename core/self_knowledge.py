@@ -1,6 +1,6 @@
 """
 core/self_knowledge.py — Verified, codebase-grounded technical knowledge base
-for BT-7274's live Q&A and self-presentation.
+for Hexvert's live Q&A and self-presentation.
 
 Every library name, OS API, threading detail, and algorithm below was verified
 directly against `requirements.txt` and live `import` statements in this repo.
@@ -33,7 +33,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "sounddevice (PortAudio) with 16 kHz 16-bit mono PCM mic input and 24 kHz audio playback",
             "numpy and core/echo.py EchoGuard for band-energy echo tail subtraction and adaptive room floor tracking",
             "core/tts.py local fallback chain using Piper or native OS TTS (spd-say, espeak-ng, SAPI, say)",
-            "optional openwakeword for offline wake-word gating",
+            "Vosk small English model for the offline wake phrase 'Hey Hexvert'",
         ),
         deep_architecture=(
             "Live voice uses Gemini Live with AudioTranscriptionConfig (language_codes en-IN and en-US, "
@@ -61,11 +61,11 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "mediapipe (Tasks HandLandmarker with legacy mp.solutions.hands fallback) for 21-point hand landmarks",
             "OneEuroFilter and adaptive EMA smoothing (alpha 0.32 with 3 px grab deadzone) in core/gesture_tracker.py",
             "mss and Pillow (PIL) for in-memory desktop screen capture and JPEG resizing",
-            "PyQt6 translucent overlay in core/vision/selection_overlay.py for Point-to-Ask box selection",
+            "PySide6 translucent overlay in core/vision/selection_overlay.py for Point-to-Ask box selection",
             "Linux Wayland spectacle fallback and ydotool/XWayland input dispatch",
         ),
         deep_architecture=(
-            "A single shared cv2.VideoCapture daemon stream serves both hand gestures and Pilot Lock so "
+            "A single shared cv2.VideoCapture daemon stream serves both hand gestures and Owner Lock so "
             "the app never opens duplicate camera handles. Landmark distances are normalized by palm_size "
             "(distance from wrist landmark 0 to middle MCP landmark 9, skipping degenerate frames below 1e-4) "
             "so pinch ratios stay distance-invariant across camera distances. Pinch-drag uses hysteresis "
@@ -83,28 +83,28 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "pil", "spectacle", "ydotool", "vision", "jitter",
         ),
     ),
-    "pilot_lock": SubsystemKnowledge(
-        key="pilot_lock",
-        label="Pilot Lock Security",
+    "owner_lock": SubsystemKnowledge(
+        key="owner_lock",
+        label="Owner Lock Security",
         libraries=(
             "opencv-contrib-python (cv2) FaceDetectorYN with local YuNet ONNX face detection model",
             "opencv-contrib-python (cv2) FaceRecognizerSF with local SFace ONNX face recognition model",
             "numpy for feature arrays and cosine similarity scoring (default threshold 0.40)",
-            "Python threading (dedicated daemon worker thread + threading.Lock-protected PilotState snapshot)",
+            "Python threading (dedicated daemon worker thread + threading.Lock-protected OwnerState snapshot)",
         ),
         deep_architecture=(
-            "Pilot Lock runs entirely on CPU with pure OpenCV ONNX models (YuNet detector plus SFace "
+            "Owner Lock runs entirely on CPU with pure OpenCV ONNX models (YuNet detector plus SFace "
             "recognizer) on a decoupled daemon worker thread so inference latency never blocks the "
             "MediaPipe gesture loop or Qt UI thread. It reuses the existing shared camera feed without "
-            "opening a second VideoCapture handle, binds the first verified pilot face into PilotState, "
+            "opening a second VideoCapture handle, binds the first verified user face into OwnerState, "
             "and uses hand-to-face spatial binding so bystanders entering the frame cannot hijack cursor "
             "or gesture controls. It is 100 percent offline with zero cloud face uploads or biometric telemetry."
         ),
         keywords=(
-            "pilot lock", "pilot", "face", "face recognition", "face verification",
+            "user lock", "user", "face", "face recognition", "face verification",
             "yunet", "sface", "facedetectoryn", "facerecognizersf", "cosine",
             "onnx", "spatial", "binding", "bystander", "security", "privacy",
-            "offline", "separate thread", "worker thread", "pilotstate",
+            "offline", "separate thread", "worker thread", "ownerstate",
         ),
     ),
     "window_plugins": SubsystemKnowledge(
@@ -112,7 +112,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
         label="Active-Window Awareness and Plugins",
         libraries=(
             "core/screen_context.py with 0.75 s TTL cache and < 150 ms OS subprocess timeouts",
-            "pyautogui, pyperclip, pygetwindow, and Playwright for desktop and browser automation",
+            "core/desktop_input.py, pyperclip, and Playwright for desktop and browser automation",
             "requests and beautifulsoup4 for lightweight HTTP and HTML parsing",
             "ddgs (DuckDuckGo search), youtube-transcript-api, python-docx, python-pptx, openpyxl, pypdf, pdfplumber",
             "core/os_launcher.py unified cross-OS launcher (Linux .desktop/Flatpak/Snap/gtk-launch/krunner qdbus6, Windows Start Menu/WindowsApps/os.startfile/PowerShell UWP, macOS .app/open -a)",
@@ -124,14 +124,14 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "JPEG screenshots (max 1280 px, quality 70, in-memory) attach only on visual inspection cues, "
             "with automatic text-only retry if a fallback model rejects images. Active plugins include "
             "window_control, browser_control (tab and URL management with duplicate-tab rate-limit guards), "
-            "media_control, vesktop_messenger, and bt_tactical_suite (cross-platform system actions routed "
+            "media_control, vesktop_messenger, and desktop_suite (cross-platform system actions routed "
             "through core/platform). Custom skills load progressively from SKILL.md using PyYAML."
         ),
         keywords=(
             "plugin", "plugins", "window", "active window", "screen context",
             "launch", "launcher", "open_app", "apps", "krunner", "gtk-launch", "os_launcher",
-            "browser", "tab", "tabs", "vesktop", "discord", "tactical",
-            "automation", "playwright", "pyautogui", "pygetwindow", "pyperclip",
+            "browser", "tab", "tabs", "vesktop", "discord", "suite",
+            "automation", "playwright", "mouse", "keyboard", "pyperclip",
             "kdotool", "skills", "skill", "yaml", "pyyaml", "documents", "docx",
             "pptx", "xlsx", "pdf",
         ),
@@ -140,23 +140,22 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
         key="ui_media",
         label="HUD Interface and Live OS Media Player",
         libraries=(
-            "PyQt6 and QPainter for the holographic animated face and frameless HUD (no OpenGL or GPU required)",
-            "numpy for procedural avatar posing and viseme frame calculations",
+            "PySide6 and QPainter for the unit's eye and the frameless HUD (no OpenGL or GPU required)",
+            "numpy for the loudness of the voice, which the eye moves with",
             "jeepney (pure-Python D-Bus client) with playerctl and gdbus fallback for Linux MPRIS2 media sync",
             "winrt-Windows.Media.Control and winrt-Windows.Storage.Streams for Windows SMTC media sync",
             "psutil and pynvml for CPU, RAM, battery, and NVIDIA GPU telemetry",
         ),
         deep_architecture=(
-            "The UI runs on PyQt6 with the animated face drawn in software using QPainter and posed via "
-            "numpy from scheduled 20 ms viseme frames synchronized to audio playback latency. "
+            "The UI runs on PySide6. The eye is drawn in software using QPainter and follows the loudness of the "
+            "voice in 20 ms steps, timed to when the sound leaves the speakers. "
             "core/media_controller.py abstracts live OS media playback cleanly: on Linux it uses jeepney "
             "over D-Bus for zero-subprocess MPRIS2 polling with playerctl and gdbus fallbacks; on Windows "
             "it uses WinRT SMTC APIs with VK_MEDIA key fallback. System telemetry reads psutil and optional "
             "pynvml so missing GPU sensors degrade silently."
         ),
         keywords=(
-            "ui", "hud", "pyqt", "pyqt6", "qt", "qpainter", "avatar", "face rendering",
-            "viseme", "media player", "mpris", "mpris2", "dbus", "d-bus", "jeepney",
+            "ui", "hud", "pyside", "pyside6", "qt", "qpainter", "eye", "optic", "media player", "mpris", "mpris2", "dbus", "d-bus", "jeepney",
             "playerctl", "smtc", "winrt", "psutil", "pynvml", "gpu", "battery",
             "telemetry", "widget",
         ),
@@ -171,9 +170,9 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "Python logging (rotating session log via core/session_logger.py) separated from chat UI output",
         ),
         deep_architecture=(
-            "BT-7274 runs a hybrid concurrency model: PyQt6 on the main GUI thread, an asyncio event loop "
+            "Hexvert runs a hybrid concurrency model: PySide6 on the main GUI thread, an asyncio event loop "
             "for Gemini Live bidirectional streaming and tool calls, and isolated daemon threads for camera "
-            "capture, Pilot Lock ONNX inference, proactive checks, and SpeechStack beat playback. "
+            "capture, Owner Lock ONNX inference, proactive checks, and SpeechStack beat playback. "
             "Every optional binary or hardware dependency is fault-isolated behind structured fallbacks so a "
             "missing webcam, Wayland quirk, or API quota limit never crashes the core loop. Secrets are "
             "encrypted locally via cryptography, and internal diagnostics go solely to DEBUG logs."
@@ -192,7 +191,7 @@ _CHAPTER_TO_KNOWLEDGE: dict[str, str] = {
     "intro": "architecture_reliability",
     "ai_voice_brain": "ai_voice",
     "gestures_vision": "gestures_vision",
-    "pilot_lock": "pilot_lock",
+    "owner_lock": "owner_lock",
     "context_plugins": "window_plugins",
     "architecture_closing": "architecture_reliability",
     "quick_intro": "full_stack",

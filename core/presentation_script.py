@@ -1,7 +1,7 @@
 """
 core/presentation_script.py — Easily editable chaptered live-presentation
 script, quick pitch, chapter-aware resume bridges, and natural voice/text
-navigation triggers for BT-7274.
+navigation triggers for Hexvert.
 
 Every capability referenced below has been verified in the actual codebase:
   - AI & Voice: Gemini Live bidirectional voice + `gemini-helium` default
@@ -11,14 +11,14 @@ Every capability referenced below has been verified in the actual codebase:
     normalization, stabilized cursor & pinch-drag, atomic `[GESTURE_STATE]`
     bridge (`core/gesture_tracker.py`), and Point-to-Ask desktop screen
     region capture (`core/vision/point_to_ask.py`).
-  - Pilot Lock: Decoupled local face recognition on a dedicated worker thread
-    (`core/pilot_verifier.py`, `PilotState`) with hand-to-face spatial
+  - Owner Lock: Decoupled local face recognition on a dedicated worker thread
+    (`core/owner_verifier.py`, `OwnerState`) with hand-to-face spatial
     binding — 100% offline with zero cloud face telemetry.
   - Context & Plugins: Real-time active-window awareness
     (`core/screen_context.py`), live OS-synced Media Player (MPRIS2 / SMTC,
     `core/media_controller.py`), and plugins (`window_control`,
     `browser_control`, `media_control`, `vesktop_messenger`,
-    `bt_tactical_suite`).
+    `desktop_suite`).
 
 Edit the beat texts directly below before your demo — keep each beat concise
 (15–25 words) and markdown-free for natural TTS pacing.
@@ -50,7 +50,7 @@ PRESENTATION_CHAPTERS: tuple[PresentationChapter, ...] = (
         aliases=("intro", "introduction", "overview", "mission", "identity", "yourself"),
         transition="Starting from the top.",
         beats=(
-            "I'm BT-7274, a native desktop AI co-pilot designed to run smoothly on both Linux Wayland and Windows.",
+            "I'm Hexvert, a native desktop AI co-pilot designed to run smoothly on both Linux Wayland and Windows.",
             "Instead of trapping you in a chat box, I connect directly to your screen, microphone, webcam, and desktop controls.",
             "Everything stays fast, grounded, and natural to talk to—whether you're working daily or running a live demo.",
         ),
@@ -82,20 +82,20 @@ PRESENTATION_CHAPTERS: tuple[PresentationChapter, ...] = (
             "Hand tracking pairs OpenCV shared camera frames with MediaPipe twenty-one landmark extraction, normalized by palm size so pinches work at any distance.",
             "Cursor movement passes through a One Euro filter and adaptive EMA smoothing with hysteresis and frame debouncing to prevent jitter and stuck clicks.",
             "When you speak, an atomic gesture state snapshot tells me whether you're dragging a window without spamming the chat feed.",
-            "Point-to-Ask adds a three-finger pinch over a translucent PyQt6 overlay, cropping strictly desktop pixels via mss and Pillow—or spectacle on Wayland.",
+            "Point-to-Ask adds a three-finger pinch over a translucent PySide6 overlay, cropping strictly desktop pixels via mss and Pillow—or spectacle on Wayland.",
         ),
     ),
     PresentationChapter(
-        chapter_id="pilot_lock",
-        label="Pilot Lock Security",
+        chapter_id="owner_lock",
+        label="Owner Lock Security",
         aliases=(
-            "pilot lock", "pilot", "lock", "security", "face", "face recognition",
+            "user lock", "user", "lock", "security", "face", "face recognition",
             "spatial binding", "verification", "bystander", "privacy",
         ),
-        transition="Now for Pilot Lock security.",
+        transition="Now for Owner Lock security.",
         beats=(
-            "Pilot Lock uses OpenCV FaceDetectorYN with the local YuNet detector and FaceRecognizerSF with the SFace recognizer, scored via numpy cosine similarity.",
-            "It runs on a decoupled daemon worker thread updating a lock-protected PilotState snapshot, so face inference never stalls the MediaPipe gesture loop.",
+            "Owner Lock uses OpenCV FaceDetectorYN with the local YuNet detector and FaceRecognizerSF with the SFace recognizer, scored via numpy cosine similarity.",
+            "It runs on a decoupled daemon worker thread updating a lock-protected OwnerState snapshot, so face inference never stalls the MediaPipe gesture loop.",
             "Once your face is verified, spatial binding ties control strictly to your bound hand so bystanders cannot hijack the cursor.",
             "Everything runs one hundred percent offline on CPU, with zero face images or biometric telemetry ever leaving your machine.",
         ),
@@ -105,12 +105,12 @@ PRESENTATION_CHAPTERS: tuple[PresentationChapter, ...] = (
         label="Active-Window Awareness and Plugins",
         aliases=(
             "plugin", "plugins", "context", "active window", "automation",
-            "desktop automation", "media", "vesktop", "tactical suite", "browser",
+            "desktop automation", "media", "vesktop", "desktop suite", "browser",
         ),
         transition="Next is desktop context and automation plugins.",
         beats=(
             "Active-window awareness caches window titles quickly with sub-150-millisecond OS lookups and attaches compressed JPEG screenshots only for visual questions.",
-            "Automation plugins run via pyautogui, pygetwindow, pyperclip, and Playwright covering window control, browser tab control, media control, Vesktop messaging, and the tactical suite.",
+            "Automation plugins run via my own input layer, pyperclip, and Playwright covering window control, browser tab control, media control, Vesktop messaging, and the tactical suite.",
             "Live OS media sync uses jeepney over D-Bus for MPRIS2 on Linux with playerctl fallback, and WinRT SMTC APIs on Windows.",
             "Modular skills load progressively from YAML frontmatter using PyYAML, so idle prompts stay fast and focused.",
         ),
@@ -124,8 +124,8 @@ PRESENTATION_CHAPTERS: tuple[PresentationChapter, ...] = (
         ),
         transition="Wrapping up with reliability and architecture.",
         beats=(
-            "The interface runs on PyQt6 with QPainter software rendering for my animated face, paired with psutil and pynvml telemetry and cryptography secret storage.",
-            "Concurrency cleanly splits PyQt6 on the main thread, asyncio for Gemini Live, and daemon threads for vision, Pilot Lock, and SpeechStack.",
+            "The interface runs on PySide6 with QPainter software rendering for my animated face, paired with psutil and pynvml telemetry and cryptography secret storage.",
+            "Concurrency cleanly splits PySide6 on the main thread, asyncio for Gemini Live, and daemon threads for vision, Owner Lock, and SpeechStack.",
             "It packages with PyInstaller and Inno Setup across EndeavourOS Linux Wayland and Windows from one fault-isolated Python codebase.",
             "That's the full tour—feel free to interrupt anytime or ask about any specific library or design decision.",
         ),
@@ -138,9 +138,9 @@ CHAPTER_BY_ID: dict[str, PresentationChapter] = {
 
 # Short casual pitch for "introduce yourself" / "quick intro"
 QUICK_PITCH_BEATS: tuple[str, ...] = (
-    "I'm BT-7274, a native desktop AI co-pilot for Linux and Windows built around voice, vision, and real OS automation.",
+    "I'm Hexvert, a native desktop AI co-pilot for Linux and Windows built around voice, vision, and real OS automation.",
     "I run Gemini Live voice with automatic Gemini Helium fallback, palm-normalized single-hand gestures, and Point-to-Ask screen cropping.",
-    "Pilot Lock verifies your face locally offline so bystanders can't hijack controls, while modular plugins manage windows, tabs, media, and Vesktop.",
+    "Owner Lock verifies your face locally offline so bystanders can't hijack controls, while modular plugins manage windows, tabs, media, and Vesktop.",
     "Jump in with a question anytime—I'll answer straight and pick right back up.",
 )
 
@@ -202,7 +202,7 @@ def resolve_chapter_id(text: str) -> Optional[str]:
     n = _norm(text)
     if not n:
         return None
-    # Match longest alias first so "pilot lock" beats "pilot" and "ai architecture" beats "ai"
+    # Match longest alias first so "user lock" beats "user" and "ai architecture" beats "ai"
     best: tuple[int, str] | None = None
     for ch in PRESENTATION_CHAPTERS:
         for alias in (ch.label.lower(), ch.chapter_id.replace("_", " "),) + ch.aliases:
@@ -304,7 +304,7 @@ _EXPLICIT_CONTROL_PREFIXES: tuple[str, ...] = (
 
 
 _ACTION_CMD_RE = re.compile(
-    r"^\s*(?:please\s+|bt\s+)?(?:"
+    r"^\s*(?:please\s+|hexvert\s+)?(?:"
     r"open|launch|start\s+(?!the\s+presentation\b|presentation\b)|close|quit|kill|"
     r"minimize|maximize|switch\s+(?:to|window|tab)|focus|mute|unmute|volume|"
     r"play|send\s+(?:a\s+)?message|search|screenshot|take\s+a\s+screenshot|type|"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ==============================================================================
-# MARK LIV — 1-Click Android APK Build Script (Buildozer / Kivy)
+# Hexvert: Android APK Build Script (Buildozer / Kivy)
 # Run this in Google Colab (https://colab.research.google.com) or Ubuntu Linux
 # ==============================================================================
 
@@ -15,7 +15,9 @@ pip install --upgrade pip
 pip install Cython==0.29.36 buildozer virtualenv
 
 echo "⚙️ [3/4] Preparing project for mobile APK..."
-cp mobile_app.py main_mobile.py
+rm -rf build/apk
+mkdir -p build/apk
+cp mobile_app.py build/apk/main.py
 
 echo "🚀 [4/4] Compiling Android APK (this may take 5-10 minutes on first run)..."
 buildozer -v android debug

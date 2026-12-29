@@ -7,7 +7,7 @@ Handles deterministic commands locally BEFORE calling the LLM:
   - Lock screen
   - Media play / pause / next / previous
   - Opening known apps via `core/os_launcher.py`
-  - Titan chassis switching (voice or `/titan <id>`)
+  - unit switching (voice or `/unit <id>`)
 
 Every handler fails softly and returns a structured `FastCommandResult`.
 """
@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-log = logging.getLogger("bt7274.fast_commands")
+log = logging.getLogger("hexvert.fast_commands")
 
 
 @dataclass(frozen=True)
@@ -56,12 +56,12 @@ def match_fast_command(text: str) -> Optional[tuple[str, str]]:
     if not raw or len(raw.split()) > 6:
         return None
 
-    # Titan chassis switch check (delegates parser when present)
+    # unit switch check (delegates parser when present)
     try:
-        from core.titan_modes import parse_titan_switch
-        tid = parse_titan_switch(raw)
+        from core.unit_modes import parse_unit_switch
+        tid = parse_unit_switch(raw)
         if tid is not None:
-            return ("titan_switch", tid)
+            return ("unit_switch", tid)
     except Exception:
         pass
 
@@ -100,7 +100,7 @@ def try_execute_fast_command(
     platform_adapter: object = None,
     media_controller: object = None,
     launcher_fn: Optional[Callable[[str], object]] = None,
-    on_titan_switch: Optional[Callable[[str], str]] = None,
+    on_unit_switch: Optional[Callable[[str], str]] = None,
 ) -> FastCommandResult:
     """Execute deterministic local shortcut with zero LLM round-trip."""
     matched = match_fast_command(text)
@@ -111,9 +111,9 @@ def try_execute_fast_command(
     log.debug("Fast command matched: kind=%s arg=%r", kind, arg)
 
     try:
-        if kind == "titan_switch":
-            if on_titan_switch is not None:
-                reply = str(on_titan_switch(arg) or "")
+        if kind == "unit_switch":
+            if on_unit_switch is not None:
+                reply = str(on_unit_switch(arg) or "")
                 return FastCommandResult(True, True, kind, reply, arg)
             return FastCommandResult(True, False, kind, "", arg)
 

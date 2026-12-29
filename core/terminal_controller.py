@@ -16,9 +16,9 @@ from core.kill_switch import KillSwitch, get_kill_switch
 from core.platform import get_platform_adapter
 from core.platform.base import ActionResult, ActiveWindowInfo
 
-log = logging.getLogger("bt7274.terminal_controller")
+log = logging.getLogger("hexvert.terminal_controller")
 
-DEDICATED_TERMINAL_TITLE = "BT-7274 // Ops Terminal"
+DEDICATED_TERMINAL_TITLE = "Hexvert // Ops Terminal"
 
 TERMINAL_HINTS = (
     "konsole",
@@ -123,7 +123,7 @@ class TerminalController:
         deadline = time.monotonic() + max(0.6, timeout_s)
         while time.monotonic() < deadline:
             if ks.wait_abortable(0.15):
-                return ActionResult(False, "Terminal startup aborted by Pilot.")
+                return ActionResult(False, "Terminal startup aborted by the user.")
             try:
                 cur = adapter.get_active_window()
                 if is_terminal_window(cur):

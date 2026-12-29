@@ -1,9 +1,9 @@
 """
-tests/test_qol_and_tasks.py — Unit verification for BT-7274's Follow-Up Upgrade:
+tests/test_qol_and_tasks.py — Unit verification for Hexvert's Follow-Up Upgrade:
   - TodoStore SQLite CRUD, recurring task rollover (daily/weekdays/weekly/monthly/custom),
     snooze, natural lookup, clear completed, and reminder firing.
   - ToolRouter integration for add_task, list_tasks, complete_task, snooze_task, delete_task.
-  - Titan cycling (`next_titan_id`) wrapping cleanly through all 8 Titans.
+  - unit cycling (`next_unit_id`) wrapping cleanly through all 8 units.
   - Privacy-filtered ClipboardRing (max 15, rejects API keys/Bearer/passwords/.env).
   - FocusTimer (25/5 progress, DND flag, break/done transitions).
   - ScratchpadStore (add/search/Markdown export).
@@ -21,15 +21,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core.briefing import DailyBriefingGate, build_startup_briefing
+from core.briefing import build_startup_briefing
 from core.chat_history import clear_session_chat_buffer, export_chat_markdown, search_chat_lines
 from core.clipboard_ring import ClipboardRing
 from core.diagnostics import run_self_check
 from core.focus_timer import FocusTimer
 from core.notes import ScratchpadStore
 from core.tasks.todo_store import TodoStore, compute_next_due, cycle_priority
-from core.titan_modes import TITAN_ORDER
-from core.titan_switcher_ui import SHORT_ROLES, next_titan_id
+from core.unit_modes import UNIT_ORDER
+from core.unit_switcher_ui import SHORT_ROLES, next_unit_id
 from core.tools.router import build_default_router
 
 
@@ -59,7 +59,7 @@ class TestTodoStoreAndReminders(unittest.TestCase):
         reminded = []
         with tempfile.TemporaryDirectory() as td:
             store = TodoStore(
-                db_path=Path(td) / "bt_tasks.db",
+                db_path=Path(td) / "hexvert_tasks.db",
                 on_remind_fn=lambda it: reminded.append(it),
                 now_fn=lambda: now_holder["dt"],
             )
@@ -96,16 +96,16 @@ class TestTodoStoreAndReminders(unittest.TestCase):
             self.assertIn(tool, names)
 
 
-class TestTitanCyclingAndQoL(unittest.TestCase):
-    def test_titan_cycling_and_short_roles(self) -> None:
-        cur = TITAN_ORDER[0]
+class TestUnitCyclingAndQoL(unittest.TestCase):
+    def test_unit_cycling_and_short_roles(self) -> None:
+        cur = UNIT_ORDER[0]
         seen = [cur]
-        for _ in range(len(TITAN_ORDER) - 1):
-            cur = next_titan_id(cur)
+        for _ in range(len(UNIT_ORDER) - 1):
+            cur = next_unit_id(cur)
             seen.append(cur)
-        self.assertEqual(seen, list(TITAN_ORDER))
-        self.assertEqual(next_titan_id(seen[-1]), TITAN_ORDER[0])
-        self.assertEqual(set(SHORT_ROLES.keys()), set(TITAN_ORDER))
+        self.assertEqual(seen, list(UNIT_ORDER))
+        self.assertEqual(next_unit_id(seen[-1]), UNIT_ORDER[0])
+        self.assertEqual(set(SHORT_ROLES.keys()), set(UNIT_ORDER))
 
     def test_clipboard_ring_max_15_and_filters_secrets(self) -> None:
         ring = ClipboardRing(max_items=15)
@@ -139,10 +139,10 @@ class TestTitanCyclingAndQoL(unittest.TestCase):
             md = sp.export_markdown(Path(td) / "notes.md")
             self.assertIn("jumper wires", md.read_text(encoding="utf-8"))
 
-            chat = ["You: hi", "BT-7274: Ready, Pilot."]
-            self.assertEqual(len(search_chat_lines(chat, "pilot")), 1)
+            chat = ["You: hi", "Hexvert: Ready, user."]
+            self.assertEqual(len(search_chat_lines(chat, "user")), 1)
             cmd = export_chat_markdown(chat, Path(td) / "chat.md")
-            self.assertIn("Ready, Pilot.", cmd.read_text(encoding="utf-8"))
+            self.assertIn("Ready", cmd.read_text(encoding="utf-8"))
             self.assertEqual(clear_session_chat_buffer(chat), 2)
             self.assertEqual(chat, [])
 
@@ -150,9 +150,6 @@ class TestTitanCyclingAndQoL(unittest.TestCase):
             store.add_task("Revise optics")
             b = build_startup_briefing(todo_store=store)
             self.assertIn("task(s) today", b)
-            gate = DailyBriefingGate(enabled=True)
-            self.assertTrue(gate.should_fire_today())
-            self.assertFalse(gate.should_fire_today())
 
         checks = run_self_check()
         self.assertGreaterEqual(len(checks), 10)

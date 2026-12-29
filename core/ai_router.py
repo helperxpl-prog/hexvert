@@ -31,7 +31,7 @@ import requests
 
 from memory.config_manager import DEFAULT_GEMINI_MODEL, PROVIDER_DEFAULTS, get_ai_config
 
-log = logging.getLogger("bt7274.ai_router")
+log = logging.getLogger("hexvert.ai_router")
 
 _SENT_END = re.compile(r"(?<=[.!?])\s+|(?<=\n)\s*\n")
 _AIOHTTP_REQUIRED_ATTRS = (
@@ -116,7 +116,7 @@ def _convert_schema_types(node: Any) -> Any:
 
 
 def to_openai_tools(declarations: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Convert BT-7274 Gemini-style TOOL declarations to OpenAI/Ollama tool list."""
+    """Convert Hexvert Gemini-style TOOL declarations to OpenAI/Ollama tool list."""
     tools: list[dict[str, Any]] = []
     for d in declarations or ():
         if not isinstance(d, dict):
@@ -417,8 +417,8 @@ def test_provider_connection(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     if p == "openrouter":
-        headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/bt-7274"
-        headers["X-Title"] = "BT-7274"
+        headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/hexvert"
+        headers["X-Title"] = "Hexvert"
 
     try:
         resp = requests.get(f"{v1}/models", headers=headers, timeout=timeout)
@@ -468,6 +468,31 @@ def test_provider_connection(
 
 # ── Unified AI Router ────────────────────────────────────────────────────────
 
+def _stream_deltas(response: Any) -> Generator[dict[str, Any], None, None]:
+    """What each server-sent event of a chat answer adds. Comments and broken lines are passed over."""
+    for line in response.iter_lines():
+        line = line.decode("utf-8", "replace") if isinstance(line, bytes) else line
+        kind, _, data = line.partition(":")
+        if kind != "data":
+            continue
+        if data.strip() == "[DONE]":
+            return
+        try:
+            choices = json.loads(data).get("choices")
+        except (ValueError, AttributeError):
+            continue
+        if choices:
+            yield choices[0].get("delta") or {}
+
+
+def _arguments(written: str) -> dict[str, Any]:
+    try:
+        found = json.loads(written)
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 class AIRouter:
     """Unified streaming text + multimodal + tool-calling AI backend router."""
 
@@ -478,16 +503,11 @@ class AIRouter:
         return dict(self._override) if self._override else get_ai_config()
 
     def _split_sentences(self, buf: str) -> tuple[list[str], str]:
-        out: list[str] = []
-        while True:
-            m = _SENT_END.search(buf)
-            if not m:
-                break
-            sent = buf[: m.start() + 1].strip()
-            buf = buf[m.end() :]
-            if sent:
-                out.append(sent)
-        return out, buf
+        """The sentences that are finished, and the rest."""
+        ends = [(m.start() + 1, m.end()) for m in _SENT_END.finditer(buf)]
+        starts = [0, *(after for _, after in ends)]
+        sentences = [buf[start:end].strip() for start, (end, _) in zip(starts, ends)]
+        return [sentence for sentence in sentences if sentence], buf[starts[-1]:]
 
     def stream_chat(
         self,
@@ -958,8 +978,8 @@ class AIRouter:
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         if provider == "openrouter":
-            headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/bt-7274"
-            headers["X-Title"] = "BT-7274"
+            headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/hexvert"
+            headers["X-Title"] = "Hexvert"
 
         formatted: list[dict[str, Any]] = []
         if system_prompt:
@@ -1004,65 +1024,26 @@ class AIRouter:
             nonlocal emitted_any
             with requests.post(endpoint, headers=headers, json=pl, timeout=timeout, stream=True) as resp:
                 resp.raise_for_status()
-                full = ""
-                buf = ""
-                tc_fragments: dict[int, dict[str, Any]] = {}
-
-                for raw in resp.iter_lines():
-                    if not raw:
-                        continue
-                    line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
-                    choices = chunk.get("choices") or []
-                    if not choices:
-                        continue
-                    choice = choices[0]
-                    delta = choice.get("delta") or {}
-                    text = delta.get("content") or ""
-                    if text:
+                full, unsaid = "", ""
+                calls: dict[int, dict[str, str]] = {}       # a tool call comes in pieces too
+                for delta in _stream_deltas(resp):
+                    piece = delta.get("content")
+                    if piece:
                         emitted_any = True
-                        full += text
-                        buf += text
-                        yield StreamEvent(type="delta", text=text)
-                        sents, buf = self._split_sentences(buf)
-                        for s in sents:
-                            yield StreamEvent(type="sentence", text=s)
-
-                    for tc in (delta.get("tool_calls") or []):
-                        idx = int(tc.get("index", 0))
-                        if idx not in tc_fragments:
-                            tc_fragments[idx] = {"id": "", "function": {"name": "", "arguments": ""}}
-                        frag = tc_fragments[idx]
-                        frag["id"] = frag["id"] or tc.get("id", "")
-                        fn = tc.get("function") or {}
-                        frag["function"]["name"] += fn.get("name") or ""
-                        frag["function"]["arguments"] += fn.get("arguments") or ""
-
-                if buf.strip():
-                    yield StreamEvent(type="sentence", text=buf.strip())
-
-                tool_calls: list[dict[str, Any]] = []
-                for idx in sorted(tc_fragments):
-                    frag = tc_fragments[idx]
-                    raw_args = frag["function"]["arguments"]
-                    try:
-                        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) and raw_args.strip() else {}
-                    except Exception:
-                        parsed_args = {}
-                    tool_calls.append(
-                        {
-                            "id": frag["id"] or f"tc_{idx}",
-                            "function": {"name": frag["function"]["name"], "arguments": parsed_args},
-                        }
-                    )
+                        full += piece
+                        yield StreamEvent(type="delta", text=piece)
+                        finished, unsaid = self._split_sentences(unsaid + piece)
+                        yield from (StreamEvent(type="sentence", text=sentence) for sentence in finished)
+                    for part in delta.get("tool_calls") or []:
+                        call = calls.setdefault(int(part.get("index") or 0), {"id": "", "name": "", "arguments": ""})
+                        call["id"] = call["id"] or part.get("id") or ""
+                        for field_name, value in (part.get("function") or {}).items():
+                            if field_name in ("name", "arguments"):
+                                call[field_name] += value or ""
+                if unsaid.strip():
+                    yield StreamEvent(type="sentence", text=unsaid.strip())
+                tool_calls = [{"id": call["id"] or f"tc_{index}", "function": {"name": call["name"], "arguments": _arguments(call["arguments"])}}
+                              for index, call in sorted(calls.items())]
                 yield StreamEvent(type="done", content=full.strip(), tool_calls=tool_calls)
 
         try:

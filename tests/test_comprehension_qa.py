@@ -1,11 +1,11 @@
 """
-tests/test_comprehension_qa.py — End-to-end mocked verification of BT-7274's
+tests/test_comprehension_qa.py — End-to-end mocked verification of Hexvert's
 question comprehension fixes:
   - Active beat + verified self-knowledge injection for pronoun follow-ups
   - Zero keyword hijacking on genuine questions
   - Real library grounding in core/self_knowledge.py & core/presentation_script.py
   - Tuned VAD silence_ms default (950 ms) & echo-tail guard on barge-in
-  - Mid-Pilot-Lock interrupt Q&A -> zero overlap -> auto-resume after ~1.8 s silence
+  - Mid-User-Lock interrupt Q&A -> zero overlap -> auto-resume after ~1.8 s silence
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
             "Wait, what library does that use and why is it on a separate thread?",
             "Why do you explain gestures that way?",
             "Can it stop a crash if the camera disconnects?",
-            "How does Pilot Lock prevent bystanders from hijacking control?",
+            "How does Owner Lock prevent bystanders from hijacking control?",
             "Which libraries do you use for MediaPipe and face recognition?",
             "Why does it pause between chapters?",
         )
@@ -66,29 +66,29 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
         self.assertEqual(parse_presentation_control("skip"), ("skip", None))
         self.assertEqual(parse_presentation_control("pause"), ("pause", None))
         self.assertEqual(parse_presentation_control("resume"), ("resume", None))
-        self.assertEqual(parse_presentation_control("jump to Pilot Lock"), ("jump", "pilot_lock"))
+        self.assertEqual(parse_presentation_control("jump to Owner Lock"), ("jump", "owner_lock"))
         self.assertEqual(parse_presentation_trigger("present yourself"), ("full", None))
 
     def test_self_knowledge_contains_verified_libraries(self) -> None:
-        pilot_doc = get_relevant_knowledge("what library does that use?", active_chapter="pilot_lock")
-        self.assertIn("FaceDetectorYN", pilot_doc)
-        self.assertIn("YuNet", pilot_doc)
-        self.assertIn("FaceRecognizerSF", pilot_doc)
-        self.assertIn("SFace", pilot_doc)
-        self.assertIn("cosine similarity", pilot_doc)
+        owner_doc = get_relevant_knowledge("what library does that use?", active_chapter="owner_lock")
+        self.assertIn("FaceDetectorYN", owner_doc)
+        self.assertIn("YuNet", owner_doc)
+        self.assertIn("FaceRecognizerSF", owner_doc)
+        self.assertIn("SFace", owner_doc)
+        self.assertIn("cosine similarity", owner_doc)
 
         stack_doc = get_relevant_knowledge("what is your tech stack?")
-        for expected in ("google-genai", "opencv-contrib-python", "mediapipe", "PyQt6", "jeepney", "winrt"):
+        for expected in ("google-genai", "opencv-contrib-python", "mediapipe", "PySide6", "jeepney", "winrt"):
             self.assertIn(expected, stack_doc)
 
         self.assertIn("ai_voice", SELF_KNOWLEDGE)
         self.assertIn("gestures_vision", SELF_KNOWLEDGE)
-        self.assertIn("pilot_lock", SELF_KNOWLEDGE)
+        self.assertIn("owner_lock", SELF_KNOWLEDGE)
         self.assertIn("window_plugins", SELF_KNOWLEDGE)
         self.assertIn("ui_media", SELF_KNOWLEDGE)
         self.assertIn("architecture_reliability", SELF_KNOWLEDGE)
 
-    def test_mid_pilot_lock_interrupt_injects_beat_and_knowledge_then_resumes(self) -> None:
+    def test_mid_owner_lock_interrupt_injects_beat_and_knowledge_then_resumes(self) -> None:
         clock = _FakeClock(50.0)
         entered = threading.Event()
         spoken = []
@@ -122,11 +122,11 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
             resume_ttl_sec=120.0,
         )
         try:
-            items = build_chapter_queue(["pilot_lock"], include_transitions=False)
+            items = build_chapter_queue(["owner_lock"], include_transitions=False)
             stack.enqueue_chapters(items)
             self.assertTrue(entered.wait(timeout=1.0))
 
-            # Early interrupt mid-Pilot-Lock beat (< 2.0s)
+            # Early interrupt mid-Owner-Lock beat (< 2.0s)
             clock.advance(0.6)
             snap = stack.interrupt("judge_question")
             self.assertGreaterEqual(len(stop_calls), 1)
@@ -139,10 +139,10 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
 
             ctx = stack.build_interrupt_context(
                 question,
-                recent_turns=["User: Explain Pilot Lock", "BT-7274: Starting Pilot Lock."],
+                recent_turns=["User: Explain Owner Lock", "Hexvert: Starting Owner Lock."],
             )
-            # Contains BOTH last_spoken_beat AND deep Pilot Lock library knowledge!
-            self.assertIn("currently_presenting_chapter: Pilot Lock Security", ctx)
+            # Contains BOTH last_spoken_beat AND deep Owner Lock library knowledge!
+            self.assertIn("currently_presenting_chapter: Owner Lock Security", ctx)
             self.assertIn("last_spoken_beat:", ctx)
             self.assertIn("FaceDetectorYN", ctx)
             self.assertIn("FaceRecognizerSF", ctx)
@@ -154,13 +154,13 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
             resumed = stack.schedule_resume_after_reply(silence_sec=0.02, run_async=False)
             self.assertTrue(resumed)
             expected_prefixes = tuple(
-                t.format(chapter_label="Pilot Lock Security") for t in CHAPTER_RESUME_BRIDGES
+                t.format(chapter_label="Owner Lock Security") for t in CHAPTER_RESUME_BRIDGES
             )
             self.assertTrue(
                 any(any(s.startswith(p) for p in expected_prefixes) for s in spoken),
                 msg=f"No chapter bridge found in {spoken!r}",
             )
-            self.assertIn(CHAPTER_BY_ID["pilot_lock"].beats[-1], spoken[-1])
+            self.assertIn(CHAPTER_BY_ID["owner_lock"].beats[-1], spoken[-1])
         finally:
             stack.stop()
 
@@ -173,10 +173,9 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
         tt = get_turn_tuning()
         self.assertGreaterEqual(tt["silence_ms"], 800)
 
-        # Confirm main.py arms echo-tail guard on barge-in and logs STT at DEBUG
+        # main.py arms the echo guard when it is interrupted: tests/test_live_loop.py
         main_src = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertIn("self._tail_until = time.monotonic() + self._out_latency + _TAIL_MARGIN", main_src)
-        self.assertIn('logging.getLogger("bt7274.comprehension")', main_src)
+        self.assertIn('logging.getLogger("hexvert.comprehension")', main_src)
         self.assertIn("build_interrupt_context", main_src)
 
 

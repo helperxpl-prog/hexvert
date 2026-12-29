@@ -3,9 +3,9 @@ core/memory_engine.py — Seamless Structured Long-Term Memory & Continuity Engi
 
 One continuous assistant — zero session-switching overhead.
 Stored locally in SQLite (WAL mode) with FTS5 instant retrieval:
-- Linux:   ~/.local/share/bt-7274/memory.db
-- Windows: %APPDATA%\\BT-7274\\memory.db
-- macOS:   ~/Library/Application Support/BT-7274/memory.db
+- Linux:   ~/.local/share/hexvert/memory.db
+- Windows: %APPDATA%\\Hexvert\\memory.db
+- macOS:   ~/Library/Application Support/Hexvert/memory.db
 
 Living Topic & Entity Memory Paths:
 - profile/main              — core user context & identity
@@ -17,7 +17,7 @@ Living Topic & Entity Memory Paths:
 
 Automatic Rolling Continuity:
 - `recent_context` stores compact, redacted digests of recent work (last few
-  hours/days, auto-pruned) so reopening BT-7274 seamlessly picks up the thread.
+  hours/days, auto-pruned) so reopening Hexvert seamlessly picks up the thread.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from typing import Any, Optional
 
 from core.paths import get_memory_db_path
 
-log = logging.getLogger("bt7274.memory_engine")
+log = logging.getLogger("hexvert.memory_engine")
 
 CORE_MEMORY_IDS = ("profile/main", "preferences/style", "rules/never_do")
 _ALLOWED_PREFIXES = ("profile/", "preferences/", "projects/", "setup/", "topics/", "rules/")
@@ -442,7 +442,7 @@ class MemoryEngine:
                         snippet = re.sub(r"\s+", " ", str(mrow["content"] or "")).strip()[:180]
                         cleaned, reason = redact_and_filter(snippet)
                         if not reason and cleaned:
-                            who = "User" if mrow["role"] == "user" else "BT"
+                            who = "User" if mrow["role"] == "user" else "Hexvert"
                             conn.execute(
                                 "INSERT INTO recent_context(topic, summary, app_context, created_at) "
                                 "VALUES (?, ?, '', ?)",
@@ -935,14 +935,17 @@ class MemoryEngine:
         m_fgt = re.match(r"(?i)^(?:please\s+)?forget(?:\s+about|\s+that|\s*:?\s+)(.+)$", raw)
         if m_fgt:
             target = m_fgt.group(1).strip().rstrip(".!?")
+            if target.lower() in ("it", "that", "this", "about it", "that one"):
+                return None             # "forget it" means never mind
             if not target:
                 return "Tell me what you want me to forget."
             deleted = self.forget_topic(target, record_rule=True)
             return f"Forgotten ({deleted} removed) and added a do-not-repeat rule for '{target}'."
 
-        m_stop = re.match(r"(?i)^(?:please\s+)?stop\s+(?:doing\s+)?(.+)$", raw)
-        if m_stop and len(m_stop.group(1).strip()) >= 4:
-            rule = m_stop.group(1).strip().rstrip(".!?")
+        # "Stop the timer" and "stop playing music" are for now; these are for always.
+        m_stop = re.match(r"(?i)^(?:please\s+)?stop\s+(?:doing\s+(.+)|((?:calling|asking|telling|reminding|saying|using|answering|speaking)\s.+))$", raw)
+        rule = (m_stop.group(1) or m_stop.group(2)).strip().rstrip(".!?") if m_stop else ""
+        if len(rule) >= 4:
             entry, status = self.upsert_memory("rules/never_do", f"Never do: {rule}", pinned=True)
             if entry is not None:
                 return f"Understood — added rule under `rules/never_do`: Never do: {rule}"
@@ -993,7 +996,7 @@ class MemoryEngine:
         a_clean = re.sub(r"\s+", " ", (assistant_text or "")).strip()
         if len(u_clean) >= 8 and not re.match(r"(?i)^(hi|hey|hello|ok|thanks|yes|no|bye)\b", u_clean):
             topic = _infer_digest_topic(u_clean, active_ctx)
-            digest = f"Pilot: {u_clean[:120]}"
+            digest = f"User: {u_clean[:120]}"
             if a_clean:
                 digest += f" -> {a_clean[:140]}"
             self.append_recent_context(digest, topic=topic, app_context=active_ctx)
@@ -1007,7 +1010,7 @@ class MemoryEngine:
             except Exception as exc:
                 log.debug("Background memory consolidation skipped: %s", exc)
 
-        threading.Thread(target=_worker, daemon=True, name="bt-mem-consolidate").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-mem-consolidate").start()
 
 
 def _infer_target_memory_id(fact: str) -> str:
@@ -1019,8 +1022,8 @@ def _infer_target_memory_id(fact: str) -> str:
     if any(w in low for w in ("windows", "linux", "endeavour", "arch", "ubuntu", "fedora", "macos", "kde", "wayland", "x11", "gpu", "laptop")):
         os_key = "windows" if "win" in low else ("macos" if "mac" in low else "linux")
         return f"setup/{os_key}"
-    if any(w in low for w in ("project", "repo", "bt-7274", "bt_7274", "building", "app")):
-        m = re.search(r"\b(bt[\-_]?7274|[a-z][a-z0-9_\-]{2,20})\b", low)
+    if any(w in low for w in ("project", "repo", "hexvert", "building", "app")):
+        m = re.search(r"\b(hexvert|[a-z][a-z0-9_\-]{2,20})\b", low)
         slug = _slugify(m.group(1) if m else "active", "active")
         return f"projects/{slug}"
     if any(w in low for w in ("name is", "call me", "stack", "developer", "student")):
@@ -1030,7 +1033,7 @@ def _infer_target_memory_id(fact: str) -> str:
 
 def _infer_digest_topic(user_text: str, active_ctx: str) -> str:
     low = (user_text or "").lower()
-    for word in ("bt-7274", "cv2", "opencv", "aiohttp", "physics", "calculus", "chemistry", "homework", "python", "terminal", "docx", "pptx", "xlsx"):
+    for word in ("hexvert", "cv2", "opencv", "aiohttp", "physics", "calculus", "chemistry", "homework", "python", "terminal", "docx", "pptx", "xlsx"):
         if word in low:
             return _slugify(word)
     if active_ctx:

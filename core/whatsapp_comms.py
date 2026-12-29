@@ -1,5 +1,5 @@
 """
-core/whatsapp_comms.py — BT-7274 Native WhatsApp Comm-Link Subsystem
+core/whatsapp_comms.py — Hexvert Native WhatsApp Comm-Link Subsystem
 
 Architecture:
 1. Smart Multi-Tier Lookup (Zero Duplicate Spawning):
@@ -14,7 +14,7 @@ Architecture:
 2. Intelligent Self-Contact Resolution:
    - Maps 'myself', 'me', 'self', 'you', 'my number', 'notes to self' to WhatsApp's native 'You'.
    - Down-arrow result selection prevents accidental misfires into previously open chats.
-3. Tactical Telemetry & Safe Error Reporting:
+3. Status & Safe Error Reporting:
    - Standardized status logs: WHATSAPP: FOCUSED EXISTING, WHATSAPP: LAUNCHED, or clear diagnostics.
 4. Privacy & Security by Design:
    - Strictly send/reply/open only. Message reading and chat interception are disabled.
@@ -33,7 +33,7 @@ import time
 import webbrowser
 from typing import Optional, Tuple
 
-log = logging.getLogger("bt7274.whatsapp_comms")
+log = logging.getLogger("hexvert.whatsapp_comms")
 
 
 def resolve_contact(contact: str) -> Tuple[str, bool]:
@@ -70,7 +70,7 @@ def resolve_contact(contact: str) -> Tuple[str, bool]:
         "my number", "my own number", "my own chat", "my chat",
         "notes to self", "saved messages", "message myself",
         "to myself", "to me", "to self", "to you",
-        "bt", "bt-7274", "bt7274", "assistant", "ai",
+        "hexvert", "hexvert", "hexvert", "assistant", "ai",
         "you/myself", "myself/you"
     }
 
@@ -329,14 +329,14 @@ class WhatsAppWindowController:
     def focus_whatsapp_window(self, settle: float = 0.30) -> Tuple[bool, str, str]:
         """Focus WhatsApp if open in an active window OR background browser tab.
         Returns:
-            (success, tactical_status_log, user_speech_message)
+            (success, status_log, user_speech_message)
         """
         # Step 1: Check active desktop windows displaying WhatsApp
         found, wid, title = self.find_active_whatsapp_window()
         if found:
             self._activate_window_id(wid, settle=settle)
             status_log = f"WHATSAPP: FOCUSED EXISTING [Window: '{title}']"
-            speech_msg = f"WhatsApp located in window '{title}' and brought to focus, Pilot."
+            speech_msg = f"WhatsApp located in window '{title}' and brought to focus."
             log.info(status_log)
             return True, status_log, speech_msg
 
@@ -354,7 +354,7 @@ class WhatsAppWindowController:
                     found_step, _, title_step = self.find_active_whatsapp_window()
                     if found_step:
                         status_log = f"WHATSAPP: FOCUSED EXISTING [Switched {b_type.title()} Tab: '{title_step}']"
-                        speech_msg = f"WhatsApp located in your open {b_type.title()} tab; switched and focused, Pilot."
+                        speech_msg = f"WhatsApp located in your open {b_type.title()} tab; switched and focused."
                         log.info(status_log)
                         return True, status_log, speech_msg
                     adapter.send_keys("ctrl", "pagedown")
@@ -362,7 +362,7 @@ class WhatsAppWindowController:
             except Exception as e:
                 log.warning("Tab cycle attempt encountered error: %s", e)
 
-        return False, "WHATSAPP: NOT OPEN", "WhatsApp does not appear to be open in any browser or desktop window, Pilot."
+        return False, "WHATSAPP: NOT OPEN", "WhatsApp does not appear to be open in any browser or desktop window."
 
     # Backwards-compatible alias for existing callers
     def focus_window(self, settle: float = 0.30) -> Tuple[bool, str]:
@@ -393,7 +393,7 @@ class WhatsAppWindowController:
                     ok_new, _, msg_new = self.focus_whatsapp_window(settle=0.20)
                     status_log = f"WHATSAPP: LAUNCHED [Native: {bin_name}]"
                     log.info(status_log)
-                    return True, f"Launched {bin_name} desktop client, Pilot."
+                    return True, f"Launched {bin_name} desktop client."
                 except Exception:
                     pass
 
@@ -414,11 +414,11 @@ class WhatsAppWindowController:
             if ok_new:
                 status_log = f"WHATSAPP: LAUNCHED [Target: web.whatsapp.com]"
                 log.info(status_log)
-                return True, "WhatsApp Web launched in your browser and brought to focus, Pilot."
+                return True, "WhatsApp Web launched in your browser and brought to focus."
 
         status_log = "WHATSAPP: LAUNCHED [Target: web.whatsapp.com]"
         log.info(status_log)
-        return True, "WhatsApp Web launched in your browser, Pilot. Please verify your login or scan the QR code."
+        return True, "WhatsApp Web launched in your browser. Please verify your login or scan the QR code."
 
     # ── Send & Reply Automation ─────────────────────────────────────────────
 
@@ -435,9 +435,9 @@ class WhatsAppWindowController:
         message = (message or "").strip()
 
         if not resolved_contact:
-            return False, "WhatsApp error: No contact specified, Pilot."
+            return False, "WhatsApp error: No contact specified."
         if not search_only and not message:
-            return False, "WhatsApp error: No message body provided, Pilot."
+            return False, "WhatsApp error: No message body provided."
 
         # Check existing windows & tabs first
         ok, status_log, speech_msg = self.focus_whatsapp_window(settle=0.25)
@@ -447,9 +447,9 @@ class WhatsAppWindowController:
                 time.sleep(1.2)
                 ok, _, _ = self.focus_whatsapp_window(settle=0.25)
                 if not ok:
-                    return False, "WhatsApp Web has been launched in your browser, Pilot. Please ensure you are logged in, then repeat your transmission."
+                    return False, "WhatsApp Web has been launched in your browser. Please ensure you are logged in, then repeat your transmission."
             else:
-                return False, "WhatsApp window not found. Please say 'Open WhatsApp' or open WhatsApp Web in your browser, Pilot."
+                return False, "WhatsApp window not found. Please say 'Open WhatsApp' or open WhatsApp Web in your browser."
 
         from plugins._comms_core import AbortedError, CommsError, get_engine
         try:
@@ -473,7 +473,7 @@ class WhatsAppWindowController:
 
                 if search_only:
                     label = "yourself ('You')" if is_self else resolved_contact
-                    return True, f"Typed '{label}' into WhatsApp search, Pilot."
+                    return True, f"Typed '{label}' into WhatsApp search."
 
                 # Allow WhatsApp Web asynchronous search filter to render
                 engine.pause(0.70, 1.05)
@@ -494,9 +494,9 @@ class WhatsAppWindowController:
                 engine.press_enter()
 
             destination = "yourself (Notes to Self)" if is_self else resolved_contact
-            return True, f"Message dispatched to {destination} on WhatsApp, Pilot."
+            return True, f"Message dispatched to {destination} on WhatsApp."
         except AbortedError:
-            return False, "WhatsApp transmission was aborted, Pilot."
+            return False, "WhatsApp transmission was aborted."
         except CommsError as e:
             return False, f"WhatsApp transmission failed: {e}"
         except Exception as e:
@@ -506,15 +506,15 @@ class WhatsAppWindowController:
         """Type and send into the currently active WhatsApp chat composer."""
         message = (message or "").strip()
         if not message:
-            return False, "WhatsApp reply error: Message body is empty, Pilot."
+            return False, "WhatsApp reply error: Message body is empty."
 
         # Check existing windows & tabs first
         ok, status_log, speech_msg = self.focus_whatsapp_window(settle=0.20)
         if not ok:
             if auto_open:
                 self.open_whatsapp_web()
-                return False, "WhatsApp Web has been opened in your browser, Pilot. Please select the chat you wish to reply to."
-            return False, "WhatsApp window not found. Say 'Open WhatsApp' to launch WhatsApp Web, Pilot."
+                return False, "WhatsApp Web has been opened in your browser. Please select the chat you wish to reply to."
+            return False, "WhatsApp window not found. Say 'Open WhatsApp' to launch WhatsApp Web."
 
         from plugins._comms_core import AbortedError, CommsError, get_engine
         try:
@@ -525,9 +525,9 @@ class WhatsAppWindowController:
                 engine.human_type(message, pace=1.0)
                 engine.pause(0.20, 0.35)
                 engine.press_enter()
-            return True, "Reply transmitted to active WhatsApp chat, Pilot."
+            return True, "Reply transmitted to active WhatsApp chat."
         except AbortedError:
-            return False, "WhatsApp reply was aborted, Pilot."
+            return False, "WhatsApp reply was aborted."
         except CommsError as e:
             return False, f"WhatsApp reply failed: {e}"
         except Exception as e:
@@ -538,35 +538,39 @@ class WhatsAppWindowController:
 _COMM_LINK_INSTANCE: Optional[WhatsAppCommLink] = None
 
 
+def _said(outcome: Tuple[bool, str]) -> str:
+    """The message, or ToolError so that a failure is never taken for a sent message."""
+    ok, status = outcome
+    if not ok:
+        from core.tool_host import ToolError
+        raise ToolError(status)
+    return status
+
+
 class WhatsAppCommLink:
-    """BT-7274 Native WhatsApp Comm-Link Subsystem."""
+    """Hexvert Native WhatsApp Comm-Link Subsystem."""
 
     def __init__(self):
         self.window = WhatsAppWindowController()
 
     def open_whatsapp(self) -> str:
-        ok, status = self.window.open_whatsapp_web()
-        return status
+        return _said(self.window.open_whatsapp_web())
 
     def locate_whatsapp(self) -> str:
-        ok, status = self.window.locate_whatsapp()
-        return status
+        return _said(self.window.locate_whatsapp())
 
     def read_messages(self, contact: Optional[str] = None, limit: int = 5) -> str:
-        """Chat reading is disabled per pilot directives."""
-        return "Pilot, WhatsApp chat reading is disabled for privacy and operational security. I am only authorized to send transmissions or reply."
+        """Chat reading is disabled per user directives."""
+        return "WhatsApp chat reading is disabled for privacy and operational security. I am only authorized to send transmissions or reply."
 
     def send_message(self, contact: str, message: str, search_shortcut: str = "ctrl+alt+slash") -> str:
-        ok, status = self.window.send_message(contact, message, search_shortcut=search_shortcut, search_only=False)
-        return status
+        return _said(self.window.send_message(contact, message, search_shortcut=search_shortcut, search_only=False))
 
     def search_contact(self, contact: str, search_shortcut: str = "ctrl+alt+slash") -> str:
-        ok, status = self.window.send_message(contact, "", search_shortcut=search_shortcut, search_only=True)
-        return status
+        return _said(self.window.send_message(contact, "", search_shortcut=search_shortcut, search_only=True))
 
     def reply_message(self, message: str) -> str:
-        ok, status = self.window.reply_to_active(message)
-        return status
+        return _said(self.window.reply_to_active(message))
 
 
 def get_whatsapp_comms() -> WhatsAppCommLink:

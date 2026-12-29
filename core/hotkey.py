@@ -1,30 +1,10 @@
 """
-Push-to-talk — hold a key, speak, release.
+core/hotkey.py — Keys that work while another window is in front.
 
-Why this exists
----------------
-Wake-word is hands-free but it is not always what you want: in a meeting, in a
-noisy room, or when you simply do not feel like saying a name out loud, a key
-you hold is faster and never mishears. It is also the natural way to use the
-assistant while another window has focus.
-
-How it works, and what it costs
--------------------------------
-Zero new dependencies, best available mechanism per platform:
-
-* **Windows** — `GetAsyncKeyState` polled from one small thread. This is
-  deliberately *not* `RegisterHotKey`, which only reports a press: push-to-talk
-  needs the release too, and it needs to work while another application has
-  focus. Polling two virtual-key codes 30 times a second is a rounding error of
-  CPU and needs no message loop.
-* **macOS / Linux** — no portable way to read global key state without pulling
-  in a new package or asking for accessibility permissions, so the chord is
-  bound as an application shortcut instead: it works whenever the assistant's
-  window has focus. `scope` reports which of the two you got, so the UI can say
-  so honestly rather than pretending.
-
-The class never raises. If the platform hook cannot be installed it simply
-reports `scope == "window"` and the Qt shortcut carries it.
+`GlobalHotkeyManager` reports a press, for showing the window or muting.
+`PushToTalk` reports a press and a release, for talking while a key is held.
+Not every desktop allows a program to see keys at all times. Each class says
+in `scope` whether its keys work everywhere or only in Hexvert's own window.
 """
 
 from __future__ import annotations
@@ -33,31 +13,6 @@ import platform
 import threading
 import time
 from typing import Callable
-
-# Platform OS name is queried dynamically via platform.system() inside methods so
-# runtime state and mocked unit tests stay accurate across platforms.
-
-# The default chord. Ctrl+Space is free in most desktop environments and is the
-# same finger shape on every keyboard layout, which matters for a worldwide app.
-DEFAULT_CHORD = ("ctrl", "space")
-
-# Windows virtual-key codes for the names we accept.
-_VK = {
-    "ctrl": 0x11, "shift": 0x10, "alt": 0x12,
-    "space": 0x20, "f8": 0x77, "f9": 0x78, "f10": 0x79,
-    "capslock": 0x14, "insert": 0x2D,
-}
-
-# Qt key sequence text for the same chord, used by the windowed fallback.
-_QT_NAME = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt", "space": "Space",
-            "f8": "F8", "f9": "F9", "f10": "F10",
-            "capslock": "CapsLock", "insert": "Ins"}
-
-_POLL_HZ = 30.0
-# A key has to be down this long before we call it speech. It stops a stray
-# brush of the chord from opening the microphone.
-_DEBOUNCE_S = 0.06
-
 
 # ── Global HUD Summon Hotkey (default: Alt+Shift+B) ──────────────────────────
 # Alt+Shift+B is a quick 3-key chord unbound by default across Windows 10/11,
@@ -114,21 +69,47 @@ def normalize_qt_hotkey(chord_str: str = DEFAULT_GLOBAL_HOTKEY) -> str:
     return "+".join([mod_labels[m] for m in mods] + [key_label])
 
 
+def kwin_shares_keys(mods: list[str]) -> bool:
+    """Whether KDE Plasma lets X11 programs hear this chord while a Wayland window
+    has focus, which makes an ordinary X11 grab work everywhere. Plasma does so by
+    default for anything held with Ctrl, Alt or Meta (System Settings, Legacy X11
+    App Support)."""
+    import configparser
+    import os
+    if "kde" not in os.environ.get("XDG_CURRENT_DESKTOP", "").lower() or not {"ctrl", "alt", "meta"} & set(mods):
+        return False
+    cfg = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        cfg.read(os.path.join(home, "kwinrc"), encoding="utf-8")
+        choice = cfg.get("Xwayland", "XwaylandEavesdrops", fallback="Combinations")
+    except (configparser.Error, UnicodeDecodeError):
+        choice = "Combinations"
+    return choice in ("Combinations", "All")
+
+
 class GlobalHotkeyManager:
     """
-    Cross-platform global hotkey manager to summon/toggle the BT-7274 HUD.
+    Cross-platform global hotkey manager to summon/toggle the Hexvert HUD.
 
     - Windows: native Win32 `RegisterHotKey` message loop on a daemon thread.
-    - Linux X11: native `python3-xlib` `XGrabKey` on the root window.
-    - Linux Wayland: best-effort XWayland grab + honest `'wayland_fallback'` scope
-      so the Qt window shortcut & system tray carry invocation cleanly.
+    - Linux X11: native `python-xlib` `XGrabKey` on the root window.
+    - KDE Plasma on Wayland: the same X11 grab, which Plasma feeds by default.
+    - Other Wayland desktops: the desktop's GlobalShortcuts portal (see
+      `core/portal_shortcuts.py`). It answers later, through `on_status`; until
+      then, or if the user declines, the scope is an honest `'wayland_fallback'`
+      and the Qt window shortcut & system tray carry invocation.
     """
 
     def __init__(self, on_trigger: Callable[[], None], chord: str = DEFAULT_GLOBAL_HOTKEY,
-                 hotkey_id: int = 0xB774):
+                 hotkey_id: int = 0xB774, name: str = "", description: str = "",
+                 on_status: Callable[[str, str], None] | None = None):
         self._on_trigger = on_trigger
         self._chord = normalize_qt_hotkey(chord)
         self._hotkey_id = int(hotkey_id)
+        self._name = name               # only named chords go to the portal
+        self._description = description or name
+        self._on_status = on_status
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._win_tid: int = 0
@@ -176,9 +157,19 @@ class GlobalHotkeyManager:
                 or bool(os.environ.get("WAYLAND_DISPLAY"))
             )
             has_display = bool(os.environ.get("DISPLAY"))
+            ok, msg = self._start_x11() if has_display else (False, "")
+            shared = ok and is_wayland and kwin_shares_keys(parse_hotkey_chord(self._chord)[0])
+            if is_wayland and self._name:
+                if shared:
+                    self._leave_portal()    # nothing to ask the desktop for
+                else:
+                    self._start_portal()
             if has_display:
-                ok, msg = self._start_x11()
                 if ok:
+                    if shared:
+                        self._scope = "global"
+                        self._status_msg = f"{self._chord}: works everywhere on this desktop"
+                        return self._scope, self._status_msg
                     if is_wayland:
                         self._scope = "wayland_fallback"
                         self._status_msg = (
@@ -207,6 +198,32 @@ class GlobalHotkeyManager:
         self._scope = "window"
         self._status_msg = f"{self._chord}: In-app shortcut active"
         return self._scope, self._status_msg
+
+    def _start_portal(self) -> None:
+        try:
+            from core.portal_shortcuts import get_portal
+            get_portal().want(self._name, self._description, self._chord,
+                              self._fire, self._on_portal_status)
+        except Exception:
+            pass
+
+    def _leave_portal(self) -> None:
+        """Changing the hotkey may move it from the portal to a plain grab."""
+        try:
+            from core.portal_shortcuts import get_portal
+            get_portal().forget(self._name)
+        except Exception:
+            pass
+
+    def _on_portal_status(self, ok: bool, detail: str) -> None:
+        if ok:
+            self._scope = "global"
+            self._status_msg = f"{detail or self._chord}: works everywhere on this desktop"
+        else:
+            self._scope = "wayland_fallback"
+            self._status_msg = f"{self._chord}: works only inside the app ({detail})"
+        if self._on_status:
+            self._on_status(self._scope, self._status_msg)
 
     def stop(self) -> None:
         self._stop.set()
@@ -275,7 +292,7 @@ class GlobalHotkeyManager:
                 except Exception:
                     pass
 
-        self._thread = threading.Thread(target=_win_loop, name="bt-global-hotkey-win", daemon=True)
+        self._thread = threading.Thread(target=_win_loop, name="hexvert-global-hotkey-win", daemon=True)
         self._thread.start()
         ready_ev.wait(timeout=1.5)
         return bool(status_box["ok"]), str(status_box["msg"] or "Windows hotkey init timeout")
@@ -284,7 +301,7 @@ class GlobalHotkeyManager:
         try:
             from Xlib import X, XK, display as xdisplay, error as xerror  # type: ignore
         except Exception as exc:
-            return False, f"python3-xlib unavailable ({exc}); using in-app shortcut"
+            return False, f"python-xlib unavailable ({exc}); using in-app shortcut"
 
         mods, key = parse_hotkey_chord(self._chord)
         mod_map = {"shift": X.ShiftMask, "ctrl": X.ControlMask, "alt": X.Mod1Mask, "meta": X.Mod4Mask}
@@ -359,122 +376,84 @@ class GlobalHotkeyManager:
                     except Exception:
                         pass
 
-        self._thread = threading.Thread(target=_x11_loop, name="bt-global-hotkey-x11", daemon=True)
+        self._thread = threading.Thread(target=_x11_loop, name="hexvert-global-hotkey-x11", daemon=True)
         self._thread.start()
         ready_ev.wait(timeout=1.5)
         return bool(status_box["ok"]), str(status_box["msg"] or "X11 hotkey init timeout")
 
 
-def chord_label(chord=DEFAULT_CHORD) -> str:
-    """Human-readable name of the chord, for the UI and the logs."""
-    return "+".join(_QT_NAME.get(k, k.title()) for k in chord)
+# ── Holding a key to talk ────────────────────────────────────────────────────
+
+DEFAULT_CHORD = ("ctrl", "space")
+_KEYS = {               # name: (Windows key code, name on the screen and for Qt)
+    "ctrl": (0x11, "Ctrl"), "shift": (0x10, "Shift"), "alt": (0x12, "Alt"), "space": (0x20, "Space"), "capslock": (0x14, "CapsLock"),
+    "insert": (0x2D, "Ins"), "f8": (0x77, "F8"), "f9": (0x78, "F9"), "f10": (0x79, "F10"),
+}
 
 
-def qt_sequence(chord=DEFAULT_CHORD) -> str:
-    """The same chord as a QKeySequence string."""
-    return "+".join(_QT_NAME.get(k, k.title()) for k in chord)
+def chord_label(chord: tuple[str, ...] = DEFAULT_CHORD) -> str:
+    """"Ctrl+Space": for people, and the way Qt writes it too."""
+    return "+".join(_KEYS[key][1] if key in _KEYS else key.title() for key in chord)
+
+
+qt_sequence = chord_label
 
 
 class PushToTalk:
-    """Calls `on_change(held: bool)` whenever the chord is pressed or released.
+    """`on_change(True)` when the keys go down, `on_change(False)` when one of them comes up.
 
-    Start it once; it is safe to start and stop repeatedly, and safe to stop a
-    detector that never started.
+    Windows lets any program ask which keys are down, so there it works
+    everywhere. On other systems the window passes on what it sees, through
+    `set_held`.
     """
 
-    def __init__(self, on_change: Callable[[bool], None], chord=DEFAULT_CHORD):
+    ASK_EVERY = 1 / 30
+    ON_PURPOSE = 0.06           # seconds; brushing over the keys is shorter
+
+    def __init__(self, on_change: Callable[[bool], None], chord: tuple[str, ...] = DEFAULT_CHORD) -> None:
         self._on_change = on_change
         self._chord = tuple(chord)
-        self._thread: threading.Thread | None = None
-        self._stop = threading.Event()
         self._held = False
-        self._scope = "window"
-
-    # ── state ───────────────────────────────────────────────────────────────
+        self._watching: threading.Event | None = None      # set it to end the watcher that belongs to it
 
     @property
     def held(self) -> bool:
         return self._held
 
     @property
-    def scope(self) -> str:
-        """'global' once a system-wide hook is running, else 'window'."""
-        return self._scope
-
-    @property
     def label(self) -> str:
         return chord_label(self._chord)
 
-    # ── lifecycle ───────────────────────────────────────────────────────────
+    @property
+    def scope(self) -> str:
+        return "global" if self._watching else "window"
 
     def start(self) -> str:
-        """Begin watching. Returns the scope actually achieved."""
         self.stop()
-        self._stop.clear()
-        if platform.system() == "Windows" and self._can_poll():
-            self._scope = "global"
-            self._thread = threading.Thread(
-                target=self._poll_loop, name="push-to-talk", daemon=True)
-            self._thread.start()
-        else:
-            self._scope = "window"
-        return self._scope
+        if platform.system() == "Windows" and all(key in _KEYS for key in self._chord):
+            self._watching = threading.Event()
+            threading.Thread(target=self._watch, args=(self._watching,), daemon=True, name="hexvert-push-to-talk").start()
+        return self.scope
 
     def stop(self) -> None:
-        self._stop.set()
-        t, self._thread = self._thread, None
-        if t is not None and t.is_alive():
-            t.join(timeout=1.0)
-        self._set_held(False)
-
-    # ── the windowed fallback drives this directly ──────────────────────────
+        if self._watching:
+            self._watching.set()
+            self._watching = None
+        self.set_held(False)
 
     def set_held(self, held: bool) -> None:
-        """Feed a press/release from a Qt shortcut (non-Windows, or no hook)."""
-        self._set_held(bool(held))
+        if bool(held) != self._held:
+            self._held = bool(held)
+            self._on_change(self._held)
 
-    # ── internals ───────────────────────────────────────────────────────────
-
-    def _can_poll(self) -> bool:
-        try:
-            import ctypes
-            ctypes.windll.user32.GetAsyncKeyState  # noqa: B018 — presence check
-            return all(k in _VK for k in self._chord)
-        except Exception:
-            return False
-
-    def _set_held(self, held: bool) -> None:
-        if held == self._held:
-            return
-        self._held = held
-        try:
-            self._on_change(held)
-        except Exception:
-            pass          # a listener fault must never kill the watcher
-
-    def _poll_loop(self) -> None:
+    def _all_down(self) -> bool:
         import ctypes
-        user32 = ctypes.windll.user32
-        codes = [_VK[k] for k in self._chord]
-        period = 1.0 / _POLL_HZ
-        down_since = 0.0
+        state = ctypes.windll.user32.GetAsyncKeyState
+        return all(state(_KEYS[key][0]) & 0x8000 for key in self._chord)
 
-        while not self._stop.is_set():
-            try:
-                # The high bit of the return value is "currently down".
-                down = all(user32.GetAsyncKeyState(c) & 0x8000 for c in codes)
-            except Exception:
-                break     # driver or session teardown — fall back to windowed
+    def _watch(self, ended: threading.Event) -> None:
+        since = None
+        while not ended.wait(self.ASK_EVERY):
             now = time.monotonic()
-            if down:
-                if down_since == 0.0:
-                    down_since = now
-                elif now - down_since >= _DEBOUNCE_S:
-                    self._set_held(True)
-            else:
-                down_since = 0.0
-                self._set_held(False)
-            self._stop.wait(period)
-
-        self._set_held(False)
-        self._scope = "window"
+            since = (since or now) if self._all_down() else None
+            self.set_held(since is not None and now - since >= self.ON_PURPOSE)

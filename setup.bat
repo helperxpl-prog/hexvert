@@ -1,11 +1,11 @@
 @echo off
 chcp 65001 >nul
-title SRS // BT-7274 Setup (Windows)
+title Hexvert Setup (Windows)
 cd /d "%~dp0"
 
 echo ======================================================================
-echo    SRS // BT-7274 Automated Windows Setup
-echo    Vanguard-Class Neural Link Environment Installer
+echo    Hexvert Automated Windows Setup
+echo    Installs everything the app needs
 echo ======================================================================
 echo.
 
@@ -36,7 +36,7 @@ if "%PY_CMD%"=="" (
 echo [1/4] Found Python. Checking version...
 %PY_CMD% -c "import sys; print('Python version:', sys.version.split()[0]); sys.exit(0 if sys.version_info[:2] >= (3, 11) else 1)"
 if %ERRORLEVEL% neq 0 (
-    echo [ERROR] BT-7274 requires Python 3.11 or newer.
+    echo [ERROR] Hexvert requires Python 3.11 or newer.
     pause
     exit /b 1
 )
@@ -72,8 +72,8 @@ echo [4/4] Installing browser automation engines (Playwright Chromium)...
 
 echo.
 echo ======================================================================
-echo    [SUCCESS] BT-7274 Windows Setup Complete!
-echo    Neural Link is ready. Double-click 'run.bat' to launch the assistant.
+echo    [SUCCESS] Hexvert Windows Setup Complete!
+echo    Everything is ready. Double-click 'run.bat' to launch the assistant.
 echo ======================================================================
 echo.
 pause

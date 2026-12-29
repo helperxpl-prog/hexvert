@@ -1,5 +1,5 @@
 """
-actions/local_commands.py — High-Speed Zero-Token Local Command Router for BT-7274.
+actions/local_commands.py — High-Speed Zero-Token Local Command Router for Hexvert.
 
 Handles fast, repetitive commands directly in Python without calling an LLM:
 - Volume: mute, unmute, volume up/down, set volume to N%
@@ -18,7 +18,29 @@ from typing import Optional, Tuple
 
 from core.platform import get_platform_adapter
 
-log = logging.getLogger("bt7274.local_commands")
+log = logging.getLogger("hexvert.local_commands")
+
+
+_POLITE = re.compile(r"^(?:(?:hey|ok|okay)\s+)?(?:hexvert\b[, ]*)?(?:(?:can|could|would) you\s+)?(?:please\s+)?|[, ]*(?:\bplease)?[ .!?]*$", re.I)
+
+
+_MORE = re.compile(
+    r"(?:,|;|\.|\band|\bthen|\bafter that)\s+(?:also |then |please |after that )*(?:add|answer|ask|book|build|call|change|check|close|copy|create|"
+    r"delete|dim|download|email|explain|find|fix|go|install|launch|look|make|message|minimi[sz]e|move|mute|open|pause|play|press|put|read|"
+    r"remind|remove|rename|run|save|scroll|search|send|set|show|start|stop|switch|take|tell|translate|turn|type|update|wait|write)\b", re.I)
+
+
+def asks_for_more(text: str) -> bool:
+    """Two requests in one sentence, such as "remember I am in Delhi and set a reminder". The model does those, step by step."""
+    return bool(_MORE.search(_POLITE.sub("", (text or "").strip())))
+
+
+def _model_can_see() -> bool:
+    """Then it answers from a picture, which is far better than the text that can be read off one here."""
+    from core.intent_router import model_supports_vision
+    from memory.config_manager import get_ai_config
+    chosen = get_ai_config()
+    return model_supports_vision(str(chosen.get("provider") or "gemini"), str(chosen.get("model") or ""))
 
 
 def _get_system_stats() -> Tuple[str, str]:
@@ -45,14 +67,16 @@ def _get_system_stats() -> Tuple[str, str]:
         speech_parts.append(f"GPU at {stats.gpu_percent:.0f}%")
 
     detail = "SYSTEM TELEMETRY REPORT:\n" + "\n".join(lines)
-    speech = f"Pilot, system telemetry: {', '.join(speech_parts)}."
+    speech = f"System telemetry: {', '.join(speech_parts)}."
     return speech, detail
 
 
-def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str]]:
+def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, str]]:
     """Inspect text for local zero-token patterns."""
     raw = (text or "").strip()
-    low = raw.lower()
+    # The whole sentence has to be the command. "Open Spotify and set the volume to 30"
+    # is more than a volume command, and answering only half of it would lose the rest.
+    low = _POLITE.sub("", raw.lower()).strip(" .!?,")
     if not low:
         return None
 
@@ -61,9 +85,9 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
     # ── 1. Normal / Focus Modes, Pomodoro & DND ───────────────────────────────
     mode_map = {
         "normal mode": 1, "standard mode": 1, "exit focus mode": 1, "disable focus mode": 1,
-        "focus off": 1, "turn off focus mode": 1, "protocol 1": 1, "link mode": 1,
+        "focus off": 1, "turn off focus mode": 1, "protocol 1": 1,
         "focus mode": 2, "focus on": 2, "turn on focus mode": 2, "enter focus mode": 2,
-        "protocol 2": 2, "uphold the mission": 2,
+        "protocol 2": 2,
     }
     for phrase, mode_num in mode_map.items():
         if low == phrase or low in (f"switch to {phrase}", f"enable {phrase}", f"activate {phrase}", f"engage {phrase}"):
@@ -75,6 +99,13 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
                 return res_msg, f"SYS: {res_msg}"
             except Exception as exc:
                 return f"Mode switch failed: {exc}", f"ERR: Mode switch failed: {exc}"
+
+    from core import routines
+    routine = routines.match_phrase(raw)
+    if routine is not None:
+        said: list[str] = []
+        msg = routines.run(routine, player=ui, say=said.append)
+        return " ".join(said) or msg, f"SYS: {msg}"
 
     if low in ("start pomodoro", "pomodoro start", "resume pomodoro"):
         try:
@@ -100,18 +131,18 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
         return res.message, f"SYS: {res.message}"
 
     # ── 2. Screen Glance / Error Diagnosis ───────────────────────────────────
-    if any(p in low for p in (
+    if low in (
         "look at my screen", "read my screen", "what's on my screen", "whats on my screen",
         "glance at screen", "screen glance", "explain this error", "diagnose error",
         "diagnose this error", "check screen for error", "read the error on screen",
-        "explain error on screen", "explain this error on screen",
-    )):
+        "explain error on screen", "explain this error on screen", "what is on my screen",
+    ) and not _model_can_see():
         try:
             from core.screen_glance import execute_screen_glance
             return execute_screen_glance(user_query=raw)
         except Exception as e:
             log.error("Screen glance failed: %s", e)
-            return "Optic glance encountered an internal error, Pilot.", f"ERR: Glance failed: {e}"
+            return "Optic glance encountered an internal error.", f"ERR: Glance failed: {e}"
 
     # ── 3. Volume & Audio Muting ──────────────────────────────────────────────
     if low in ("mute", "silence", "mute audio", "mute sound", "mute volume"):
@@ -127,14 +158,14 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
         res = adapter.volume_control("down", "5")
         return res.message, f"SYS: {res.message}"
 
-    vol_m = re.search(r"(?:set\s+volume(?:\s+to)?|volume)\s+(\d{1,3})\s*%?", low)
+    vol_m = re.fullmatch(r"(?:set |turn |put )?(?:the )?volume (?:to |at )?(\d{1,3}) ?(?:%|percent)?", low)
     if vol_m:
         val = max(0, min(100, int(vol_m.group(1))))
         res = adapter.volume_control("set", str(val))
         return res.message, f"SYS: {res.message}"
 
     # ── 4. Mood-Aware YouTube Mix ─────────────────────────────────────────────
-    if any(p in low for p in (
+    if re.sub(r" (?:on|from) youtube$", "", low) in (
         "play my mix", "play my mixes", "my mix", "my mixes", "open my mix",
         "open my mixes", "play mix", "play a mix", "play me a mix", "mood mix",
         "play mood mix", "play something based on my mood", "play music based on my mood",
@@ -142,48 +173,48 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
         "vibe mix", "youtube mix", "play youtube mix", "play playlist",
         "play a playlist", "play something chill", "play something hype",
         "play something upbeat", "play something to focus",
-    )):
+    ):
         try:
             from core.mood_detector import detect_mood
-            from actions.youtube_video import _handle_mood_mix
+            from actions.youtube_video import play_mood_mix
             mood_res = detect_mood(text=raw)
-            log_res = _handle_mood_mix({"query": raw}, player=ui, speak=None)
+            log_res = play_mood_mix({"query": raw}, player=ui, speak=None)
             return mood_res.spoken_announcement, f"SYS: {log_res}"
         except Exception as e:
             log.error("Local mood mix launch failed: %s", e)
-            return "Failed to launch mood mix, Pilot.", f"ERR: Mood mix failed: {e}"
+            return "Failed to launch mood mix.", f"ERR: Mood mix failed: {e}"
 
     # ── 5. Media Controls ─────────────────────────────────────────────────────
     if low in ("media play", "media pause", "toggle media", "play music", "pause music", "pause song", "resume music", "toggle song"):
         res = adapter.media_control("play-pause")
-        return "Media playback toggled, Pilot.", f"SYS: {res.message}"
+        return "Media playback toggled.", f"SYS: {res.message}"
     if low in ("next song", "next track", "skip song", "skip track", "next video"):
         res = adapter.media_control("next")
-        return "Skipped to next track, Pilot.", f"SYS: {res.message}"
+        return "Skipped to next track.", f"SYS: {res.message}"
     if low in ("previous song", "prev song", "previous track", "prev track"):
         res = adapter.media_control("previous")
-        return "Returned to previous track, Pilot.", f"SYS: {res.message}"
+        return "Returned to previous track.", f"SYS: {res.message}"
 
     # ── 6. Desktop Navigation ─────────────────────────────────────────────────
     if low in ("show desktop", "minimize all", "minimize all windows", "desktop view", "go to desktop"):
         res = adapter.window_action("show_desktop")
-        return "Desktop workspace displayed, Pilot.", f"SYS: {res.message}"
+        return "Desktop workspace displayed.", f"SYS: {res.message}"
 
     # ── 7. Gesture Profiles ───────────────────────────────────────────────────
-    prof_m = re.search(r"(?:set\s+)?gesture\s+profile\s+(?:to\s+)?([a-zA-Z/]+)", low)
+    prof_m = re.fullmatch(r"(?:set )?(?:the )?gesture profile (?:to )?([a-z/]+)", low)
     if prof_m or low in ("precision gestures", "balanced gestures", "snap gestures", "flick gestures"):
         prof_name = prof_m.group(1).strip() if prof_m else low.split()[0]
         if prof_name in ("flick", "flicks"):
             prof_name = "snap"
         if ui and hasattr(ui, "set_gesture_profile"):
             ui.set_gesture_profile(prof_name)
-        return f"Gesture sensitivity profile updated to {prof_name.upper()}, Pilot.", f"SYS: Gesture profile set to {prof_name.upper()}."
+        return f"Gesture sensitivity profile updated to {prof_name.upper()}.", f"SYS: Gesture profile set to {prof_name.upper()}."
 
     if low in ("cycle gesture profile", "switch gesture profile", "next gesture profile", "toggle gesture profile"):
         applied = "BALANCED"
         if ui and hasattr(ui, "cycle_gesture_profile"):
             applied = ui.cycle_gesture_profile()
-        return f"Gesture profile cycled to {str(applied).upper()}, Pilot.", f"SYS: Gesture profile cycled to {str(applied).upper()}."
+        return f"Gesture profile cycled to {str(applied).upper()}.", f"SYS: Gesture profile cycled to {str(applied).upper()}."
 
     # ── 8. System Telemetry, Health & Log Management ──────────────────────────
     if low in ("system stats", "system status", "telemetry report", "hardware stats", "hardware status", "stats", "battery status", "battery level", "gpu stats", "gpu status"):
@@ -193,7 +224,7 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
         try:
             from core.subsystem_health import get_health_tracker
             rep = get_health_tracker().format_report()
-            return "Subsystem health report logged, Pilot.", f"SUBSYSTEM HEALTH:\n{rep}"
+            return "Subsystem health report logged.", f"SUBSYSTEM HEALTH:\n{rep}"
         except Exception:
             pass
 
@@ -202,7 +233,7 @@ def handle_local_command(text: str, ui=None, bt=None) -> Optional[Tuple[str, str
             ui.clear_activity_log()
         elif ui and hasattr(ui, "_log") and hasattr(ui._log, "clear_log"):
             ui._log.clear_log()
-        return "Activity log cleared, Pilot.", "SYS: Activity log cleared."
+        return "Activity log cleared.", "SYS: Activity log cleared."
 
     # ── 9. Terminal Emergency Stop & Ctrl+C ───────────────────────────────────
     if low in ("abort terminal", "stop typing", "abort typing", "abort command", "emergency stop", "kill switch"):

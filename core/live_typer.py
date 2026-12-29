@@ -18,7 +18,7 @@ from typing import Callable, Optional
 from core.kill_switch import KillSwitch, get_kill_switch
 from core.platform import get_platform_adapter
 
-log = logging.getLogger("bt7274.live_typer")
+log = logging.getLogger("hexvert.live_typer")
 
 # Process-wide typing mutex so two LiveTyper instances (e.g. terminal_agent and
 # cross_app_bridge) can never interleave key-down/key-up events.
@@ -124,7 +124,7 @@ class LiveTyper:
                         msg = (
                             "Typing stopped (Esc x2)"
                             if "esc" in reason.lower()
-                            else f"Execution aborted by Pilot after {idx}/{total} characters."
+                            else f"Execution aborted by the user after {idx}/{total} characters."
                         )
                         return LiveTypeResult(
                             ok=False,
@@ -166,7 +166,7 @@ class LiveTyper:
                             msg = (
                                 "Typing stopped (Esc x2)"
                                 if "esc" in reason.lower()
-                                else f"Execution aborted by Pilot after {idx + 1}/{total} characters."
+                                else f"Execution aborted by the user after {idx + 1}/{total} characters."
                             )
                             return LiveTypeResult(
                                 ok=False,
@@ -353,7 +353,7 @@ class LiveTyper:
                     chars_typed=total,
                     total_chars=total,
                     enter_sent=False,
-                    message="Execution aborted by Pilot during Enter countdown.",
+                    message="Execution aborted by the user during Enter countdown.",
                 )
             if self._cancel_enter_ev.is_set():
                 return LiveTypeResult(
@@ -390,7 +390,7 @@ class LiveTyper:
                     chars_typed=total,
                     total_chars=total,
                     enter_sent=False,
-                    message="Execution aborted by Pilot during Enter countdown.",
+                    message="Execution aborted by the user during Enter countdown.",
                 )
             remaining -= tick
 
@@ -404,7 +404,7 @@ class LiveTyper:
                 chars_typed=total,
                 total_chars=total,
                 enter_sent=False,
-                message="Execution aborted by Pilot right before Enter.",
+                message="Execution aborted by the user right before Enter.",
             )
 
         ent = adapter.type_char("\n")

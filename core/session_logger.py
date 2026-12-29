@@ -1,7 +1,7 @@
 """
-core/session_logger.py — Structured Rotating Session Logger for BT-7274 MARK LV.
+core/session_logger.py — Structured Rotating Session Logger for Hexvert.
 
-Writes rotating logs to ~/.local/share/bt7274/logs/bt7274.log (5 MB max, 3 backups).
+Writes rotating logs to ~/.local/share/hexvert/logs/hexvert.log (5 MB max, 3 backups).
 Ensures safe directory creation, clean formatting, and proper flush/cleanup on shutdown.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from core.paths import get_logs_dir
 
 _LOG_DIR = get_logs_dir()
 
-_LOG_FILE = _LOG_DIR / "bt7274.log"
+_LOG_FILE = _LOG_DIR / "hexvert.log"
 _MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 _BACKUP_COUNT = 3
 
@@ -26,7 +26,7 @@ _FILE_HANDLER: Optional[RotatingFileHandler] = None
 
 
 def get_log_dir() -> Path:
-    """Return the base directory for BT-7274 logs, creating it if needed."""
+    """Return the base directory for Hexvert logs, creating it if needed."""
     try:
         _LOG_DIR.mkdir(parents=True, exist_ok=True)
     except Exception as e:
@@ -34,8 +34,8 @@ def get_log_dir() -> Path:
     return _LOG_DIR
 
 
-def setup_session_logger(name: str = "bt7274", level: int = logging.INFO) -> logging.Logger:
-    """Configure or retrieve the rotating file logger for BT-7274."""
+def setup_session_logger(name: str = "hexvert", level: int = logging.INFO) -> logging.Logger:
+    """Configure or retrieve the rotating file logger for Hexvert."""
     global _INITIALIZED, _FILE_HANDLER
 
     log_dir = get_log_dir()
@@ -44,7 +44,7 @@ def setup_session_logger(name: str = "bt7274", level: int = logging.INFO) -> log
 
     if not _INITIALIZED:
         try:
-            log_path = log_dir / "bt7274.log"
+            log_path = log_dir / "hexvert.log"
             _FILE_HANDLER = RotatingFileHandler(
                 str(log_path),
                 maxBytes=_MAX_BYTES,
@@ -67,7 +67,7 @@ def setup_session_logger(name: str = "bt7274", level: int = logging.INFO) -> log
 
             _INITIALIZED = True
             logger.info("═" * 60)
-            logger.info("BT-7274 MARK LV Session Logger Initialized. Logfile: %s", log_path)
+            logger.info("Hexvert Session Logger Initialized. Logfile: %s", log_path)
             logger.info("═" * 60)
         except Exception as e:
             print(f"[SessionLogger] ⚠️ Failed setting up rotating file handler: {e}")

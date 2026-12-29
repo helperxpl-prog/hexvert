@@ -1,12 +1,12 @@
 """
-core/gui_pilot.py — Closed-Loop Visual Computer Use Engine ("Tactical GUI Pilot").
+core/gui_pilot.py — Closed-Loop Visual Computer Use Engine .
 
 Implements an explicit Observe -> Plan -> Safety Gate -> Act -> Verify loop:
   - Observes desktop frame + active-window accessibility snapshot
   - Evaluates every proposed step against Kill Switch & max-step budget
   - Supports `dry_run=True` preview mode (zero real mouse/keyboard actions)
   - Verifies post-action visual change using a lightweight frame digest so
-    BT-7274 knows whether a click/keypress actually changed the screen
+    Hexvert knows whether a click/keypress actually changed the screen
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 from core.kill_switch import KillSwitch, get_kill_switch
 
-log = logging.getLogger("bt7274.gui_pilot")
+log = logging.getLogger("hexvert.gui_pilot")
 
 
 @dataclass(frozen=True)
@@ -78,8 +78,9 @@ class GuiPilot:
 
     def _default_observer(self) -> tuple[Optional[bytes], str]:
         try:
-            from core.screen_context import capture_active_window_jpeg, get_accessibility_snapshot
-            img = capture_active_window_jpeg()
+            from core.screen_context import capture_visual_context_bytes, get_accessibility_snapshot
+            picture = capture_visual_context_bytes()
+            img = picture[0] if picture else None
             a11y = get_accessibility_snapshot()
             return img, str(a11y or "")
         except Exception:

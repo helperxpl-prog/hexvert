@@ -1,5 +1,5 @@
 """
-tests/test_master_upgrade.py — End-to-end tests for BT-7274 Master Architecture Upgrade:
+tests/test_master_upgrade.py — End-to-end tests for Hexvert Master Architecture Upgrade:
 - Seamless Structured Long-Term Memory & Continuity Engine (SQLite WAL + FTS5, v1->v2 migration, secret filter, in-place merge/contradiction overwrite, negative rules, two-stage recall)
 - Zero Session Switcher clutter in HUD UI
 - Adaptive Intent Router (5 modes, tool filtering, syntax self-check, vision resilience)
@@ -12,14 +12,13 @@ import os
 import sqlite3
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("BT_DISABLE_BG_METRICS", "1")
+os.environ.setdefault("HEXVERT_DISABLE_BG_METRICS", "1")
 
 
 class TestMemoryEngine(unittest.TestCase):
@@ -45,8 +44,8 @@ class TestMemoryEngine(unittest.TestCase):
         self.assertEqual(rec.memory_id, "topics/quantum_mechanics")
 
         ok = eng1.append_recent_context(
-            "Worked on fixing cv2 packaging in bt-7274",
-            topic="bt-7274",
+            "Worked on fixing cv2 packaging in hexvert",
+            topic="hexvert",
             app_context="VS Code",
         )
         self.assertTrue(ok)
@@ -125,7 +124,7 @@ class TestMemoryEngine(unittest.TestCase):
         )
         conn.execute(
             "INSERT INTO memories(category, topic_key, content, confidence, pinned, source_session_id, created_at, updated_at) "
-            "VALUES ('project', 'bt_7274', 'Building BT-7274 desktop assistant', 0.9, 0, 1, ?, ?)",
+            "VALUES ('project', 'hexvert', 'Building Hexvert desktop assistant', 0.9, 0, 1, ?, ?)",
             (now, now),
         )
         conn.execute(
@@ -153,9 +152,9 @@ class TestMemoryEngine(unittest.TestCase):
         self.assertIsNotNone(prof)
         self.assertIn("Python and Rust", prof.content)
         self.assertNotIn("AIza", prof.content)
-        proj = eng.search_memories("BT-7274")
+        proj = eng.search_memories("Hexvert")
         self.assertEqual(len(proj), 1)
-        self.assertEqual(proj[0].memory_id, "projects/bt_7274")
+        self.assertEqual(proj[0].memory_id, "projects/hexvert")
 
         # Secret message dropped, valid message moved to recent_context
         recent = eng.get_recent_context(limit=10)
@@ -204,7 +203,7 @@ class TestMemoryEngine(unittest.TestCase):
         r_list = eng.handle_memory_command("What do you remember about me?")
         self.assertIn("concise", r_list.lower())
 
-        eng.append_recent_context("Pilot prefers concise answers in chat", topic="style")
+        eng.append_recent_context("User prefers concise answers in chat", topic="style")
         r_fgt = eng.handle_memory_command("Forget about concise answers")
         self.assertIn("Forgotten", r_fgt)
         self.assertIn("do-not-repeat rule", r_fgt)
@@ -224,16 +223,16 @@ class TestMemoryEngine(unittest.TestCase):
 
         # Natural turn consolidation + two-stage selective recall
         eng.consolidate_turn(
-            "My name is Jack and I'm building bt-7274 using Python. I use Neovim.",
-            "Ready to help with BT-7274.",
-            active_ctx="VS Code - bt-7274",
+            "My name is Jack and I'm building hexvert using Python. I use Neovim.",
+            "Ready to help with Hexvert.",
+            active_ctx="VS Code - hexvert",
         )
         eng.upsert_memory("topics/cooking", "Favorite recipe: pasta carbonara")
         eng.upsert_memory("projects/parser", "AST parser handles Python expressions")
 
         sys_p = eng.recall_for_prompt(
             user_query="parser AST bug",
-            active_ctx="bt-7274",
+            active_ctx="hexvert",
             base_system_prompt="BASE",
             total_token_budget=1536,
             max_topic_matches=2,
@@ -282,7 +281,7 @@ class TestIntentRouterAndCaptureGuards(unittest.TestCase):
         self.assertEqual(classify_intent("Check my steps on this physics integral homework").mode, MODE_STUDY)
         self.assertEqual(classify_intent("Run systemctl status on bash terminal").mode, MODE_TERMINAL)
         self.assertEqual(classify_intent("Create a 6-slide pptx presentation report").mode, MODE_DOCS)
-        self.assertEqual(classify_intent("Good morning BT").mode, MODE_GENERAL)
+        self.assertEqual(classify_intent("Good morning Hexvert").mode, MODE_GENERAL)
 
         decls = [{"name": "code_helper"}, {"name": "create_pptx"}, {"name": "weather_report"}]
         coding_tools = filter_tools_for_mode(decls, MODE_CODING)
@@ -383,15 +382,23 @@ class TestZeroPopupSafeTypingAndKillSwitch(unittest.TestCase):
         hidden: list[bool] = []
         restored: list[bool] = []
 
-        bt_win = ActiveWindowInfo(title="SRS // BT-7274", pid=os.getpid())
+        hexvert_win = ActiveWindowInfo(title="Hexvert", pid=os.getpid())
         ext_win = ActiveWindowInfo(title="editor.py - VS Code", app_name="code", pid=os.getpid() + 555)
-        state = {"win": bt_win}
+        state = {"win": hexvert_win}
 
         fake_adapter = mock.Mock()
         fake_adapter.get_typing_diagnostics.return_value = {"ready": True, "backend": "mock", "message": "ok", "setup_hint": ""}
         fake_adapter.get_active_window.side_effect = lambda: state["win"]
         fake_adapter.window_action.side_effect = lambda act, tgt: state.__setitem__("win", ext_win)
-        fake_adapter.type_char.side_effect = lambda ch: (typed.append(ch), ActionResult(True, "ok"))[1]
+
+        def type_char(ch):
+            typed.append(ch)
+            if len(typed) == 5:
+                for now in (100.0, 100.08):
+                    with mock.patch("core.kill_switch.time.perf_counter", return_value=now):
+                        ks.notify_escape_press()
+            return ActionResult(True, "ok")
+        fake_adapter.type_char.side_effect = type_char
         fake_adapter.release_modifiers.side_effect = lambda: (released.append(True), ActionResult(True, "ok"))[1]
         fake_adapter.set_clipboard_text.side_effect = AssertionError("Clipboard must never be touched!")
 
@@ -399,20 +406,12 @@ class TestZeroPopupSafeTypingAndKillSwitch(unittest.TestCase):
         logs: list[str] = []
         ks.register_log_callback(logs.append)
 
-        def _fire_esc():
-            time.sleep(0.24)
-            ks.notify_escape_press()
-            time.sleep(0.08)
-            ks.notify_escape_press()
-
-        t = threading.Thread(target=_fire_esc, daemon=True)
         with mock.patch("core.cross_app_bridge.get_platform_adapter", return_value=fake_adapter), \
              mock.patch("core.cross_app_bridge.get_kill_switch", return_value=ks), \
              mock.patch("core.live_typer.get_platform_adapter", return_value=fake_adapter), \
              mock.patch("core.platform.get_platform_adapter", return_value=fake_adapter), \
              mock.patch("core.context_router.get_last_external_context", return_value={"app_name": "code", "title": ext_win.title}), \
              mock.patch.object(ks, "start_listener", return_value="mock"):
-            t.start()
             res = type_into_active_app(
                 "x = 1\n" * 60,
                 allow_execute=False,
@@ -421,13 +420,12 @@ class TestZeroPopupSafeTypingAndKillSwitch(unittest.TestCase):
                 on_hide_hud=lambda: hidden.append(True),
                 on_restore_hud=lambda: restored.append(True),
             )
-            t.join(timeout=1.0)
 
         self.assertEqual(hidden, [True])
         self.assertEqual(restored, [True])
         self.assertEqual(res["status"], "aborted")
         self.assertEqual(res["message"], "Typing stopped (Esc x2)")
-        self.assertTrue(0 < res["chars_typed"] < res["total_chars"])
+        self.assertEqual((res["chars_typed"], len(typed)), (5, 5))
         self.assertTrue(released)
         self.assertTrue(any("Typing stopped (Esc x2)" in m for m in logs))
 

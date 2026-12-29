@@ -23,26 +23,22 @@ Failover guarantees:
     and tool/plugin declarations across every fallback call.
   - Attaches `thinking_config` ONLY to models that support it (`gemini-helium`).
   - Logs model switches and cooldowns ONLY to the internal debug logger
-    (`bt7274.gemini`) — zero stdout prints, UI warnings, or spoken apologies.
+    (`hexvert.gemini`) — zero stdout prints, UI warnings, or spoken apologies.
 """
 from __future__ import annotations
 
 import asyncio
 import copy
-import json
 import logging
 import re
-import sys
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
-from core.paths import get_api_keys_path, get_project_root
 
-log = logging.getLogger("bt7274.gemini")
+log = logging.getLogger("hexvert.gemini")
 
-_BASE = get_project_root()
-_KEY_FILE = get_api_keys_path()
 
 # Tier constants (preserved for existing plugins/actions)
 FAST = "fast"
@@ -79,27 +75,8 @@ THINKING_CONFIG_SUPPORTED_MODELS: frozenset[str] = frozenset({GEMINI_PRIMARY_MOD
 DEFAULT_THINKING_LEVEL = "LOW"
 
 # Ladders used by legacy one-shot `call(..., tier=...)` callers
-_LADDERS: dict[str, tuple[str, ...]] = {
-    FAST: GEMINI_MODEL_CHAIN,
-    SMART: GEMINI_MODEL_CHAIN,
-    SEARCH: GEMINI_MODEL_CHAIN,
-}
 
 # Kept for backwards-compatibility if any caller references LIVE
-_LIVE_FALLBACK = "models/gemini-3.1-flash-live-preview"
-_LIVE_SLOTS = threading.BoundedSemaphore(3)
-_LIVE_SLOT_WAIT = 3.0
-
-_ONE_SHOT_SYSTEM = (
-    "You are a data-processing function, not an assistant and not in a "
-    "conversation. There is no person listening to you. Produce exactly the "
-    "output the request asks for and nothing else: no greeting, no "
-    "acknowledgement, no 'Understood', no explanation, no closing remark, no "
-    "restating of the question. If the request asks for JSON, emit only the "
-    "JSON. If it asks for code, emit only the code. If it asks for one word, "
-    "emit that one word. Preserve the exact spelling, punctuation, capitals "
-    "and whitespace of anything you are asked to copy or return."
-)
 
 # Minimum API deadline accepted by Google GenAI SDK is 10s
 DEFAULT_TIMEOUT_MS = 10_000
@@ -109,14 +86,12 @@ MIN_TIMEOUT_MS = 10_000
 DEFAULT_COOLDOWN_SECONDS = 60.0
 MIN_COOLDOWN_SECONDS = 1.0
 MAX_COOLDOWN_SECONDS = 600.0
-_COOLDOWN_SECONDS = DEFAULT_COOLDOWN_SECONDS  # legacy alias
 
 _RETRY_AFTER_RE = re.compile(
     r"(?:retry[-_\s]?after|retrydelay|retry\s+in)[\"'=:\s]+(\d+(?:\.\d+)?)\s*(s|sec|secs|second|seconds)?",
     re.IGNORECASE,
 )
 
-_key_lock = threading.Lock()
 _cached_key: Optional[str] = None
 
 # In-memory cooldown map: model_name -> time.monotonic() expiry timestamp
@@ -403,161 +378,29 @@ def response_has_content(resp: Any) -> bool:
 # ── API Key & Client Factory ─────────────────────────────────────────────────
 
 def invalidate_cache() -> None:
-    """Clear the cached Gemini key so updated credentials take effect immediately."""
+    """The user has entered another key."""
     global _cached_key
-    with _key_lock:
-        _cached_key = None
+    _cached_key = None
 
 
 def api_key(refresh: bool = False) -> str:
-    """The Gemini key from secrets store / api_keys.json / env. Cached; never raises."""
+    """The key, or "". Remembered, because reading the secrets store takes a moment."""
     global _cached_key
-    with _key_lock:
-        if _cached_key is not None and not refresh:
-            return _cached_key
-        try:
-            from memory.config_manager import get_gemini_key
-            _cached_key = str(get_gemini_key() or "").strip()
-        except Exception:
-            try:
-                data = json.loads(_KEY_FILE.read_text(encoding="utf-8"))
-                _cached_key = str(data.get("gemini_api_key") or "").strip()
-            except Exception:
-                _cached_key = ""
-        return _cached_key
+    key = None if refresh else _cached_key
+    if key is None:
+        from memory.config_manager import get_gemini_key
+        key = _cached_key = get_gemini_key() or ""
+    return key
 
 
-def client(timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = ""):
-    """A configured genai.Client with an explicit deadline."""
+def client(timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "") -> Any:
     from core.ai_router import import_google_genai
-    genai, gtypes = import_google_genai()
+    genai, types = import_google_genai()
+    chosen = key or api_key()
+    if not chosen:
+        raise RuntimeError("There is no Gemini key in the settings.")
+    return genai.Client(api_key=chosen, http_options=types.HttpOptions(timeout=max(MIN_TIMEOUT_MS, int(timeout_ms))))
 
-    key = key or api_key()
-    if not key:
-        raise RuntimeError("no Gemini API key is configured")
-    return genai.Client(
-        api_key=key,
-        http_options=gtypes.HttpOptions(timeout=max(MIN_TIMEOUT_MS, int(timeout_ms))),
-    )
-
-
-class _Reply:
-    """Minimal `.text` wrapper for router fallback responses."""
-
-    __slots__ = ("text",)
-
-    def __init__(self, text: str):
-        self.text = text
-
-
-def _live_model() -> str:
-    return getattr(sys.modules.get("main"), "LIVE_MODEL", None) or _LIVE_FALLBACK
-
-
-def _to_live_parts(contents: Any) -> list[dict[str, Any]]:
-    import base64
-
-    items = contents if isinstance(contents, (list, tuple)) else [contents]
-    parts: list[dict[str, Any]] = []
-    for item in items:
-        if isinstance(item, str):
-            parts.append({"text": item})
-            continue
-        blob = getattr(item, "inline_data", None)
-        if blob is not None:
-            data = getattr(blob, "data", None)
-            mime = getattr(blob, "mime_type", None) or "application/octet-stream"
-            if isinstance(data, bytes):
-                data = base64.b64encode(data).decode("ascii")
-            parts.append({"inline_data": {"mime_type": mime, "data": data}})
-            continue
-        txt = getattr(item, "text", None)
-        if txt:
-            parts.append({"text": txt})
-            continue
-        if isinstance(item, dict):
-            parts.append(item)
-    return parts
-
-
-async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> str:
-    from core.ai_router import import_google_genai
-    genai, gtypes = import_google_genai()
-
-    cl = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
-    kwargs = {
-        "response_modalities": ["AUDIO"],
-        "output_audio_transcription": {},
-        "system_instruction": _ONE_SHOT_SYSTEM + (f"\n\n{system}" if system else ""),
-    }
-
-    cm = cl.aio.live.connect(
-        model=_live_model(),
-        config=gtypes.LiveConnectConfig(**kwargs),
-    )
-    session = await asyncio.wait_for(cm.__aenter__(), 30)
-    try:
-        await session.send_client_content(
-            turns={"role": "user", "parts": parts}, turn_complete=True
-        )
-        chunks: list[str] = []
-
-        async def drain():
-            async for resp in session.receive():
-                sc = getattr(resp, "server_content", None)
-                if sc and sc.output_transcription and sc.output_transcription.text:
-                    chunks.append(sc.output_transcription.text)
-
-        await asyncio.wait_for(drain(), timeout=timeout_s)
-        try:
-            await asyncio.wait_for(drain(), timeout=1.5)
-        except asyncio.TimeoutError:
-            pass
-        return "".join(chunks).strip()
-    finally:
-        try:
-            await cm.__aexit__(None, None, None)
-        except Exception:
-            pass
-
-
-def _live_call(contents: Any, config: Any, timeout_ms: int, key: str):
-    system = ""
-    if config is not None:
-        system = getattr(config, "system_instruction", None) or (
-            config.get("system_instruction") if isinstance(config, dict) else ""
-        ) or ""
-
-    parts = _to_live_parts(contents)
-    if not parts:
-        return None
-
-    if not _LIVE_SLOTS.acquire(timeout=_LIVE_SLOT_WAIT):
-        raise RuntimeError("no free Live slot")
-
-    box: dict[str, Any] = {}
-
-    def runner():
-        try:
-            box["text"] = asyncio.run(
-                _live_turn(parts, str(system), key, max(10.0, timeout_ms / 1000.0))
-            )
-        except BaseException as exc:  # noqa: BLE001
-            box["error"] = exc
-
-    try:
-        th = threading.Thread(target=runner, daemon=True, name="gemini-live-oneshot")
-        th.start()
-        th.join(timeout=max(15.0, timeout_ms / 1000.0 + 20.0))
-    finally:
-        _LIVE_SLOTS.release()
-    if "error" in box:
-        raise box["error"]
-    reply_text = box.get("text")
-    return _Reply(reply_text) if reply_text else None
-
-
-# ── Unified Silent Failover Generation ───────────────────────────────────────
 
 def generate_with_failover(
     contents: Any,
@@ -582,16 +425,12 @@ def generate_with_failover(
     resolved_types = gtypes
 
     if cl is None:
-        resolved_key = key or api_key()
-        if not resolved_key:
+        if not (key or api_key()):
             log.debug("Gemini skipped: no API key configured")
             return None
         from core.ai_router import import_google_genai
-        _genai, resolved_types = import_google_genai()
-        cl = _genai.Client(
-            api_key=resolved_key,
-            http_options=resolved_types.HttpOptions(timeout=max(MIN_TIMEOUT_MS, int(timeout_ms))),
-        )
+        _, resolved_types = import_google_genai()
+        cl = client(timeout_ms, key)
 
     for idx, model in enumerate(chain):
         try:
@@ -625,103 +464,45 @@ def generate_with_failover(
     return None
 
 
-def call(
-    contents: Any,
-    tier: str = FAST,
-    config: Any = None,
-    timeout_ms: int = DEFAULT_TIMEOUT_MS,
-    key: str = "",
-):
-    """Run one generation across the `gemini-helium` priority chain.
+def _other_provider(contents: Any, config: Any, timeout_ms: int) -> str:
+    """Without a Gemini key, the provider chosen in the settings answers. '' if there is none."""
+    from core.ai_router import get_ai_router
+    router = get_ai_router()
+    if router.active_config().get("provider") == "gemini":
+        return ""
+    words, pictures = [], []
+    for item in contents if isinstance(contents, (list, tuple)) else [contents]:
+        blob = getattr(item, "inline_data", None)
+        if blob is not None:
+            pictures.append((blob.data, blob.mime_type or "image/jpeg"))
+        else:
+            words.append(item if isinstance(item, str) else str(getattr(item, "text", None) or ""))
+    rules = config.get("system_instruction") if isinstance(config, dict) else getattr(config, "system_instruction", None)
+    return router.generate_text("\n".join(filter(None, words)) or "Describe this.", system=str(rules or ""), images=pictures or None,
+                                timeout=max(15.0, timeout_ms / 1000)) or ""
 
-    Preserves the legacy `(contents, tier, config, timeout_ms, key)` signature
-    so every existing plugin and action continues working unchanged.
-    """
-    preferred: Optional[str] = None
-    if tier not in _LADDERS and tier != LIVE:
-        preferred = str(tier).strip()
 
-    resolved_key = key or api_key()
-    if not resolved_key:
+def call(contents: Any, tier: str = FAST, config: Any = None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "") -> Any:
+    """One answer, or None. `tier` is FAST, SMART, SEARCH or the name of a model.
+
+    SEARCH needs Google's own search and is therefore never given to another provider."""
+    if not (key or api_key()):
         if tier != SEARCH:
             try:
-                from core.ai_router import get_ai_router
-                router = get_ai_router()
-                cfg = router.active_config()
-                if cfg.get("provider") != "gemini":
-                    parts = _to_live_parts(contents)
-                    prompts = [p["text"] for p in parts if isinstance(p, dict) and p.get("text")]
-                    imgs = []
-                    import base64 as _b64
-                    for p in parts:
-                        if isinstance(p, dict) and "inline_data" in p:
-                            ind = p["inline_data"]
-                            raw_d = ind.get("data", "")
-                            raw_b = _b64.b64decode(raw_d) if isinstance(raw_d, str) else raw_d
-                            imgs.append((raw_b, ind.get("mime_type", "image/jpeg")))
-                    system = ""
-                    if config is not None:
-                        system = getattr(config, "system_instruction", None) or (
-                            config.get("system_instruction") if isinstance(config, dict) else ""
-                        ) or ""
-                    ans = router.generate_text(
-                        "\n".join(prompts) or "Describe or answer.",
-                        system=str(system),
-                        images=imgs or None,
-                        timeout=max(15.0, timeout_ms / 1000.0),
-                    )
-                    if ans:
-                        return _Reply(ans)
-            except Exception as exc:
-                log.debug("Gemini->Router fallback error: %s", exc)
-        log.debug("Gemini skipped: no API key configured")
+                answer = _other_provider(contents, config, timeout_ms)
+                if answer:
+                    return SimpleNamespace(text=answer)
+            except Exception as exc:            # any provider, any error
+                log.debug("The other provider gave no answer: %s", exc)
         return None
-
-    return generate_with_failover(
-        contents,
-        config=config,
-        preferred_model=preferred,
-        timeout_ms=timeout_ms,
-        key=resolved_key,
-    )
+    return generate_with_failover(contents, config=config, preferred_model=None if tier in (FAST, SMART, SEARCH, LIVE) else str(tier).strip(),
+                                  timeout_ms=timeout_ms, key=key)
 
 
-def text(
-    contents: Any,
-    tier: str = FAST,
-    config: Any = None,
-    timeout_ms: int = DEFAULT_TIMEOUT_MS,
-    key: str = "",
-    default: str = "",
-) -> str:
-    """`call`, reduced to reply text. Returns `default` when every model failed."""
-    resp = call(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
-    if resp is None:
-        return default
-    return (getattr(resp, "text", None) or "").strip() or default
-
-
-def as_json(
-    contents: Any,
-    tier: str = FAST,
-    config: Any = None,
-    timeout_ms: int = DEFAULT_TIMEOUT_MS,
-    key: str = "",
-    default: Any = None,
-):
-    """`text`, parsed as JSON, tolerating markdown fences and surrounding prose."""
-    raw = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
-    if not raw:
-        return default
-    if "{" in raw and "}" in raw:
-        raw = raw[raw.find("{"): raw.rfind("}") + 1]
-    elif "[" in raw and "]" in raw:
-        raw = raw[raw.find("["): raw.rfind("]") + 1]
-    try:
-        return json.loads(raw)
-    except Exception as exc:
-        log.debug("Gemini JSON parse failed: %s", exc)
-        return default
+def text(contents: Any, tier: str = FAST, config: Any = None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default: str = "") -> str:
+    """Only the words of `call`; `default` when there is no answer."""
+    answer = getattr(call(contents, tier, config, timeout_ms, key), "text", None)
+    return (answer or "").strip() or default
 
 
 __all__ = [
@@ -739,7 +520,6 @@ __all__ = [
     "SMART",
     "THINKING_CONFIG_SUPPORTED_MODELS",
     "api_key",
-    "as_json",
     "build_gemini_config_for_model",
     "call",
     "clear_model_cooldowns",

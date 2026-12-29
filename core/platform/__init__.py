@@ -1,5 +1,5 @@
 """
-core/platform/__init__.py — Cross-platform OS adapter factory for BT-7274.
+core/platform/__init__.py — Cross-platform OS adapter factory for Hexvert.
 """
 from __future__ import annotations
 

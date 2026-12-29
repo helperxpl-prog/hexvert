@@ -2,7 +2,7 @@
 core/chat_history.py — Local Chat Search, Markdown Export & Safe Session Clear.
 
 Clearing the active chat view NEVER touches saved tasks, notes, memories,
-or Titan settings.
+or unit settings.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def search_chat_lines(lines: Sequence[str], query: str) -> list[tuple[int, str]]
     return [(i, ln) for i, ln in enumerate(lines) if q in str(ln).lower()]
 
 
-def export_chat_markdown(lines: Sequence[str], output_path: Path | str, *, title: str = "BT-7274 Session") -> Path:
+def export_chat_markdown(lines: Sequence[str], output_path: Path | str, *, title: str = "Hexvert Session") -> Path:
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     body = [

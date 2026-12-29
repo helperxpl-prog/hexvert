@@ -1,7 +1,7 @@
 """
 core/persona_beats.py — Single-source-of-truth persona instruction, grounded
 self-explanation beats, conversational bridge phrases, and intent helpers
-for BT-7274.
+for Hexvert.
 
 Consumed by BOTH the Gemini Live API session and the text/fallback router
 pipeline (`gemini-helium` -> `gemini-3.5-flash-lite` -> `gemini-3.8-flash`)
@@ -27,7 +27,7 @@ ACTION_FIRST_TOOL_RULE = (
     "boost (`toggle_cpu_boost` — NEVER use KRunner or type 'boost on/off'), controlling "
     "windows (`window_control`), managing browser tabs (`browser_control`), controlling "
     "media playback (`media_control`), sending Vesktop messages "
-    "(`vesktop_messenger`), or running `bt_tactical_suite`—immediately invoke the "
+    "(`vesktop_messenger`), or running `desktop_suite`—immediately invoke the "
     "matching tool instead of just saying you will do it or answering with "
     "architecture notes. Call the tool first, then confirm concisely."
 )
@@ -41,7 +41,7 @@ BREVITY_SYSTEM_RULE = (
     "- Technical, library, architecture, or \"how/why\" questions (and any live Q&A "
     "interruption): respond directly in 3–6 clear spoken sentences, naming verified "
     "libraries/APIs from `[VERIFIED SELF-KNOWLEDGE]` and why they work that way.\n"
-    "- Study / learning explanations (especially on Northstar): use **easy, simple words "
+    "- Study / learning explanations (especially on Quill): use **easy, simple words "
     "first** — plain-English intuition + relatable analogy + tiny worked example + exact "
     "term/formula grounded in the **latest textbook/edition** from `[SILENT WEB CONTEXT]` "
     "when available (never invent edition numbers).\n"
@@ -57,10 +57,10 @@ GROUNDED_CAPABILITIES_BLOCK = (
     "- Gemini Live voice with automatic gemini-helium fallback routing "
     "(gemini-3.5-flash-lite and gemini-3.8-flash)\n"
     "- Palm-normalized single-hand gesture control\n"
-    "- Pilot Lock local face recognition\n"
+    "- Owner Lock local face recognition\n"
     "- Active-window awareness\n"
     "- Built-in automation plugins: vesktop_messenger, window_control, "
-    "browser_tab_control, media_control, and bt_tactical_suite"
+    "browser_tab_control, media_control, and desktop_suite"
 )
 
 SPOKEN_FIRST_RULE = (
@@ -91,7 +91,7 @@ DOMAIN_CONTEXT_RULE = (
     "[DOMAIN DISAMBIGUATION]\n"
     "Terms in this app such as 'diagnosis', 'eyes'/'optics', 'burn', 'thermal', "
     "'stress-test', 'pulse', 'symptom', 'crash', 'health', and 'recovery' refer to "
-    "software, hardware, UI, or Titan chassis topics — not human medicine. "
+    "software, hardware, UI, or unit topics — not human medicine. "
     "Never prepend a medical disclaimer to coding, desktop, gaming, study, or "
     "hardware replies; include appropriate caution only when the user actually "
     "asks about human health, symptoms, or medical treatment."
@@ -121,12 +121,12 @@ REASONING_AND_EXECUTION_RULE = (
 
 def build_unified_persona_instruction(
     *,
-    assistant_name: str = "BT-7274",
+    assistant_name: str = "Hexvert",
     user_name: str = "",
     for_live: bool = True,
 ) -> str:
     """Build the unified natural persona rules shared by Live and text/fallback."""
-    name = (assistant_name or "BT-7274").strip()
+    name = (assistant_name or "Hexvert").strip()
     user = (user_name or "").strip()
     addr_note = (
         f"Address the user as '{user}' naturally when appropriate."
@@ -154,10 +154,10 @@ def build_unified_persona_instruction(
 
 # Grounded multi-beat walkthrough delivered on one-shot self-intro requests.
 SELF_INTRO_BEATS: tuple[str, ...] = (
-    "I'm BT-7274, a local desktop assistant running natively on Linux and Windows for OS automation.",
+    "I'm Hexvert, a local desktop assistant running natively on Linux and Windows for OS automation.",
     "Voice runs through Gemini Live, backed by automatic gemini-helium routing with silent fallback to Flash-Lite and Flash if a quota hits.",
-    "For hands-free control, I track a single hand with palm-normalized gestures, and Pilot Lock uses local face recognition to verify who's at the desk.",
-    "I also read active-window context when you refer to what's on screen, and tie into five core plugins: vesktop_messenger, window_control, browser_tab_control, media_control, and bt_tactical_suite.",
+    "For hands-free control, I track a single hand with palm-normalized gestures, and Owner Lock uses local face recognition to verify who's at the desk.",
+    "I also read active-window context when you refer to what's on screen, and tie into five core plugins: vesktop_messenger, window_control, browser_tab_control, media_control, and desktop_suite.",
     "Go ahead and interrupt anytime—I'll answer first, then pick back up right where I left off.",
 )
 
@@ -237,7 +237,7 @@ def is_cancel_intent(text: str) -> bool:
         return False
     if norm in CANCEL_PHRASES:
         return True
-    # Allow brief conversational wrappers like "okay stop", "bt cancel", "just skip it"
+    # Allow brief conversational wrappers like "okay stop", "hexvert cancel", "just skip it"
     words = norm.split()
     if len(words) <= 4:
         for phrase in CANCEL_PHRASES:

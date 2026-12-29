@@ -1,5 +1,5 @@
 """
-core/qol/cpu_boost.py — Cross-platform CPU Boost / Turbo toggle for BT-7274.
+core/qol/cpu_boost.py — Cross-platform CPU Boost / Turbo toggle for Hexvert.
 
 Supports:
   - Linux: AMD/generic `/sys/devices/system/cpu/cpufreq/boost` (1=on, 0=off) and
@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-log = logging.getLogger("bt7274.qol.cpu_boost")
+log = logging.getLogger("hexvert.qol.cpu_boost")
 
 LINUX_AMD_BOOST_PATH = Path("/sys/devices/system/cpu/cpufreq/boost")
 LINUX_INTEL_NO_TURBO_PATH = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")

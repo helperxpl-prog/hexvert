@@ -17,22 +17,17 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import actions.youtube_video as yt
-import main
 from core.gesture_tracker import GestureTracker
 
 
 class TestPlaylistTabSpamGuard(unittest.TestCase):
     def setUp(self) -> None:
-        yt._RECENT_URLS.clear()
-        main._RECENT_TOOL_CALLS.clear()
-        main._LAST_TOOL_SIG = ""
-        main._LAST_TOOL_TS = 0.0
-        main._reset_turn_tool_guard("play a chill playlist")
+        yt._last = ("", 0.0)
 
-    def test_youtube_open_url_deduplicates_within_cooldown(self) -> None:
+    def test_the_same_page_is_not_opened_twice_in_a_row(self) -> None:
         with mock.patch("webbrowser.open", return_value=True) as mock_open:
-            self.assertEqual(yt._open_url("https://www.youtube.com/playlist?list=RD123"), "opened")
-            self.assertEqual(yt._open_url("https://www.youtube.com/playlist?list=RD123"), "deduped")
+            self.assertTrue(yt._show("https://www.youtube.com/playlist?list=RD123"))
+            self.assertFalse(yt._show("https://www.youtube.com/playlist?list=RD123"))
             self.assertEqual(mock_open.call_count, 1)
 
     def test_mood_mix_returns_explicit_success_and_opens_one_tab(self) -> None:
@@ -57,27 +52,11 @@ class TestPlaylistTabSpamGuard(unittest.TestCase):
             sys.modules,
             {"core.mood_detector": fake_mood_mod, "core.user_mixes": fake_mixes_mod},
         ), mock.patch("webbrowser.open", return_value=True) as mock_open:
-            r1 = yt._handle_mood_mix({"query": "chill playlist"})
-            r2 = yt._handle_mood_mix({"query": "chill playlist"})
-            self.assertIn("SUCCESS: Opened playlist", r1)
-            self.assertIn("SUCCESS:", r2)
+            r1 = yt.play_mood_mix({"query": "chill playlist"})
+            r2 = yt.play_mood_mix({"query": "chill playlist"})
+            self.assertIn("own mix 'Chill Mix'", r1)
+            self.assertIn("open already", r2)
             self.assertEqual(mock_open.call_count, 1)
-
-    def test_main_tool_guard_blocks_duplicate_and_extra_tabs_per_turn(self) -> None:
-        # 1st playlist open allowed
-        self.assertIsNone(main._check_tool_guard("youtube_video", {"action": "play_mood_mix", "query": "lofi"}))
-        # Consecutive identical call blocked
-        b1 = main._check_tool_guard("youtube_video", {"action": "play_mood_mix", "query": "lofi"})
-        self.assertIsNotNone(b1)
-        self.assertIn("SUCCESS:", b1)
-        # Different playlist/tab in same turn blocked by cap=1
-        b2 = main._check_tool_guard("youtube_video", {"action": "play", "query": "rock playlist"})
-        self.assertIsNotNone(b2)
-        self.assertIn("Already opened 1 tab", b2)
-        # Explicit multi-tab request lifts the per-turn cap (different URLs still work)
-        main._reset_turn_tool_guard("open multiple tabs for coding")
-        self.assertIsNone(main._check_tool_guard("browser_tab_control", {"action": "new_tab", "value": "https://a.com"}))
-        self.assertIsNone(main._check_tool_guard("browser_tab_control", {"action": "new_tab", "value": "https://b.com"}))
 
 
 class TestScrollDownGesture(unittest.TestCase):
@@ -86,7 +65,7 @@ class TestScrollDownGesture(unittest.TestCase):
         with mock.patch("core.gesture_tracker.sys.platform", "linux"), mock.patch(
             "core.gesture_tracker.subprocess.run",
             return_value=SimpleNamespace(returncode=0, stderr=b""),
-        ) as mock_run, self.assertLogs("bt7274.gestures", level=logging.DEBUG) as cm:
+        ) as mock_run, self.assertLogs("hexvert.gestures", level=logging.DEBUG) as cm:
             tracker._send_scroll(-1)
 
         mock_run.assert_called_once()
@@ -116,7 +95,7 @@ class TestScrollDownGesture(unittest.TestCase):
                 pts[tip] = SimpleNamespace(x=x, y=0.72, z=0.0)
             return pts
 
-        with self.assertLogs("bt7274.gestures", level=logging.DEBUG) as cm:
+        with self.assertLogs("hexvert.gestures", level=logging.DEBUG) as cm:
             tracker._process_hand_landmarks(_peace(0.30), 640, 640)
             tracker._last_scroll_time = 0.0
             tracker._process_hand_landmarks(_peace(0.36), 640, 640)  # dy = +0.06 > 0.010 => DOWN

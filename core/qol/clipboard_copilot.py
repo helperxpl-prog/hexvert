@@ -1,12 +1,12 @@
 """
-core/qol/clipboard_copilot.py — One-shot Clipboard Copilot for BT-7274.
+core/qol/clipboard_copilot.py — One-shot Clipboard Copilot for Hexvert.
 
 Supports:
   - Configurable global hotkey on Windows (Win32) & Linux X11 via existing GlobalHotkeyManager
   - Honest KDE Plasma Wayland fallback exposing `--copilot-trigger` CLI hint (never fails silently)
   - Content classification (`traceback`, `code`, `command`, `plain_text`)
   - 12,000-character truncation guard with explicit notice
-  - Non-blocking worker-thread Gemini 3 Flash call via BT-7274's `AIRouter`
+  - Non-blocking worker-thread Gemini 3 Flash call via Hexvert's `AIRouter`
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from core.ai_router import AIRouter
 from core.hotkey import GlobalHotkeyManager
 from core.platform_adapter import get_session_type, read_clipboard_text, send_notification
 
-log = logging.getLogger("bt7274.qol.clipboard_copilot")
+log = logging.getLogger("hexvert.qol.clipboard_copilot")
 
 DEFAULT_COPILOT_HOTKEY = "Ctrl+Shift+B"
 MAX_CLIPBOARD_CHARS = 12_000
@@ -83,10 +83,10 @@ def truncate_clipboard(text: str, max_chars: int = MAX_CLIPBOARD_CHARS) -> tuple
 
 
 def _default_ai_analyze(kind: str, content: str) -> str:
-    """Single-shot Gemini 3 Flash analysis via BT-7274's AIRouter."""
+    """Single-shot Gemini 3 Flash analysis via Hexvert's AIRouter."""
     router = AIRouter()
     system_prompt = (
-        "You are BT-7274's Clipboard Copilot. Be concise and technical. "
+        "You are Hexvert's Clipboard Copilot. Be concise and technical. "
         "Return: (1) Root-cause or summary, (2) Fixed snippet (if applicable), "
         "(3) Brief explanation. Avoid filler and never duplicate characters."
     )
@@ -210,12 +210,12 @@ class ClipboardCopilot:
                         pass
                 else:
                     summary = (res.response[:180] if res.ok else res.error) or "Done."
-                    self._notify_fn(f"BT-7274 Copilot ({res.kind})", summary)
+                    self._notify_fn(f"Hexvert Copilot ({res.kind})", summary)
             finally:
                 with self._lock:
                     self._busy = False
 
-        threading.Thread(target=_worker, name="bt-clipboard-copilot", daemon=True).start()
+        threading.Thread(target=_worker, name="hexvert-clipboard-copilot", daemon=True).start()
         return True
 
 

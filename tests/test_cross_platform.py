@@ -9,7 +9,7 @@ import os
 import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("BT_DISABLE_BG_METRICS", "1")
+os.environ.setdefault("HEXVERT_DISABLE_BG_METRICS", "1")
 
 import platform as std_platform
 import stat
@@ -36,13 +36,13 @@ class TestPackageAndPathHygiene(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             if sys.platform == "win32":
                 env_key = "APPDATA"
-                expected_cfg = Path(tmp) / "BT-7274"
+                expected_cfg = Path(tmp) / "Hexvert"
             elif sys.platform == "darwin":
                 env_key = "HOME"
-                expected_cfg = Path(tmp) / "Library" / "Application Support" / "BT-7274"
+                expected_cfg = Path(tmp) / "Library" / "Application Support" / "Hexvert"
             else:
                 env_key = "XDG_CONFIG_HOME"
-                expected_cfg = Path(tmp) / "bt-7274"
+                expected_cfg = Path(tmp) / "hexvert"
 
             with mock.patch.dict(os.environ, {env_key: tmp}, clear=False), \
                  mock.patch.object(Path, "home", return_value=Path(tmp)):
@@ -221,7 +221,7 @@ class TestSecretsAndConfig(unittest.TestCase):
             clear=False,
         )
         self._env_patch.start()
-        cfg_dir = self._tmp_path / ("BT-7274" if sys.platform == "win32" else "bt-7274")
+        cfg_dir = self._tmp_path / ("Hexvert" if sys.platform == "win32" else "hexvert")
         cfg_dir.mkdir(parents=True, exist_ok=True)
         config_manager.CONFIG_DIR = cfg_dir
         config_manager.CONFIG_FILE = cfg_dir / "api_keys.json"
@@ -336,8 +336,8 @@ class TestAIRouter(unittest.TestCase):
         from core.ai_router import AIRouter
 
         chunks = [
-            json.dumps({"message": {"content": "Affirmative, "}, "done": False}).encode(),
-            json.dumps({"message": {"content": "Pilot."}, "done": False}).encode(),
+            json.dumps({"message": {"content": "Affir"}, "done": False}).encode(),
+            json.dumps({"message": {"content": "mative."}, "done": False}).encode(),
             json.dumps({
                 "message": {"content": "", "tool_calls": [{"function": {"name": "system_status", "arguments": {}}}]},
                 "done": True,
@@ -362,7 +362,7 @@ class TestAIRouter(unittest.TestCase):
             ))
 
         done = next(e for e in events if e.type == "done")
-        self.assertEqual(done.content, "Affirmative, Pilot.")
+        self.assertEqual(done.content, "Affirmative.")
         self.assertEqual(done.tool_calls[0]["function"]["name"], "system_status")
         sent_payload = post_mock.call_args.kwargs["json"]
         self.assertIn("images", sent_payload["messages"][-1])
@@ -418,7 +418,7 @@ class TestHotkeyProtocolsHealthAudio(unittest.TestCase):
             clear=False,
         )
         self._env_patch.start()
-        cfg_dir = Path(self._tmp.name) / ("BT-7274" if sys.platform == "win32" else "bt-7274")
+        cfg_dir = Path(self._tmp.name) / ("Hexvert" if sys.platform == "win32" else "hexvert")
         cfg_dir.mkdir(parents=True, exist_ok=True)
         config_manager.CONFIG_DIR = cfg_dir
         config_manager.CONFIG_FILE = cfg_dir / "api_keys.json"
@@ -555,14 +555,14 @@ class TestHotkeyProtocolsHealthAudio(unittest.TestCase):
         self.assertIn("OPTICS", tracker.format_report())
 
     def test_schema_sanitizer_and_api_key_normalization(self):
-        from core.action_loader import discover_actions, sanitize_tool_schema
+        from core.tool_host import clean_schema, load_actions
         from core import gemini
-        from memory.config_manager import _clean_api_key
+        from memory.config_manager import clean_key
 
-        self.assertEqual(_clean_api_key('  "AQ.Ab8TestKey123"\n '), "AQ.Ab8TestKey123")
+        self.assertEqual(clean_key('  "AQ.Ab8TestKey123"\n '), "AQ.Ab8TestKey123")
 
         raw = {"type": "OBJECT", "properties": {"rows": {"type": "ARRAY", "items": {"type": "ARRAY"}}}}
-        sanitized = sanitize_tool_schema(raw)
+        sanitized = clean_schema(raw)
         self.assertIn("items", sanitized["properties"]["rows"]["items"])
 
         # Ensure every active action schema passes strict ARRAY.items checks
@@ -575,8 +575,8 @@ class TestHotkeyProtocolsHealthAudio(unittest.TestCase):
                 return any(_has_missing_items(v) for v in node)
             return False
 
-        reg = discover_actions(ROOT / "actions")
-        for d in reg.get_tool_declarations():
+        reg = load_actions(ROOT / "actions")
+        for d in reg.declarations():
             self.assertFalse(_has_missing_items(d.get("parameters")), d.get("name"))
 
         gemini._cached_key = "stale"

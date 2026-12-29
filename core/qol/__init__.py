@@ -1,5 +1,5 @@
 """
-core/qol — Quality-of-Life upgrades for BT-7274: Clipboard Copilot & Gaming Mode.
+core/qol — Quality-of-Life upgrades for Hexvert: Clipboard Copilot & Gaming Mode.
 """
 from core.qol.clipboard_copilot import (
     DEFAULT_COPILOT_HOTKEY,

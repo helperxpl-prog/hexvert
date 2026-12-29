@@ -1,11 +1,12 @@
 """
-plugins/media_control.py — Cross-platform media & audio controller for BT-7274.
+plugins/media_control.py — Cross-platform media & audio controller for Hexvert.
 """
 from __future__ import annotations
 
 import time
 
 from core.platform import get_platform_adapter
+from core.tool_host import worked
 
 PLUGIN = {
     "name": "media_control",
@@ -102,15 +103,15 @@ def run(parameters: dict, **kwargs) -> str:
     # 1. System volume controls
     if cmd == "mute":
         state = {"1": "mute", "0": "unmute", "toggle": "toggle"}.get(value, "toggle")
-        return adapter.volume_control(state).message
+        return worked(adapter.volume_control(state))
     if cmd == "volume-up":
-        return adapter.volume_control("up", value or "5").message
+        return worked(adapter.volume_control("up", value or "5"))
     if cmd == "volume-down":
-        return adapter.volume_control("down", value or "5").message
+        return worked(adapter.volume_control("down", value or "5"))
     if cmd == "system-volume":
         if not value:
-            return adapter.volume_control("get").message
-        return adapter.volume_control("set", value).message
+            return worked(adapter.volume_control("get"))
+        return worked(adapter.volume_control("set", value))
 
     # 2. Active browser tab fast path
     if not all_players and (not player or player.lower() in ("browser", *BROWSERS, "youtube")):
@@ -131,4 +132,4 @@ def run(parameters: dict, **kwargs) -> str:
         ignore_player=ignore_player,
         all_players=all_players,
     )
-    return res.message
+    return worked(res)

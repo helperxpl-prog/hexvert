@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-log = logging.getLogger("bt7274.search")
+log = logging.getLogger("hexvert.search")
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ def write_research_report(
             from core.paths import get_user_data_dir
             output_dir = get_user_data_dir() / "research"
         except Exception:
-            output_dir = Path.home() / ".local" / "share" / "bt-7274" / "research"
+            output_dir = Path.home() / ".local" / "share" / "hexvert" / "research"
     output_dir.mkdir(parents=True, exist_ok=True)
     slug = "".join(ch if ch.isalnum() else "_" for ch in topic.lower()).strip("_")[:48] or "research"
     out_path = output_dir / f"{slug}_{int(time.time())}.md"
@@ -108,7 +108,7 @@ _SKIP_SEARCH_RE = re.compile(
     r"^\s*(?:hi|hello|hey|yo|ok|okay|thanks|thank\s+you|bye|yes|no|stop|pause|play|"
     r"resume|mute|unmute|volume|open|launch|close|minimize|maximize|switch\s+tab|"
     r"new\s+tab|close\s+tab|toggle|standby|wake\s+up|forget|remember|call\s+me|"
-    r"/titan|/loadout|/chassis)\b",
+    r"/unit|/mode|/unit)\b",
     re.I,
 )
 _STUDY_TOPIC_RE = re.compile(
@@ -126,21 +126,21 @@ _CURRENT_INFO_RE = re.compile(
 )
 
 
-def is_study_or_book_query(query: str, *, titan_id: str = "") -> bool:
+def is_study_or_book_query(query: str, *, unit_id: str = "") -> bool:
     q = str(query or "").strip()
     if not q:
         return False
-    if str(titan_id or "").lower() == "northstar":
+    if str(unit_id or "").lower() == "quill":
         return not _SKIP_SEARCH_RE.match(q)
     return bool(_STUDY_TOPIC_RE.search(q))
 
 
-def should_silent_search(query: str, *, titan_id: str = "") -> tuple[bool, str]:
+def should_silent_search(query: str, *, unit_id: str = "") -> tuple[bool, str]:
     """Decide whether a prompt benefits from silent live web context (and build the clean query)."""
     q = str(query or "").strip()
     if len(q) < 8 or _SKIP_SEARCH_RE.match(q):
         return False, ""
-    if is_study_or_book_query(q, titan_id=titan_id):
+    if is_study_or_book_query(q, unit_id=unit_id):
         cleaned = re.sub(r"\b(?:in\s+easy\s+words|in\s+simple\s+words|eli5|like\s+i'?m\s+5|explain|please)\b", "", q, flags=re.I)
         cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ?!.,")
         if cleaned and "textbook" not in cleaned.lower() and "edition" not in cleaned.lower() and "book" not in cleaned.lower():
@@ -154,17 +154,17 @@ def should_silent_search(query: str, *, titan_id: str = "") -> tuple[bool, str]:
 def silent_web_context(
     query: str,
     *,
-    titan_id: str = "vanguard",
+    unit_id: str = "hexvert",
     max_results: int = 4,
     timeout_s: float = 3.2,
     search_fn: Optional[Callable[..., list[SearchResult]]] = None,
 ) -> str:
     """
     Silently fetch cached live web context (including latest textbook editions for
-    Northstar / study queries). Fails softly to '' on timeout, offline, or non-lookup turns.
+    Quill / study queries). Fails softly to '' on timeout, offline, or non-lookup turns.
     Never logs to visible chat UI.
     """
-    do_search, search_q = should_silent_search(query, titan_id=titan_id)
+    do_search, search_q = should_silent_search(query, unit_id=unit_id)
     if not do_search or not search_q:
         return ""
     key = search_q.lower()
@@ -173,7 +173,7 @@ def silent_web_context(
         cached = _SILENT_CACHE.get(key)
         if cached and (now - cached[0]) < _SILENT_CACHE_TTL_S:
             results = cached[1]
-            return _format_silent_block(results, study_mode=is_study_or_book_query(query, titan_id=titan_id))
+            return _format_silent_block(results, study_mode=is_study_or_book_query(query, unit_id=unit_id))
 
     fn = search_fn or web_search_cited
     holder: list[list[SearchResult]] = []
@@ -184,14 +184,14 @@ def silent_web_context(
         except Exception:
             holder.append([])
 
-    t = threading.Thread(target=_worker, daemon=True, name="bt-silent-search")
+    t = threading.Thread(target=_worker, daemon=True, name="hexvert-silent-search")
     t.start()
     t.join(timeout=max(0.5, float(timeout_s)))
     results = holder[0] if holder else []
     if results:
         with _SILENT_CACHE_LOCK:
             _SILENT_CACHE[key] = (now, results)
-    return _format_silent_block(results, study_mode=is_study_or_book_query(query, titan_id=titan_id))
+    return _format_silent_block(results, study_mode=is_study_or_book_query(query, unit_id=unit_id))
 
 
 def _format_silent_block(results: list[SearchResult], *, study_mode: bool = False) -> str:

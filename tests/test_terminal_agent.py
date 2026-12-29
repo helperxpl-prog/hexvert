@@ -224,6 +224,43 @@ class TestLiveTyperAndKillSwitch(unittest.TestCase):
         fake_adapter.set_clipboard_text.assert_not_called()
         fake_adapter.get_clipboard_text.assert_not_called()
 
+    @staticmethod
+    def taps(ks, *gaps):
+        """Press Esc, and again after each gap in seconds, by a clock of our own. What every press answered."""
+        now, answers = 100.0, []
+        for gap in (0.0, *gaps):
+            now += gap
+            with mock.patch("core.kill_switch.time.perf_counter", return_value=now):
+                answers.append(ks.notify_escape_press())
+        return answers
+
+    def test_which_taps_are_a_double_esc(self):
+        from core.kill_switch import KillSwitch
+        for gaps, answers in (((0.03,), [False, True]), ((0.45,), [False, True]), ((0.6,), [False, False]),
+                              ((0.005, 0.2), [False, False, True])):      # one press can be reported by the window and by the listener
+            ks = KillSwitch()
+            self.assertEqual(self.taps(ks, *gaps), [False] * len(answers))      # nothing is running
+            ks.arm()
+            self.assertEqual(self.taps(ks, *gaps), answers)
+            self.assertEqual(ks.is_triggered(), answers[-1])
+
+    def test_windows_does_not_miss_a_short_tap(self):
+        """0x8000: the key is down now. 1: it was pressed since the last look."""
+        import ctypes
+        from core.kill_switch import KillSwitch
+        ks, looks = KillSwitch(kill_hotkey="Esc"), [1, 0, 1, 0, 0x8001, 0x8001, 1, 0]      # an old tap; a short one; one that is held
+
+        def look(_key):
+            if len(looks) == 1:
+                ks._listener_stop.set()
+            return looks.pop(0)
+        windll = mock.Mock()
+        windll.user32.GetAsyncKeyState.side_effect = look
+        with mock.patch.object(ctypes, "windll", windll, create=True), mock.patch("core.hotkey.parse_hotkey_chord", return_value=((), "")), \
+                mock.patch.object(ks, "notify_escape_press") as pressed:
+            ks._win32_loop()
+        self.assertEqual((pressed.call_count, looks), (2, []))
+
     def test_double_esc_mid_typing_aborts_immediately_and_releases_modifiers(self):
         from core.kill_switch import KillSwitch
         from core.live_typer import LiveTyper
@@ -242,10 +279,7 @@ class TestLiveTyperAndKillSwitch(unittest.TestCase):
         def _fake_type_char(ch):
             typed.append(ch)
             if len(typed) == 5:
-                # Rapid double-Esc press!
-                ks.notify_escape_press()
-                time.sleep(0.03)
-                ks.notify_escape_press()
+                self.assertEqual(self.taps(ks, 0.03), [False, True])
             return ActionResult(True, "ok")
 
         fake_adapter.type_char.side_effect = _fake_type_char
@@ -353,13 +387,13 @@ class TestTerminalAgentLoopAndUI(unittest.TestCase):
                 set_platform_adapter(None)
 
     def test_terminal_action_discovery_and_hud_card_offscreen(self):
-        from core.action_loader import discover_actions
-        reg = discover_actions(ROOT / "actions")
+        from core.tool_host import load_actions
+        reg = load_actions(ROOT / "actions")
         self.assertTrue(reg.has("terminal_agent"))
 
         # Verify TerminalExecutionCard updates cleanly on offscreen Qt
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication
         import ui
         from core.terminal_agent import TerminalExecutionSnapshot
 

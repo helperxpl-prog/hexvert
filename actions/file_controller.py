@@ -1,798 +1,442 @@
+"""actions/file_controller.py — Looking at, making and moving the user's files."""
+from __future__ import annotations
+
+import heapq
 import os
+import re
 import shutil
-import platform
-from pathlib import Path
+import sys
+import time
 from datetime import datetime
+from pathlib import Path
+from typing import Callable, Iterator, Optional
 
-try:
-    import send2trash
-    _SEND2TRASH = True
-except ImportError:
-    _SEND2TRASH = False
-
+from core.tool_host import ToolError
 from core.undo import push_undo
+from core.user_folders import allowed, find_path, folder, own_folders, readable_size
 
-_OS = platform.system()  # "Windows" | "Darwin" | "Linux"
+KEEP_FOR_UNDO = 1_000_000       # bytes of an overwritten file kept in memory
+SEARCH_SECONDS = 8.0
+_NOT_WORTH_SEARCHING = {"node_modules", "__pycache__", "site-packages", "venv"}
 
-# Undo keeps a file's previous contents in memory so `write` can be reversed.
-# Above this size it does not — a 200 MB log would sit in RAM for the rest of
-# the session to protect an edit nobody is going to take back.
-_UNDO_CONTENT_LIMIT = 1_000_000
-
-
-def _undo_move(src: Path, dst: Path):
-    """Reverse of a move: put it back where it came from."""
-    def _fn():
-        if not dst.exists():
-            return f"'{dst.name}' is no longer there — nothing moved back."
-        src.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(dst), str(src))
-        return f"'{src.name}' is back in {src.parent.name}/."
-    return _fn
+_SORTED_INTO = {
+    "Images": "jpg jpeg png gif bmp webp svg ico heic avif",
+    "Documents": "pdf doc docx txt md xls xlsx ppt pptx csv odt ods odp",
+    "Videos": "mp4 avi mkv mov wmv flv webm m4v",
+    "Music": "mp3 wav flac aac ogg wma m4a opus",
+    "Archives": "zip rar 7z tar gz bz2 xz",
+    "Code": "py js ts html css json xml cpp java cs go rs sh",
+}
+_FOLDER_FOR = {f".{ext}": name for name, exts in _SORTED_INTO.items() for ext in exts.split()}
 
 
-def _undo_create(target: Path):
-    """Reverse of a create: remove what we made — and only if we still made it.
+# ── Helpers ──────────────────────────────────────────────────────────────────
 
-    Deliberately refuses to touch a directory that has since been filled: the
-    undo for 'create a folder' is not 'delete whatever ended up in it'."""
-    def _fn():
-        if not target.exists():
-            return f"'{target.name}' is already gone."
-        if target.is_dir():
-            if any(target.iterdir()):
-                return (f"'{target.name}' is not empty any more — "
-                        f"leaving it alone rather than deleting your files.")
-            target.rmdir()
-        else:
-            target.unlink()
-        return f"Removed '{target.name}'."
-    return _fn
+def _target(p: dict) -> Path:
+    return allowed(find_path(p.get("path") or "desktop", p.get("name") or ""))
 
 
-def _undo_write(target: Path, previous: str | None):
-    """Reverse of a write: restore the old contents, or remove a file that did
-    not exist before the write created it."""
-    def _fn():
-        if previous is None:
-            if target.exists():
-                target.unlink()
-                return f"Removed '{target.name}' — it did not exist before."
-            return f"'{target.name}' is already gone."
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(previous, encoding="utf-8")
-        return f"Restored the previous contents of '{target.name}'."
-    return _fn
+def _existing(p: dict) -> Path:
+    path = _target(p)
+    if not path.exists():
+        close = [c.name for c in path.parent.iterdir() if path.stem.lower() in c.name.lower()][:5] \
+            if path.stem and path.parent.is_dir() else []
+        hint = f" Similar names there: {', '.join(close)}." if close else " Use find to look for it elsewhere."
+        raise ToolError(f"There is no {path.name} in {path.parent}.{hint}")
+    return path
 
 
-def _restore_from_trash(original: Path) -> str:
-    """Best-effort undelete.
-
-    delete_file uses send2trash, which is the right call: the file lands in the
-    Recycle Bin / Trash where the person can also find it themselves. Getting it
-    back out again is shell work and only reliable on Windows, where pywin32 is
-    already a dependency. Everywhere else this says where the file is instead of
-    pretending it failed — the file is not lost either way."""
-    if _OS == "Windows":
-        try:
-            import win32com.client
-            shell = win32com.client.Dispatch("Shell.Application")
-            bin_folder = shell.NameSpace(10)      # ssfBITBUCKET
-            for item in bin_folder.Items():
-                if str(bin_folder.GetDetailsOf(item, 1)).strip().lower() == \
-                        str(original.parent).strip().lower():
-                    if str(item.Name).strip().lower() == original.name.strip().lower():
-                        item.InvokeVerb("UNDELETE")
-                        return f"'{original.name}' restored from the Recycle Bin."
-        except Exception as e:
-            print(f"[file] Recycle Bin restore failed: {e}")
-    return (f"'{original.name}' is in the Recycle Bin — I could not pull it back "
-            f"automatically, but it is there and can be restored by hand.")
+def _new_place(p: dict, source: Path) -> Path:
+    if not p.get("destination"):
+        raise ToolError("Nothing was done: the destination is missing.")
+    goal = allowed(find_path(p["destination"]))
+    if goal.is_dir():
+        goal = goal / source.name
+    if goal.exists():
+        raise ToolError(f"Nothing was done: {goal} already exists. Ask the user whether to pick another name.")
+    goal.parent.mkdir(parents=True, exist_ok=True)
+    return goal
 
 
-_SAFE_ROOTS: list[Path] = [
-    Path.home(),
-]
-
-def _is_safe_path(target: Path) -> bool:
-    """Is the given path inside _SAFE_ROOTS? If not, reject the operation."""
+def _announce(path: Path, kind: str, summary: str) -> None:
+    """Show the file card in the window."""
     try:
-        resolved = target.resolve()
-        return any(
-            resolved == root.resolve() or resolved.is_relative_to(root.resolve())
-            for root in _SAFE_ROOTS
-        )
+        from core.workspace_engine import FileActionEvent, emit_file_event
+        emit_file_event(FileActionEvent(file_path=str(path), filename=path.name, action_kind=kind, summary=summary))
     except Exception:
-        return False
-
-def _get_desktop() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DESKTOP_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Desktop"
-
-def _get_downloads() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DOWNLOAD_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Downloads"
-
-def _get_documents() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DOCUMENTS_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Documents"
-
-def _get_pictures() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_PICTURES_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Pictures"
-
-def _get_music() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_MUSIC_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Music"
-
-def _get_videos() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_VIDEOS_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Videos"
+        pass
 
 
-def _resolve_path(raw: str) -> Path:
-    shortcuts: dict[str, Path] = {
-        "desktop":   _get_desktop(),
-        "downloads": _get_downloads(),
-        "documents": _get_documents(),
-        "pictures":  _get_pictures(),
-        "music":     _get_music(),
-        "videos":    _get_videos(),
-        "home":      Path.home(),
-    }
-    raw   = raw.strip().strip('"').strip("'")
-    lower = raw.lower()
-    if lower in shortcuts:
-        return shortcuts[lower]
-
-    # "desktop/notes/a.md" and "desktop\notes\a.md" — a shortcut followed by a
-    # sub-path.  Without this branch the whole string falls through to the
-    # relative-path return below and is resolved against the process CWD instead
-    # of the real Desktop: an "Access denied" when the project lives outside the
-    # home directory, or — worse — a silent write into a stray "desktop" folder
-    # inside the project when it lives inside it.
-    head, sep, rest = raw.replace("\\", "/").partition("/")
-    if sep and head.lower() in shortcuts:
-        rest = rest.strip("/")
-        return shortcuts[head.lower()] / rest if rest else shortcuts[head.lower()]
-
-    return Path(raw).expanduser()
-
-def _format_size(b: int) -> str:
-    for unit in ["B", "KB", "MB", "GB", "TB"]:
-        if b < 1024:
-            return f"{b:.1f} {unit}"
-        b /= 1024
-    return f"{b:.1f} TB"
-
-def _safe_trash(target: Path) -> str:
-
-    if not _SEND2TRASH:
-        return (
-            "send2trash is not installed. "
-            "Run: pip install send2trash — "
-            "Permanent deletion is disabled for safety."
-        )
-    send2trash.send2trash(str(target))
-    return f"Moved to Trash: {target.name}"
+def _put_back(now: Path, before: Path) -> Callable[[], str]:
+    def undo() -> str:
+        if not now.exists():
+            return f"{now.name} is no longer in {now.parent}, so it could not be put back."
+        if before.exists():
+            return f"There is a new {before.name} in {before.parent}, so {now.name} stays in {now.parent}."
+        before.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(now), str(before))
+        return f"{before.name} is back in {before.parent}."
+    return undo
 
 
-def list_files(path: str = "desktop", show_hidden: bool = False) -> str:
-    try:
-        target = _resolve_path(path)
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"Path not found: {target}"
-        if not target.is_dir():
-            return f"Not a directory: {target}"
-
-        items = []
-        for item in sorted(target.iterdir()):
-            if not show_hidden and item.name.startswith("."):
-                continue
-            if item.is_dir():
-                items.append(f"📁 {item.name}/")
-            else:
-                size = _format_size(item.stat().st_size)
-                items.append(f"📄 {item.name} ({size})")
-
-        if not items:
-            return f"Directory is empty: {target.name}/"
-
-        return f"Contents of {target.name}/ ({len(items)} items):\n" + "\n".join(items)
-
-    except PermissionError:
-        return f"Permission denied: {path}"
-    except Exception as e:
-        return f"Error listing files: {e}"
+def _restore(path: Path, content: Optional[bytes]) -> Callable[[], str]:
+    def undo() -> str:
+        if content is None:
+            path.unlink(missing_ok=True)
+            return f"{path.name} is gone again."
+        path.write_bytes(content)
+        return f"{path.name} has its earlier contents again."
+    return undo
 
 
-def create_file(path: str, name: str = "", content: str = "") -> str:
-    try:
-        base   = _resolve_path(path)
-        import re as _re
-        clean_name = _re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ") if name else ""
-        target = (base / clean_name) if clean_name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        existed = target.exists()
-        previous = None
-        if existed:
-            try:
-                previous = target.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                previous = None
-        normalized = (content or "").replace("\r\n", "\n").replace("\r", "\n")
-        with open(target, "w", encoding="utf-8", newline="\n") as f:
-            f.write(normalized)
-        if not target.exists() or (normalized and target.stat().st_size == 0):
-            return f"Could not verify saved file: {target}"
-        push_undo(f"created {target.name}",
-                  _undo_write(target, previous) if existed else _undo_create(target))
+# ── Looking ──────────────────────────────────────────────────────────────────
+
+def _list(p: dict) -> str:
+    where = _existing(p)
+    if not where.is_dir():
+        raise ToolError(f"{where} is a file, not a folder.")
+    rows = []
+    for entry in sorted(where.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower())):
+        if entry.name.startswith("."):
+            continue
         try:
-            from core.workspace_engine import FileActionEvent, emit_file_event
-            emit_file_event(FileActionEvent(
-                file_path=str(target),
-                filename=target.name,
-                action_kind="edited" if existed else "created",
-                summary=f"Saved {len(normalized.splitlines())} lines ({target.stat().st_size} bytes).",
-            ))
-        except Exception:
-            pass
-        return f"File created: {target}"
-    except Exception as e:
-        return f"Could not create file: {e}"
+            info = entry.stat()
+        except OSError:
+            continue
+        rows.append(f"{entry.name}/" if entry.is_dir() else
+                    f"{entry.name} ({readable_size(info.st_size)}, {datetime.fromtimestamp(info.st_mtime):%d %b %Y})")
+    if not rows:
+        return f"{where} is empty."
+    more = f"\nand {len(rows) - 100} more" if len(rows) > 100 else ""
+    return f"{where} holds {len(rows)} items:\n" + "\n".join(rows[:100]) + more
 
 
-def create_folder(path: str, name: str = "") -> str:
-    try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        already = target.exists()
-        target.mkdir(parents=True, exist_ok=True)
-        # Only offer to undo a folder we actually made. "mkdir -p" on something
-        # that was already there is not a change, and undoing it would delete a
-        # directory the user has had for years.
-        if not already:
-            push_undo(f"created folder {target.name}", _undo_create(target))
-        return f"Folder created: {target.name}"
-    except Exception as e:
-        return f"Could not create folder: {e}"
+def _read(p: dict) -> str:
+    path = _existing(p)
+    if path.is_dir():
+        raise ToolError(f"{path} is a folder. Use list to see what is in it.")
+    limit = 4000
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read(limit + 1)
+    if "\0" in text:
+        raise ToolError(f"{path.name} is not a text file. Use read_document for documents.")
+    if len(text) > limit:
+        return f"{text[:limit]}\n\n[This is only the beginning; the file is {readable_size(path.stat().st_size)}.]"
+    return text or f"{path.name} is empty."
 
 
-def delete_file(path: str, name: str = "") -> str:
-    try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"Not found: {target.name}"
-
-        # Safe-directory check — protect critical user folders
-        protected = {
-            _get_desktop(), _get_downloads(), _get_documents(),
-            _get_pictures(), _get_music(), _get_videos(), Path.home()
-        }
-        if target.resolve() in {p.resolve() for p in protected}:
-            return f"Protected directory, cannot delete: {target.name}"
-
-        original = target.resolve()
-        result   = _safe_trash(target)
-        if result.startswith("Moved to Trash"):
-            push_undo(f"deleted {original.name}",
-                      lambda p=original: _restore_from_trash(p))
-        return result
-
-    except PermissionError:
-        return f"Permission denied: {path}"
-    except Exception as e:
-        return f"Could not delete: {e}"
+def _info(p: dict) -> str:
+    path = _existing(p)
+    s = path.stat()
+    return (f"{path.name}: {'folder' if path.is_dir() else 'file'}, {readable_size(s.st_size)}, in {path.parent}, "
+            f"changed {datetime.fromtimestamp(s.st_mtime):%d %B %Y %H:%M}, "
+            f"created {datetime.fromtimestamp(getattr(s, 'st_birthtime', s.st_ctime)):%d %B %Y %H:%M}.")
 
 
-def move_file(path: str, name: str = "", destination: str = "") -> str:
-    try:
-        base   = _resolve_path(path)
-        src    = (base / name) if name else base
-        dst    = _resolve_path(destination) if destination else None
+class _Walk:
+    """Every file below a folder, stopping when time is up."""
 
-        if not src.exists():
-            return f"Source not found: {src.name}"
-        if dst is None:
-            return "No destination specified."
-        if not _is_safe_path(src):
-            return f"Access denied (source): {src}"
-        if not _is_safe_path(dst):
-            return f"Access denied (destination): {dst}"
+    def __init__(self, top: Path) -> None:
+        self.top, self.ran_out = top, False
 
-        if dst.is_dir():
-            dst = dst / src.name
-
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        origin = src.resolve()
-        shutil.move(str(src), str(dst))
-        push_undo(f"moved {origin.name} to {dst.parent.name}/",
-                  _undo_move(origin, dst.resolve()))
-        return f"Moved: {src.name} → {dst.parent.name}/"
-
-    except Exception as e:
-        return f"Could not move: {e}"
-
-
-def copy_file(path: str, name: str = "", destination: str = "") -> str:
-    try:
-        base = _resolve_path(path)
-        src  = (base / name) if name else base
-        dst  = _resolve_path(destination) if destination else None
-
-        if not src.exists():
-            return f"Source not found: {src.name}"
-        if dst is None:
-            return "No destination specified."
-        if not _is_safe_path(src):
-            return f"Access denied (source): {src}"
-        if not _is_safe_path(dst):
-            return f"Access denied (destination): {dst}"
-
-        if dst.is_dir():
-            dst = dst / src.name
-
-        dst.parent.mkdir(parents=True, exist_ok=True)
-
-        if src.is_dir():
-            shutil.copytree(str(src), str(dst))
-        else:
-            shutil.copy2(str(src), str(dst))
-
-        # The undo for a copy is deleting the copy — never the original.
-        _copy = dst.resolve()
-        def _undo_copy():
-            if not _copy.exists():
-                return f"The copy '{_copy.name}' is already gone."
-            if _copy.is_dir():
-                shutil.rmtree(_copy)
-            else:
-                _copy.unlink()
-            return f"Removed the copy in {_copy.parent.name}/."
-        push_undo(f"copied {src.name} to {dst.parent.name}/", _undo_copy)
-
-        return f"Copied: {src.name} → {dst.parent.name}/"
-
-    except Exception as e:
-        return f"Could not copy: {e}"
-
-
-def rename_file(path: str, name: str = "", new_name: str = "") -> str:
-    try:
-        base     = _resolve_path(path)
-        target   = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"Not found: {target.name}"
-        if not new_name:
-            return "No new name provided."
-
-        new_path = target.parent / new_name
-        if new_path.exists():
-            return f"A file named '{new_name}' already exists here."
-
-        old_path = target.resolve()
-        target.rename(new_path)
-        push_undo(f"renamed {old_path.name} to {new_name}",
-                  _undo_move(old_path, new_path.resolve()))
-        return f"Renamed: {target.name} → {new_name}"
-
-    except Exception as e:
-        return f"Could not rename: {e}"
-
-
-def read_file(path: str, name: str = "", max_chars: int = 4000) -> str:
-    try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"File not found: {target.name}"
-        if not target.is_file():
-            return f"Not a file: {target.name}"
-
-        content = target.read_text(encoding="utf-8", errors="ignore")
-        if len(content) > max_chars:
-            content = content[:max_chars] + f"\n\n[Truncated — {len(content)} total chars]"
-        return content
-
-    except Exception as e:
-        return f"Could not read file: {e}"
-
-
-def write_file(path: str, name: str = "", content: str = "",
-               append: bool = False) -> str:
-    try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        target.parent.mkdir(parents=True, exist_ok=True)
-
-        # Snapshot before writing. None means "did not exist", which is a
-        # different undo (delete it) from "existed and had this in it".
-        previous: str | None = None
-        undoable = True
-        if target.exists():
-            try:
-                if target.stat().st_size > _UNDO_CONTENT_LIMIT:
-                    undoable = False       # too large to hold in memory
-                else:
-                    previous = target.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                undoable = False           # binary, locked, unreadable
-
-        mode = "a" if append else "w"
-        normalized = (content or "").replace("\r\n", "\n").replace("\r", "\n")
-        with open(target, mode, encoding="utf-8", newline="\n") as f:
-            f.write(normalized)
-        if not target.exists() or (normalized and target.stat().st_size == 0):
-            return f"Could not verify saved file: {target}"
-        try:
-            from core.workspace_engine import FileActionEvent, emit_file_event
-            emit_file_event(FileActionEvent(
-                file_path=str(target),
-                filename=target.name,
-                action_kind="edited",
-                summary=f"Wrote {len(normalized.splitlines())} lines ({target.stat().st_size} bytes).",
-            ))
-        except Exception:
-            pass
-
-        action = "Appended to" if append else "Written to"
-        if undoable:
-            push_undo(f"wrote to {target.name}", _undo_write(target, previous))
-            return f"{action}: {target}"
-        return (f"{action}: {target}. "
-                f"(Too large to keep a copy of the old contents, so this one "
-                f"cannot be undone.)")
-    except Exception as e:
-        return f"Could not write file: {e}"
-
-
-def find_files(name: str = "", extension: str = "",
-               path: str = "home", max_results: int = 20) -> str:
-    try:
-        search_path = _resolve_path(path)
-        if not _is_safe_path(search_path):
-            return f"Access denied: {search_path}"
-        if not search_path.exists():
-            return f"Search path not found: {path}"
-
-        results    = []
-        dir_count  = 0
-        max_dirs   = 500  # performance + safety limit
-
-        for item in search_path.rglob("*"):
-            if item.is_dir():
-                dir_count += 1
-                if dir_count > max_dirs:
-                    break
-                continue
-            if not item.is_file():
-                continue
-            if extension and item.suffix.lower() != extension.lower():
-                continue
-            if name and name.lower() not in item.name.lower():
-                continue
-            size = _format_size(item.stat().st_size)
-            results.append(f"📄 {item.name} ({size}) — {item.parent}")
-            if len(results) >= max_results:
-                break
-
-        if not results:
-            query = name or extension or "files"
-            return f"No {query} found in {search_path.name}/"
-
-        return f"Found {len(results)} file(s):\n" + "\n".join(results)
-
-    except Exception as e:
-        return f"Search error: {e}"
-
-
-def get_largest_files(path: str = "downloads", count: int = 10) -> str:
-    count = min(count, 50)  # maksimum 50
-    try:
-        search_path = _resolve_path(path)
-        if not _is_safe_path(search_path):
-            return f"Access denied: {search_path}"
-        if not search_path.exists():
-            return f"Path not found: {path}"
-
-        files = []
-        for item in search_path.rglob("*"):
-            if item.is_file():
-                try:
-                    files.append((item.stat().st_size, item))
-                except Exception:
-                    continue
-
-        files.sort(reverse=True)
-        top = files[:count]
-
-        if not top:
-            return "No files found."
-
-        lines = [f"Top {len(top)} largest files in {search_path.name}/:"]
-        for size, f in top:
-            lines.append(f"  {_format_size(size):>10}  {f.name}  ({f.parent})")
-
-        return "\n".join(lines)
-
-    except Exception as e:
-        return f"Error: {e}"
-
-
-def get_disk_usage(path: str = "home") -> str:
-    try:
-        target = _resolve_path(path)
-        usage  = shutil.disk_usage(target)
-        pct    = usage.used / usage.total * 100
-        return (
-            f"Disk usage ({target}):\n"
-            f"  Total : {_format_size(usage.total)}\n"
-            f"  Used  : {_format_size(usage.used)} ({pct:.1f}%)\n"
-            f"  Free  : {_format_size(usage.free)}"
-        )
-    except Exception as e:
-        return f"Could not get disk usage: {e}"
-
-
-def organize_desktop() -> str:
-    type_map = {
-        "Images":    {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".ico", ".heic"},
-        "Documents": {".pdf", ".doc", ".docx", ".txt", ".xls", ".xlsx",
-                      ".ppt", ".pptx", ".csv", ".odt", ".ods", ".odp"},
-        "Videos":    {".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v"},
-        "Music":     {".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a"},
-        "Archives":  {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz"},
-        "Code":      {".py", ".js", ".ts", ".html", ".css", ".json", ".xml",
-                      ".cpp", ".java", ".cs", ".go", ".rs", ".sh"},
-    }
-
-    desktop = _get_desktop()
-    moved, skipped = [], []
-    journal: list[tuple[Path, Path]] = []   # (where it was, where it went)
-
-    try:
-        for item in desktop.iterdir():
-            # Leave folders, hidden files and organize-folders untouched
-            if item.is_dir() or item.name.startswith("."):
-                continue
-            if item.name in {k for k in type_map}:
-                continue
-
-            ext        = item.suffix.lower()
-            target_dir = desktop / "Others"
-            for folder, exts in type_map.items():
-                if ext in exts:
-                    target_dir = desktop / folder
-                    break
-
-            target_dir.mkdir(exist_ok=True)
-            new_path = target_dir / item.name
-
-            if new_path.exists():
-                skipped.append(item.name)
-                continue
-
-            origin = item.resolve()
-            shutil.move(str(item), str(new_path))
-            journal.append((origin, new_path.resolve()))
-            moved.append(f"{item.name} → {target_dir.name}/")
-
-        # One command, dozens of moves — so one undo that reverses all of them.
-        # Without this, "organize my desktop" is the single least reversible
-        # thing the assistant can do to a person's files, and it was completely
-        # ungated.
-        if journal:
-            def _undo_organize(entries=tuple(journal)):
-                restored = 0
-                for origin, moved_to in entries:
+    def __iter__(self) -> Iterator[tuple[Path, os.stat_result]]:
+        stop = time.monotonic() + SEARCH_SECONDS
+        for here, folders, files in os.walk(self.top):
+            folders[:] = [f for f in folders if not f.startswith(".") and f not in _NOT_WORTH_SEARCHING]
+            for file in files:
+                if time.monotonic() > stop:
+                    self.ran_out = True
+                    return
+                if not file.startswith("."):
+                    path = Path(here, file)
                     try:
-                        if moved_to.exists():
-                            origin.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.move(str(moved_to), str(origin))
-                            restored += 1
-                    except Exception as e:
-                        print(f"[file] undo organize: {moved_to.name}: {e}")
-                # Clear away the folders we created, but only while they are
-                # empty — anything the user put in since stays.
-                for folder in {m.parent for _o, m in entries}:
-                    try:
-                        if folder.exists() and folder.is_dir() and not any(folder.iterdir()):
-                            folder.rmdir()
-                    except Exception:
-                        pass
-                return f"{restored} file(s) put back on the desktop."
-            push_undo(f"organized the desktop ({len(journal)} files)", _undo_organize)
-
-        result = f"Desktop organized: {len(moved)} files moved."
-        if moved:
-            preview = moved[:8]
-            result += "\n" + "\n".join(preview)
-            if len(moved) > 8:
-                result += f"\n... and {len(moved) - 8} more."
-        if skipped:
-            result += f"\n{len(skipped)} file(s) skipped (name conflict)."
-        return result
-
-    except Exception as e:
-        return f"Could not organize desktop: {e}"
+                        yield path, path.stat()
+                    except OSError:
+                        continue
 
 
-def get_file_info(path: str, name: str = "") -> str:
+def _find(p: dict) -> str:
+    top = allowed(find_path(p.get("path") or "home"))
+    if not top.is_dir():
+        raise ToolError(f"There is no folder {top}.")
+    wanted = str(p.get("name") or "").strip().lower()
+    ending = str(p.get("extension") or "").strip().lower()
+    ending = f".{ending.lstrip('.*')}" if ending else ""
+    if not wanted and not ending:
+        raise ToolError("Say what to look for: a name, an extension, or both.")
+    walk = _Walk(top)
+    hits = [(s.st_mtime, s.st_size, f) for f, s in walk
+            if (not ending or f.name.lower().endswith(ending)) and all(w in f.name.lower() for w in wanted.split())]
+    most = max(1, min(50, int(p.get("max_results") or p.get("count") or 20)))
+    unsure = " The search ran out of time before it saw every folder; try a smaller folder." if walk.ran_out else ""
+    what = " ".join(x for x in (wanted, ending) if x)
+    if not hits:
+        return f"No file matching {what} in {top}.{unsure}"
+    rows = [f"{f} ({readable_size(size)}, {datetime.fromtimestamp(when):%d %b %Y %H:%M})"
+            for when, size, f in heapq.nlargest(most, hits, key=lambda h: h[0])]
+    return f"{len(hits)} match {what}, newest first:\n" + "\n".join(rows) + unsure
+
+
+def _largest(p: dict) -> str:
+    top = allowed(find_path(p.get("path") or "downloads"))
+    if not top.is_dir():
+        raise ToolError(f"There is no folder {top}.")
+    walk = _Walk(top)
+    biggest = heapq.nlargest(max(1, min(50, int(p.get("count") or 10))), ((s.st_size, str(f)) for f, s in walk))
+    if not biggest:
+        return f"There are no files in {top}."
+    note = "\nThe folder is large and was not searched completely." if walk.ran_out else ""
+    return f"Largest files in {top}:\n" + "\n".join(f"{readable_size(size)}  {name}" for size, name in biggest) + note
+
+
+def _disk_usage(p: dict) -> str:
+    where = find_path(p.get("path") or "home")
+    if not where.exists():
+        where = Path.home()
+    total, used, free = shutil.disk_usage(where)
+    return (f"The disk with {where} has {readable_size(free)} free of {readable_size(total)}; "
+            f"{used / total:.0%} is used.")
+
+
+# ── Changing ─────────────────────────────────────────────────────────────────
+
+def save_text(path: Path, text: str, add: bool = False) -> str:
+    if path.is_dir():
+        raise ToolError(f"{path} is a folder. Give the file a name.")
+    is_new = not path.exists()
+    before = None if is_new else path.read_bytes() if path.stat().st_size <= KEEP_FOR_UNDO else False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    if add and before and not before.endswith(b"\n"):
+        text = "\n" + text
+    with open(path, "a" if add else "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    size = path.stat().st_size
+    if text and not size:
+        raise ToolError(f"{path} is still empty after writing. The disk may be full.")
+    verb = "Created" if is_new else "Added to" if add else "Replaced the contents of"
+    _announce(path, "created" if is_new else "edited", f"{len(text.splitlines())} lines, {readable_size(size)}")
+    if before is False:
+        return f"{verb} {path}. The old contents were too large to keep, so this cannot be undone."
+    push_undo(f"{verb.lower()} {path.name}", _restore(path, before))
+    return f"{verb} {path} ({readable_size(size)})."
+
+
+def _create_file(p: dict) -> str:
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(p.get("name") or "")).rstrip(". ")
+    return save_text(_target({**p, "name": name}), p.get("content") or "")
+
+
+def _write(p: dict) -> str:
+    return save_text(_target(p), p.get("content") or "", add=str(p.get("append") or "").lower() in ("true", "1", "yes"))
+
+
+def _create_folder(p: dict) -> str:
+    path = _target(p)
+    if path.is_dir():
+        return f"The folder {path} is already there."
+    if path.exists():
+        raise ToolError(f"{path} is a file, so there cannot be a folder with that name.")
+    path.mkdir(parents=True)
+
+    def undo() -> str:
+        if path.is_dir() and any(path.iterdir()):
+            return f"{path.name} has files in it now, so it was left alone."
+        if path.is_dir():
+            path.rmdir()
+        return f"The folder {path.name} is gone again."
+
+    push_undo(f"made the folder {path.name}", undo)
+    return f"Made the folder {path}."
+
+
+def _keep_own_folders(path: Path) -> None:
+    if path.resolve() in own_folders():
+        raise ToolError(f"{path} is one of the user's main folders, so it stays as it is.")
+
+
+def _delete(p: dict) -> str:
+    path = _existing(p)
+    _keep_own_folders(path)
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"Not found: {target.name}"
+        from send2trash import send2trash
+    except ImportError:
+        raise ToolError("Nothing was deleted: the send2trash package is missing, and Hexvert never deletes for good.")
+    real = path.absolute()
+    send2trash(str(real))
+    push_undo(f"deleted {real.name}", lambda: _take_from_trash(real))
+    return f"Moved {real} to the trash."
 
-        stat = target.stat()
-        info = {
-            "Name":      target.name,
-            "Type":      "Folder" if target.is_dir() else "File",
-            "Size":      _format_size(stat.st_size),
-            "Location":  str(target.parent),
-            "Created":   datetime.fromtimestamp(stat.st_ctime).strftime("%Y-%m-%d %H:%M"),
-            "Modified":  datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
-            "Extension": target.suffix or "—",
-        }
-        return "\n".join(f"  {k}: {v}" for k, v in info.items())
 
-    except Exception as e:
-        return f"Could not get file info: {e}"
-
-def file_controller(
-    parameters: dict = None,
-    response=None,
-    player=None,
-    session_memory=None,
-) -> str:
-    params = parameters or {}
-    action = params.get("action", "").lower().strip()
-    path   = params.get("path", "desktop")
-    name   = params.get("name", "")
-
-    if player:
-        player.write_log(f"[file] {action} {name or path}")
-
+def _take_from_trash(path: Path) -> str:
+    if path.exists():
+        return f"There is a new {path.name} in {path.parent}. The deleted one is still in the trash."
     try:
-        if action == "list":
-            return list_files(path)
+        if sys.platform.startswith("linux") and _from_linux_trash(path):
+            return f"{path.name} is back in {path.parent}."
+        if sys.platform == "win32" and _from_recycle_bin(path):
+            return f"{path.name} is back in {path.parent}."
+    except Exception as exc:
+        return f"{path.name} is still in the trash; taking it out did not work: {exc}"
+    return f"{path.name} is in the trash. Open the trash and restore it from there."
 
-        elif action == "create_file":
-            return create_file(path, name=name, content=params.get("content", ""))
 
-        elif action == "create_folder":
-            return create_folder(path, name=name)
+def _from_linux_trash(path: Path) -> bool:
+    """The freedesktop.org trash keeps a note with the old place beside each file."""
+    from urllib.parse import unquote
+    trash = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "Trash"
+    notes = sorted((trash / "info").glob("*.trashinfo"), key=lambda n: n.stat().st_mtime, reverse=True)
+    for note in notes:
+        was = re.search(r"^Path=(.+)$", note.read_text(encoding="utf-8", errors="replace"), re.M)
+        if was and Path(unquote(was[1])) == path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(trash / "files" / note.name.removesuffix(".trashinfo")), str(path))
+            note.unlink()
+            return True
+    return False
 
-        elif action == "delete":
-            return delete_file(path, name=name)
 
-        elif action == "move":
-            return move_file(path, name=name, destination=params.get("destination", ""))
+def _from_recycle_bin(path: Path) -> bool:
+    import win32com.client
+    recycle = win32com.client.Dispatch("Shell.Application").NameSpace(10)
+    for item in recycle.Items():
+        came_from = str(recycle.GetDetailsOf(item, 1)).strip().lower()
+        if came_from == str(path.parent).lower() and str(item.Name).lower() in (path.name.lower(), path.stem.lower()):
+            item.InvokeVerb("undelete")
+            return True
+    return False
 
-        elif action == "copy":
-            return copy_file(path, name=name, destination=params.get("destination", ""))
 
-        elif action == "rename":
-            return rename_file(path, name=name, new_name=params.get("new_name", ""))
+def _move(p: dict) -> str:
+    source = _existing(p)
+    _keep_own_folders(source)
+    goal, before = _new_place(p, source), source.absolute()
+    shutil.move(str(source), str(goal))
+    push_undo(f"moved {goal.name} to {goal.parent.name}", _put_back(goal.absolute(), before))
+    return f"Moved {before.name} to {goal}."
 
-        elif action == "read":
-            return read_file(path, name=name)
 
-        elif action == "write":
-            return write_file(
-                path, name=name,
-                content=params.get("content", ""),
-                append=params.get("append", False)
-            )
+def _rename(p: dict) -> str:
+    source, name = _existing(p), str(p.get("new_name") or "").strip()
+    _keep_own_folders(source)
+    if not name or "/" in name or "\\" in name:
+        raise ToolError("Nothing was done: give a new name without folders in it.")
+    goal, before = source.with_name(name), source.absolute()
+    if goal.exists() and not goal.samefile(source):
+        raise ToolError(f"Nothing was done: there is already a {name} in {source.parent}.")
+    source.rename(goal)
+    push_undo(f"renamed {before.name} to {name}", _put_back(goal.absolute(), before))
+    return f"Renamed {before.name} to {name}."
 
-        elif action == "find":
-            return find_files(
-                name=name or params.get("name", ""),
-                extension=params.get("extension", ""),
-                path=path,
-                max_results=min(int(params.get("max_results", 20)), 50),
-            )
 
-        elif action == "largest":
-            return get_largest_files(
-                path=path,
-                count=int(params.get("count", 10)),
-            )
+def _copy(p: dict) -> str:
+    source = _existing(p)
+    goal = _new_place(p, source)
+    if source.is_dir():
+        if source.resolve() in goal.resolve().parents:
+            raise ToolError("A folder cannot be copied into itself.")
+        shutil.copytree(source, goal)
+    else:
+        shutil.copy2(source, goal)
 
-        elif action == "disk_usage":
-            return get_disk_usage(path)
-
-        elif action == "organize_desktop":
-            return organize_desktop()
-
-        elif action == "info":
-            return get_file_info(path, name=name)
-
+    def undo() -> str:
+        if goal.is_dir():
+            shutil.rmtree(goal)
         else:
-            return f"Unknown action: '{action}'"
+            goal.unlink(missing_ok=True)
+        return f"The copy in {goal.parent} is gone again."
 
-    except Exception as e:
-        return f"File controller error ({action}): {e}"
+    push_undo(f"copied {source.name} to {goal.parent.name}", undo)
+    return f"Copied {source.name} to {goal}."
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
+def organize_desktop(p: Optional[dict] = None) -> str:
+    """Sort the loose files on the desktop into folders: by kind, by month, or all into one archive folder."""
+    mode = str((p or {}).get("mode") or "by_type")
+    today = f"Desktop Archive {datetime.now():%Y-%m-%d}"
+
+    def home_of(file: Path) -> str:
+        if mode == "archive":
+            return today
+        if mode == "by_date":
+            return f"{datetime.fromtimestamp(file.stat().st_mtime):%Y-%m}"
+        return _FOLDER_FOR.get(file.suffix.lower(), "Others")
+
+    desk = folder("desktop")
+    if not desk.is_dir():
+        raise ToolError(f"There is no desktop folder at {desk}.")
+    moves: list[tuple[Path, Path]] = []
+    stayed: list[str] = []
+    for file in sorted(desk.iterdir()):
+        if not file.is_file() or file.name.startswith(".") or file.suffix.lower() in (".desktop", ".lnk", ".url"):
+            continue                    # launchers belong on the desktop
+        goal = desk / home_of(file) / file.name
+        if goal.exists():
+            stayed.append(file.name)
+            continue
+        goal.parent.mkdir(exist_ok=True)
+        shutil.move(str(file), str(goal))
+        moves.append((file, goal))
+    if moves:
+        def undo() -> str:
+            back = 0
+            for before, now in moves:
+                if now.exists() and not before.exists():
+                    shutil.move(str(now), str(before))
+                    back += 1
+            for used in {now.parent for _, now in moves}:
+                if used.is_dir() and not any(used.iterdir()):
+                    used.rmdir()
+            return f"{back} files are back on the desktop."
+        push_undo(f"sorted {len(moves)} files on the desktop", undo)
+    if not moves and not stayed:
+        return "The desktop has no loose files to sort."
+    lines = [f"Sorted {len(moves)} files on the desktop."] + [f"{a.name} to {b.parent.name}" for a, b in moves[:8]]
+    if len(moves) > 8:
+        lines.append(f"and {len(moves) - 8} more")
+    if stayed:
+        lines.append(f"Left alone because the folder already has one: {', '.join(stayed[:8])}")
+    return "\n".join(lines)
+
+
+_DO: dict[str, Callable[[dict], str]] = {
+    "list": _list, "create_file": _create_file, "create_folder": _create_folder, "delete": _delete,
+    "move": _move, "copy": _copy, "rename": _rename, "read": _read, "write": _write, "find": _find,
+    "largest": _largest, "disk_usage": _disk_usage, "organize_desktop": organize_desktop, "info": _info,
+}
+
+
+def file_controller(parameters: dict, player=None) -> str:
+    action = str(parameters.get("action") or "").strip().lower().replace(" ", "_")
+    if action not in _DO:
+        raise ToolError(f"file_controller has no action '{action}'. It can {', '.join(_DO)}.")
+    try:
+        return _DO[action](parameters)
+    except PermissionError as exc:
+        raise ToolError(f"The system does not allow that: {exc.filename or exc}") from exc
+    except OSError as exc:
+        raise ToolError(f"That did not work: {exc}") from exc
+
+
 TOOL = {
     "name": "file_controller",
-    "description": "Manages files and folders: list, create, delete, move, copy, rename, read, write, find, disk usage.",
+    "description": "Works with the user's files and folders: list, find (the newest first, so also for 'my latest pdf'), read, create, write, "
+                   "copy, move, rename, delete (to the trash), the largest files and free disk space.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {
-                "type": "STRING",
-                "description": "list | create_file | create_folder | delete | move | copy | rename | read | write | find | largest | disk_usage | organize_desktop | info"
-            },
-            "path": {
-                "type": "STRING",
-                "description": "File/folder path or shortcut: desktop, downloads, documents, home"
-            },
-            "destination": {
-                "type": "STRING",
-                "description": "Destination path for move/copy"
-            },
-            "new_name": {
-                "type": "STRING",
-                "description": "New name for rename"
-            },
-            "content": {
-                "type": "STRING",
-                "description": "Content for create_file/write"
-            },
-            "name": {
-                "type": "STRING",
-                "description": "File name to search for"
-            },
-            "extension": {
-                "type": "STRING",
-                "description": "File extension to search (e.g. .pdf)"
-            },
-            "count": {
-                "type": "INTEGER",
-                "description": "Number of results for largest"
-            }
+            "action": {"type": "STRING", "enum": list(_DO)},
+            "path": {"type": "STRING", "description": "File or folder, such as downloads/a.pdf or ~/Work. "
+                                                      "Starts with desktop, downloads, documents, pictures, music, videos or home"},
+            "name": {"type": "STRING", "description": "File name inside path; for find, part of the name"},
+            "destination": {"type": "STRING", "description": "Where to move or copy to"},
+            "new_name": {"type": "STRING", "description": "For rename"},
+            "content": {"type": "STRING", "description": "Text for create_file and write"},
+            "append": {"type": "BOOLEAN", "description": "For write: add to the end instead of replacing"},
+            "extension": {"type": "STRING", "description": "For find, such as pdf"},
+            "count": {"type": "INTEGER", "description": "How many results for find and largest"},
         },
-        "required": [
-            "action"
-        ]
+        "required": ["action"],
     },
     "handler": file_controller,
 }

@@ -1,6 +1,6 @@
 """
-tests/test_next_level.py — Exhaustive mocked tests for BT-7274 Features 1, 3, 4, 6, 7, 8
-plus Remote Control removal, one-time startup banner, SHOW BT instant capture, and UI regressions.
+tests/test_next_level.py — Exhaustive mocked tests for Hexvert Features 1, 3, 4, 6, 7, 8
+plus Remote Control removal, one-time startup banner, SHOW Hexvert instant capture, and UI regressions.
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class TestRemoteControlRemoved(unittest.TestCase):
 
 class TestOneTimeStartupBanner(unittest.TestCase):
     def test_emits_neural_link_established_exactly_once(self) -> None:
-        import main as bt_main
+        import main as hexvert_main
 
         logs: list[str] = []
 
@@ -60,19 +60,19 @@ class TestOneTimeStartupBanner(unittest.TestCase):
             def write_log(self, msg: str) -> None:
                 logs.append(msg)
 
-        bt_main._reset_startup_banner_for_tests()
+        hexvert_main._reset_startup_banner_for_tests()
         ui = _FakeUI()
-        self.assertTrue(bt_main.emit_startup_banner(ui))
+        self.assertTrue(hexvert_main.emit_startup_banner(ui))
         # Simulate 3 subsequent reconnects / reloads
-        self.assertFalse(bt_main.emit_startup_banner(ui))
-        self.assertFalse(bt_main.emit_startup_banner(ui))
-        self.assertFalse(bt_main.emit_startup_banner(ui))
-        from core.titan_modes import get_titan_manager
-        self.assertEqual(logs, [get_titan_manager().active.boot_line])
+        self.assertFalse(hexvert_main.emit_startup_banner(ui))
+        self.assertFalse(hexvert_main.emit_startup_banner(ui))
+        self.assertFalse(hexvert_main.emit_startup_banner(ui))
+        from core.unit_modes import get_unit_manager
+        self.assertEqual(logs, [get_unit_manager().active.boot_line])
 
 
-class TestShowBTAndUIRegressions(unittest.TestCase):
-    def test_show_bt_uses_instant_screen_capture_and_busy_states(self) -> None:
+class TestShowHexvertAndUIRegressions(unittest.TestCase):
+    def test_show_hexvert_uses_instant_screen_capture_and_busy_states(self) -> None:
         ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
         self.assertIn("capture_active_screen", ui_src)
         self.assertIn("CAPTURING...", ui_src)
@@ -263,7 +263,7 @@ class TestPersonaRouter(unittest.TestCase):
         self.assertEqual(classify_window_persona("dolphin", "dolphin", "Home"), "default")
 
         router = PersonaRouter(
-            window_fn=lambda: ActiveWindowInfo(title="Titanfall 2", app_name="steam", class_name="steam"),
+            window_fn=lambda: ActiveWindowInfo(title="Titanfall", app_name="steam", class_name="steam"),
             fullscreen_fn=lambda: True,
         )
         self.assertFalse(router.should_allow_tts(is_critical_thermal=False))
@@ -565,7 +565,7 @@ class TestThreeFingerPinchAndArbitration(unittest.TestCase):
             wayland_override=False,
         )
 
-        tracker = GestureTracker(pilot_lock=False, point_to_ask=p2a)
+        tracker = GestureTracker(owner_lock=False, point_to_ask=p2a)
         mouse_ups = {"n": 0}
         tracker._send_mouse_up = lambda: mouse_ups.__setitem__("n", mouse_ups["n"] + 1)
         tracker._is_mouse_down = True
@@ -767,7 +767,7 @@ class TestThreeFingerPinchAndArbitration(unittest.TestCase):
     def test_four_finger_gesture_triggers_alt_tab_not_ctrl_tab(self) -> None:
         from core.gesture_tracker import GestureTracker
 
-        tracker = GestureTracker(pilot_lock=False)
+        tracker = GestureTracker(owner_lock=False)
         calls = {"alt_tab": 0, "ctrl_tab": 0}
         tracker._send_alt_tab = lambda: calls.__setitem__("alt_tab", calls["alt_tab"] + 1)
         tracker._send_ctrl_tab = lambda: calls.__setitem__("ctrl_tab", calls["ctrl_tab"] + 1)
@@ -888,7 +888,7 @@ class TestThreeWaySeparationAndOverlay(unittest.TestCase):
             vision_dispatch_fn=lambda _c, r: (vision_calls.append(r), "ok")[1],
             wayland_override=False,
         )
-        tracker = GestureTracker(pilot_lock=False, point_to_ask=p2a)
+        tracker = GestureTracker(owner_lock=False, point_to_ask=p2a)
         tracker._prev_scroll_y = 0.55
 
         # Transition from SCROLL -> POINT_TO_ASK stops scroll immediately
@@ -979,7 +979,7 @@ class TestThreeWaySeparationAndOverlay(unittest.TestCase):
 
         # Confirm ui.py uses real thread-safe Qt signals for overlay updates (no silent swallow)
         ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
-        self.assertIn("_p2a_state_sig      = pyqtSignal(object, object)", ui_src)
+        self.assertIn("_p2a_state_sig      = Signal(object, object)", ui_src)
         self.assertIn("BLOCKED_BY=init_error", ui_src)
 
         # Confirm GestureTracker._process_hand_landmarks genuinely invokes point_to_ask
@@ -994,7 +994,7 @@ class TestThreeWaySeparationAndOverlay(unittest.TestCase):
                 return ArbiterDecision(False, False, False, PointToAskState.IDLE)
 
         spy = _SpyP2A()
-        tracker = GestureTracker(pilot_lock=False, point_to_ask=spy)
+        tracker = GestureTracker(owner_lock=False, point_to_ask=spy)
         tracker._process_hand_landmarks(base_sq, frame_width=1280, frame_height=720)
         self.assertEqual(called["n"], 1)
         self.assertEqual(spy.assert_res, (1280, 720))

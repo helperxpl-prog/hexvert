@@ -20,7 +20,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-log = logging.getLogger("bt7274.companion_bridge")
+log = logging.getLogger("hexvert.companion_bridge")
 
 
 @dataclass(frozen=True)
@@ -75,8 +75,8 @@ class CompanionBridge:
     ) -> None:
         self.enabled = bool(enabled)
         self._allowed = {str(s).strip() for s in (allowed_senders or set()) if str(s).strip()}
-        self._secret = shared_secret or os.getenv("BT_COMPANION_SECRET", "")
-        self._tg_token = telegram_token or os.getenv("BT_TELEGRAM_TOKEN", "")
+        self._secret = shared_secret or os.getenv("HEXVERT_COMPANION_SECRET", "")
+        self._tg_token = telegram_token or os.getenv("HEXVERT_TELEGRAM_TOKEN", "")
         self._rate_limit_s = max(0.0, float(rate_limit_s))
         self._handler = handler
         self._lock = threading.RLock()

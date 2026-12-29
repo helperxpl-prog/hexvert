@@ -1,5 +1,5 @@
 """
-core/file_rag.py — Incremental Local Document & File "Brain" (RAG) for BT-7274.
+core/file_rag.py — Incremental Local Document & File "Brain" (RAG) for Hexvert.
 
 Features:
   - Indexes user-selected folders across ``.pdf``, ``.md``, ``.txt``, ``.py``,
@@ -16,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import re
 import sqlite3
 import threading
 import time
@@ -25,7 +27,7 @@ from typing import Optional, Sequence
 
 from core.memory_store import cosine_similarity, embed_text_local
 
-log = logging.getLogger("bt7274.file_rag")
+log = logging.getLogger("hexvert.file_rag")
 
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
     ".pdf", ".md", ".txt", ".py", ".ino", ".json", ".csv",
@@ -34,12 +36,15 @@ DEFAULT_CHUNK_LINES = 40
 DEFAULT_MAX_FILE_BYTES = 5 * 1024 * 1024  # 5 MB safety cap per file
 
 
+_PRIVATE_NAME = re.compile(r"(?i)(secret|passw|token|credential|api[_-]?key|private[_-]?key|\.env)")
+
+
 def _default_rag_db_path() -> Path:
     try:
         from core.paths import get_user_data_dir
-        return get_user_data_dir() / "data" / "bt_file_rag.db"
+        return get_user_data_dir() / "data" / "hexvert_file_rag.db"
     except Exception:
-        return Path.home() / ".local" / "share" / "bt-7274" / "data" / "bt_file_rag.db"
+        return Path.home() / ".local" / "share" / "hexvert" / "data" / "hexvert_file_rag.db"
 
 
 @dataclass(frozen=True)
@@ -161,7 +166,10 @@ class LocalFileRAG:
                 break
             if not p.is_file() or p.suffix.lower() not in SUPPORTED_EXTENSIONS:
                 continue
-            if any(part.startswith(".") or part in ("node_modules", "__pycache__", "venv", ".venv") for part in p.parts):
+            rel = p.relative_to(root).parts
+            if any(part.startswith(".") or part in ("node_modules", "__pycache__", "venv", ".venv") for part in rel):
+                continue
+            if _PRIVATE_NAME.search(p.name):
                 continue
             try:
                 if p.stat().st_size > DEFAULT_MAX_FILE_BYTES:
@@ -170,11 +178,27 @@ class LocalFileRAG:
                 continue
             candidates.append(p)
 
+        with self._lock:
+            conn = self._connect()
+            try:
+                known = dict(conn.execute("SELECT path, mtime FROM indexed_files").fetchall())
+                inside = str(root.resolve()) + os.sep
+                gone = [k for k in known if k.startswith(inside) and not Path(k).exists()]
+                for k in gone:
+                    conn.execute("DELETE FROM doc_chunks WHERE file_path = ?", (k,))
+                    conn.execute("DELETE FROM indexed_files WHERE path = ?", (k,))
+                conn.commit()
+            finally:
+                conn.close()
+
         for path in candidates:
             stats["scanned"] += 1
             try:
-                fhash = self._file_sha256(path)
                 mtime = path.stat().st_mtime
+                if known.get(str(path.resolve())) == mtime:
+                    stats["skipped_unchanged"] += 1
+                    continue
+                fhash = self._file_sha256(path)
             except Exception:
                 continue
             pstr = str(path.resolve())
@@ -221,7 +245,7 @@ class LocalFileRAG:
                 except Exception as exc:
                     log.debug("Background RAG index error for %s: %s", folder, exc)
 
-        threading.Thread(target=_worker, daemon=True, name="bt-file-rag-indexer").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-file-rag-indexer").start()
 
     def search_local_docs(
         self,
@@ -231,6 +255,7 @@ class LocalFileRAG:
         top_k: int = 5,
     ) -> list[DocChunkHit]:
         q_emb = embed_text_local(query or "")
+        words = [w for w in re.findall(r"\w+", (query or "").lower()) if len(w) > 3]
         with self._lock:
             conn = self._connect()
             try:
@@ -253,7 +278,8 @@ class LocalFileRAG:
                 emb = json.loads(emb_json)
             except Exception:
                 emb = []
-            score = cosine_similarity(q_emb, emb)
+            low = f"{fn} {snip}".lower()
+            score = cosine_similarity(q_emb, emb) + (0.5 * sum(w in low for w in words) / len(words) if words else 0)
             if score > 0.05:
                 hits.append(DocChunkHit(fp, fn, loc, snip, round(score, 4)))
         hits.sort(key=lambda h: h.score, reverse=True)
@@ -270,6 +296,39 @@ def get_file_rag() -> LocalFileRAG:
         if _DEFAULT_RAG is None:
             _DEFAULT_RAG = LocalFileRAG()
         return _DEFAULT_RAG
+
+
+def document_folders() -> list[Path]:
+    """The folders Hexvert may search: the ones chosen in Settings, else Hexvert's own
+    document folder, plus the notes folder."""
+    out: list[Path] = []
+    try:
+        from core.suite_tab import load_suite_prefs
+        out = [Path(f).expanduser() for f in load_suite_prefs().get("doc_folders") or []]
+    except Exception:
+        pass
+    if not out:
+        from memory.config_manager import get_workspace_output_dir
+        out = [Path(get_workspace_output_dir())]
+    from core.vault_sync import get_vault_sync
+    out.append(get_vault_sync().root)
+    return [f for f in dict.fromkeys(out) if f.is_dir()]
+
+
+def find_in_documents(query: str, top_k: int = 5) -> str:
+    """Search the user's folders, after picking up new and changed files."""
+    folders = document_folders()
+    if not folders:
+        return "There is no folder to search yet. The user can choose one in Settings, System, units, notes, smart home."
+    rag = get_file_rag()
+    for f in folders:
+        rag.index_folder(f)
+    inside = tuple(str(f.resolve()) + os.sep for f in folders)
+    hits = [h for h in rag.search_local_docs(query, top_k=50) if h.file_path.startswith(inside)][:top_k]
+    looked = "Searched: " + ", ".join(str(f) for f in folders)
+    if not hits:
+        return f"Nothing found for '{query}'. {looked}."
+    return "\n\n".join(f"{h.filename}, {h.locator}:\n{h.snippet[:500]}" for h in hits) + f"\n\n{looked}."
 
 
 def search_local_docs(query: str, folder_filter: Optional[str] = None, top_k: int = 5) -> list[dict[str, object]]:

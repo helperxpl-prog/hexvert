@@ -1,6 +1,6 @@
 """
 core/tools — Structured JSON tool schemas, safe router, Arduino CLI tool, and
-bounded 3-attempt LLM self-correction loop for BT-7274.
+bounded 3-attempt LLM self-correction loop for Hexvert.
 """
 from core.tools.retry_loop import MAX_ATTEMPTS, RetryLoopResult, run_tool_retry_loop
 from core.tools.router import ToolResult, ToolRouter, build_default_router

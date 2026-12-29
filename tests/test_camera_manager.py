@@ -257,7 +257,7 @@ class TestCameraManager(unittest.TestCase):
         finally:
             mgr.shutdown()
 
-    def test_shared_stream_ref_counting_gestures_and_pilot_feed(self):
+    def test_shared_stream_ref_counting_gestures_and_owner_feed(self):
         fake = _FakeCV2(lambda i, b: _FakeCapture(i, b))
         mgr = CameraManager(cv2_mod=fake, platform_name="win32", get_index_fn=lambda: 0, warmup_timeout=0.25)
         try:
@@ -268,20 +268,20 @@ class TestCameraManager(unittest.TestCase):
             cap = fake.calls[0][2]
 
             # 1 -> 2: second consumer shares exact same stream, ZERO extra opens
-            self.assertTrue(mgr.acquire("pilot_feed"))
+            self.assertTrue(mgr.acquire("owner_feed"))
             self.assertEqual(len(fake.calls), 1)
-            self.assertEqual(mgr.get_active_consumers(), {"gestures", "pilot_feed"})
+            self.assertEqual(mgr.get_active_consumers(), {"gestures", "owner_feed"})
 
             fid1, frame1, _ = mgr.get_latest_frame(0, timeout=1.0, consumer_name="gestures")
-            fid2, frame2, _ = mgr.get_latest_frame(0, timeout=1.0, consumer_name="pilot_feed")
+            fid2, frame2, _ = mgr.get_latest_frame(0, timeout=1.0, consumer_name="owner_feed")
             self.assertIsNotNone(frame1)
             self.assertIsNotNone(frame2)
             # Shared frame must be read-only to prevent in-place mutation races
             self.assertFalse(frame1.flags.writeable)
             self.assertFalse(frame2.flags.writeable)
 
-            # 2 -> 1: releasing pilot_feed keeps camera open & delivering frames to gestures
-            mgr.release("pilot_feed")
+            # 2 -> 1: releasing owner_feed keeps camera open & delivering frames to gestures
+            mgr.release("owner_feed")
             self.assertFalse(cap.released)
             self.assertEqual(mgr.state, STATE_ACTIVE)
             fid3, frame3, _ = mgr.get_latest_frame(fid1, timeout=1.0, consumer_name="gestures")
@@ -301,7 +301,7 @@ class TestCameraManager(unittest.TestCase):
         mgr = CameraManager(cv2_mod=fake, platform_name="win32", get_index_fn=lambda: 0, warmup_timeout=0.25)
         try:
             mgr.acquire("gestures")
-            mgr.acquire("pilot_feed")
+            mgr.acquire("owner_feed")
             self.assertTrue(_wait_until(lambda: mgr.state == STATE_ACTIVE, timeout=2.0))
             fid_a, _, _ = mgr.get_latest_frame(0, timeout=1.0)
             time.sleep(0.1)
@@ -366,12 +366,12 @@ class TestCameraManager(unittest.TestCase):
         mgr = CameraManager(cv2_mod=fake, platform_name="win32", get_index_fn=lambda: 0, warmup_timeout=0.25)
         try:
             mgr.acquire("gestures")
-            mgr.acquire("pilot_feed")
+            mgr.acquire("owner_feed")
             self.assertTrue(_wait_until(lambda: mgr.state == STATE_ACTIVE, timeout=2.0))
             self.assertEqual(mgr.get_opened_info()["index"], 0)
             mgr.set_camera_index(1)
             self.assertTrue(_wait_until(lambda: mgr.get_opened_info()["index"] == 1 and mgr.state == STATE_ACTIVE, timeout=2.0))
-            self.assertEqual(mgr.get_active_consumers(), {"gestures", "pilot_feed"})
+            self.assertEqual(mgr.get_active_consumers(), {"gestures", "owner_feed"})
             self.assertTrue(fake.calls[0][2].released)
         finally:
             mgr.shutdown()

@@ -1,5 +1,5 @@
 """
-core/context_router.py — Smart Active Context Classifier for BT-7274.
+core/context_router.py — Smart Active Context Classifier for Hexvert.
 
 Detects active window title, app/process name, and class via `core.platform`
 across Linux (Wayland KDE/Hyprland & X11) and Windows, classifying context:
@@ -16,7 +16,7 @@ from typing import Dict, Optional
 
 from core.platform import get_platform_adapter
 
-log = logging.getLogger("bt7274.context")
+log = logging.getLogger("hexvert.context")
 
 _BROWSER_IDENTIFIERS = (
     "safari", "firefox", "chromium", "chrome", "google-chrome", "brave", "brave-browser",
@@ -110,8 +110,8 @@ _TERMINAL_IDENTIFIERS = (
 )
 
 
-def is_self_window(win, ignore_titles: tuple[str, ...] = ("bt-7274", "srs //")) -> bool:
-    """Return True if `win` belongs to BT-7274 itself (checked by PID and title/class)."""
+def is_self_window(win, ignore_titles: tuple[str, ...] = ("hexvert", "bt-7274", "srs //")) -> bool:
+    """Return True if `win` belongs to Hexvert itself (checked by PID and title/class)."""
     import os
     if win is None:
         return False
@@ -165,10 +165,10 @@ def _read_selected_text_safely(adapter) -> str:
     return (selected or "").strip()
 
 
-def snapshot_external_context(ignore_titles: tuple[str, ...] = ("bt-7274", "srs //")) -> Dict:
+def snapshot_external_context(ignore_titles: tuple[str, ...] = ("hexvert", "bt-7274", "srs //")) -> Dict:
     """
     Capture the current active external window + highlighted/clipboard text.
-    Never returns BT-7274's own window (checked by PID and title/class).
+    Never returns Hexvert's own window (checked by PID and title/class).
     """
     global _LAST_EXTERNAL_CTX
     adapter = get_platform_adapter()
@@ -197,12 +197,12 @@ def snapshot_external_context(ignore_titles: tuple[str, ...] = ("bt-7274", "srs 
 
 
 def get_last_external_context() -> Optional[Dict]:
-    """Return last recorded non-BT window context (without touching clipboard)."""
+    """Return last recorded non-Hexvert window context (without touching clipboard)."""
     return dict(_LAST_EXTERNAL_CTX) if isinstance(_LAST_EXTERNAL_CTX, dict) else None
 
 
-def update_external_context_cache(ignore_titles: tuple[str, ...] = ("bt-7274", "srs //")) -> None:
-    """Refresh cached external window whenever a non-BT window is active."""
+def update_external_context_cache(ignore_titles: tuple[str, ...] = ("hexvert", "bt-7274", "srs //")) -> None:
+    """Refresh cached external window whenever a non-Hexvert window is active."""
     global _LAST_EXTERNAL_CTX
     try:
         win = get_platform_adapter().get_active_window()

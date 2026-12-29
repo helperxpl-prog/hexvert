@@ -1,5 +1,5 @@
 """
-_comms_core.py - Shared send-only input engine for BT-7274 messaging plugins.
+_comms_core.py - Shared send-only input engine for Hexvert messaging plugins.
 
 Target: EndeavourOS / Arch, KDE Plasma on Wayland.
 
@@ -27,7 +27,7 @@ import threading
 import time
 from typing import List, Optional, Sequence, Tuple, Union
 
-log = logging.getLogger("bt7274.comms")
+log = logging.getLogger("hexvert.comms")
 
 Key = Union[str, int]
 
@@ -48,7 +48,7 @@ class FocusError(CommsError):
 
 
 class AbortedError(CommsError):
-    """Typing was aborted via TacticalCommsEngine.abort()."""
+    """Typing was aborted via CommsEngine.abort()."""
 
 
 # --------------------------------------------------------------------------- #
@@ -84,7 +84,7 @@ _PUNCT_PAUSE = {
 }
 
 
-class TacticalCommsEngine:
+class CommsEngine:
     """Cross-platform typing, key injection, and window focusing via core.platform."""
 
     def __init__(
@@ -383,16 +383,16 @@ class TacticalCommsEngine:
 # --------------------------------------------------------------------------- #
 # Shared singleton
 # --------------------------------------------------------------------------- #
-_engine: Optional[TacticalCommsEngine] = None
+_engine: Optional[CommsEngine] = None
 _engine_lock = threading.Lock()
 
 
-def get_engine() -> TacticalCommsEngine:
+def get_engine() -> CommsEngine:
     """Lazily build one engine shared by every comms plugin."""
     global _engine
     with _engine_lock:
         if _engine is None:
-            _engine = TacticalCommsEngine()
+            _engine = CommsEngine()
         return _engine
 
 
@@ -402,7 +402,7 @@ if __name__ == "__main__":
     for tool in ("ydotool", "kdotool", "wmctrl"):
         print(f"{tool:8s}: {shutil.which(tool) or 'NOT FOUND'}")
     try:
-        eng = TacticalCommsEngine()
+        eng = CommsEngine()
         print("socket  :", eng.socket_path)
     except CommsError as exc:
         print("ERROR   :", exc)

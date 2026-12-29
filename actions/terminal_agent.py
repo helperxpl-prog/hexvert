@@ -1,14 +1,14 @@
 """
 actions/terminal_agent.py — Bundled Smart Terminal, Error-Fixing & Live-Typing Tool.
 
-Discovered automatically by `core.action_loader`. Exposes one unified entry point
+Discovered automatically by `core.tool_host`. Exposes one unified entry point
 (`terminal_agent`) supporting:
 - diagnose_and_fix: Run read-only system/error diagnostics -> plan fix -> open/focus native
   terminal -> type command character-by-character -> verify (max 3 retries).
 - diagnose_only: Run bounded Tier-1 read-only diagnostics and return environment fingerprint + output.
 - type_command: Risk-classify an explicit command, back up user configs, focus terminal,
   and live-type char-by-char (never uses clipboard; holds before Enter on Tier 3).
-- approve_enter / send_ctrl_c / abort / status: Live execution controls.
+- send_ctrl_c / abort / status: Live execution controls. Approving Enter is the user's alone.
 """
 from __future__ import annotations
 
@@ -58,7 +58,9 @@ def terminal_agent(
         return agent.send_ctrl_c()
 
     if action in ("approve", "approve_enter", "press_enter"):
-        return agent.approve_enter()
+        # Only the HUD button (or the user's own Enter key) may approve a command.
+        return ("Only the user can approve this. Ask them to press APPROVE / ENTER on the HUD, "
+                "or Enter in the terminal.")
 
     if action == "status":
         snap = agent.snapshot().to_dict()
@@ -129,7 +131,7 @@ TOOL = {
                 "description": (
                     "Operation: diagnose_and_fix (default for errors/fixes), diagnose_only "
                     "(read-only inspection + fingerprint), type_command (live-type explicit command), "
-                    "approve_enter, send_ctrl_c, abort, or status."
+                    "send_ctrl_c, abort, or status. Only the user can press Enter on a waiting command."
                 ),
             },
             "goal": {
@@ -167,7 +169,7 @@ TOOL = {
             },
             "session_mode": {
                 "type": "STRING",
-                "description": "auto (focus existing terminal or launch one), existing, or dedicated (open new BT-7274 terminal).",
+                "description": "auto (focus existing terminal or launch one), existing, or dedicated (open new Hexvert terminal).",
             },
             "preferred_terminal": {
                 "type": "STRING",

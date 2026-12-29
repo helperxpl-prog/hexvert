@@ -21,9 +21,16 @@ _TAG_RE = re.compile(r"(?<!\w)#([A-Za-z][A-Za-z0-9_/\-]*)")
 
 
 def _default_vault_dir() -> Path:
-    env = os.getenv("BT_VAULT_DIR", "").strip()
+    env = os.getenv("HEXVERT_VAULT_DIR", "").strip()
     if env:
         return Path(env)
+    try:
+        from core.suite_tab import load_suite_prefs
+        saved = str(load_suite_prefs().get("vault_dir") or "").strip()
+        if saved and Path(saved).is_dir():
+            return Path(saved)
+    except Exception:
+        pass
     try:
         from core.paths import get_data_dir
         return Path(get_data_dir()) / "vault"
@@ -93,7 +100,7 @@ class VaultSync:
         with self._lock:
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.is_file():
-                content = f"---\ntitle: {d.isoformat()}\ntags: [daily, bt7274]\n---\n\n# {d.isoformat()}\n\n## {heading}\n{line}\n"
+                content = f"---\ntitle: {d.isoformat()}\ntags: [daily, hexvert]\n---\n\n# {d.isoformat()}\n\n## {heading}\n{line}\n"
                 target.write_text(content, encoding="utf-8")
             else:
                 existing = target.read_text(encoding="utf-8", errors="replace")
@@ -170,7 +177,7 @@ _VAULT_LOCK = threading.Lock()
 def get_vault_sync() -> VaultSync:
     global _DEFAULT_VAULT
     with _VAULT_LOCK:
-        if _DEFAULT_VAULT is None:
+        if _DEFAULT_VAULT is None or _DEFAULT_VAULT.root != _default_vault_dir().resolve():
             _DEFAULT_VAULT = VaultSync()
         return _DEFAULT_VAULT
 
