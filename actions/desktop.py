@@ -1,4 +1,5 @@
 #desktop.py
+import ast
 import os
 import sys
 import json
@@ -14,6 +15,8 @@ try:
     _PYAUTOGUI = True
 except ImportError:
     _PYAUTOGUI = False
+
+from core import confirm
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
@@ -37,7 +40,7 @@ def _build_sandbox() -> dict:
         "len": len, "str": str, "int": int, "float": float,
         "bool": bool, "list": list, "dict": dict, "tuple": tuple,
         "range": range, "enumerate": enumerate, "sorted": sorted,
-        "isinstance": isinstance, "hasattr": hasattr, "getattr": getattr,
+        "isinstance": isinstance,
         "max": max, "min": min, "sum": sum, "abs": abs,
         "zip": zip, "map": map, "filter": filter,
     }
@@ -59,11 +62,9 @@ def _build_sandbox() -> dict:
 
     if _OS == "Windows":
         try:
-            import ctypes
             import winreg
-            sandbox["ctypes"] = ctypes
             sandbox["winreg"] = type("winreg", (), {
-                # Sadece okuma
+                # Read only
                 "OpenKey":      winreg.OpenKey,
                 "QueryValueEx": winreg.QueryValueEx,
                 "HKEY_CURRENT_USER": winreg.HKEY_CURRENT_USER,
@@ -74,9 +75,63 @@ def _build_sandbox() -> dict:
     return sandbox
 
 
+# Methods that delete, overwrite or replace files. The prompt forbids them; this
+# enforces it, because a prompt is a request and not a limit.
+_FORBIDDEN_CALLS = {
+    "unlink", "rmdir", "rename", "write_text", "write_bytes", "open", "touch",
+    "chmod", "lchmod", "symlink_to", "hardlink_to", "link_to", "rmtree", "move",
+    "remove", "system", "popen",
+}
+
+
+def _unsafe_reason(code: str) -> str:
+    """Why this generated code may not run, or '' when nothing forbidden is used."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as e:
+        return f"it is not valid Python ({e.msg})"
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            return "it imports a module"
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith("_"):
+                return f"it uses the internal name '{node.attr}'"
+            if node.attr in _FORBIDDEN_CALLS:
+                return f"it uses '{node.attr}', which can delete or overwrite files"
+            if node.attr in ("format", "format_map"):
+                return f"it uses '{node.attr}'"
+        if isinstance(node, ast.Name) and node.id.startswith("__"):
+            return f"it uses the internal name '{node.id}'"
+        # str.replace takes two arguments; Path.replace takes one and overwrites.
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "replace" and len(node.args) < 2):
+            return "it uses 'replace', which can overwrite files"
+    return ""
+
+
+def _confirm_generated_code(task: str, code: str, player=None) -> str:
+    """Show the generated code on the HUD and run it only if the user confirms."""
+    if code.startswith("ERROR:"):
+        return code
+    if not code or code.strip() == "UNSAFE":
+        return "This action cannot be performed safely."
+    reason = _unsafe_reason(code)
+    if not reason and len(code) > 4000:
+        reason = "it is too long to show you in full"
+    if reason:
+        return f"I did not run the generated code because {reason}. Nothing was changed."
+    return confirm.request(
+        key="desktop_task", title=f"Run this code: {task[:80]}", detail=code + "\n",
+        run=lambda: _execute_generated_code(code, player=player),
+    )
+
+
 def _execute_generated_code(code: str, player=None) -> str:
     if not code or code.strip() == "UNSAFE":
         return "This action cannot be performed safely."
+    reason = _unsafe_reason(code)
+    if reason:
+        return f"I did not run the generated code because {reason}. Nothing was changed."
 
     # Kod temizleme
     if code.startswith("```"):
@@ -103,7 +158,7 @@ def _ask_gemini_for_desktop_action(task: str) -> str:
 
     os_specific = ""
     if _OS == "Windows":
-        os_specific = "- ctypes (Windows API calls, read-only)\n- winreg (registry READ only)"
+        os_specific = "- winreg (registry READ only)"
     elif _OS == "Darwin":
         os_specific = "- subprocess is NOT available; use pyautogui or Path only"
     else:
@@ -463,12 +518,12 @@ def desktop_control(
                 player.write_log("[Desktop] Generating action...")
 
             code = _ask_gemini_for_desktop_action(actual_task)
-            return _execute_generated_code(code, player=player)
+            return _confirm_generated_code(actual_task, code, player=player)
 
         else:
             if action:
                 code = _ask_gemini_for_desktop_action(action)
-                return _execute_generated_code(code, player=player)
+                return _confirm_generated_code(action, code, player=player)
             return "No action or task specified."
 
     except Exception as e:

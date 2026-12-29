@@ -63,12 +63,14 @@ _lock = threading.Lock()
 _show_cb: Optional[Callable[[str, str], None]] = None
 _hide_cb: Optional[Callable[[], None]] = None
 _log_cb:  Optional[Callable[[str], None]] = None
+# (title, result) after a confirmed action finished, so the assistant can report it.
+_done_cb: Optional[Callable[[str, str], None]] = None
 
 
-def bind(show, hide, log=None) -> None:
+def bind(show, hide, log=None, done=None) -> None:
     """Wire this module to the HUD. Called once from main.py at startup."""
-    global _show_cb, _hide_cb, _log_cb
-    _show_cb, _hide_cb, _log_cb = show, hide, log
+    global _show_cb, _hide_cb, _log_cb, _done_cb
+    _show_cb, _hide_cb, _log_cb, _done_cb = show, hide, log, done
 
 
 def _log(msg: str) -> None:
@@ -94,6 +96,10 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
                 f"not available, so I have not done it.")
 
     with _lock:
+        # Never swap the action under a banner the user is already reading.
+        if _pending is not None and time.monotonic() - _pending.at <= TIMEOUT_SECONDS:
+            return ("There is already a confirmation waiting on screen. "
+                    "Ask the user to answer that one first.")
         _pending = _Pending(key=key, title=title, detail=detail,
                             run=run, at=time.monotonic())
 
@@ -145,7 +151,13 @@ def resolve(accepted: bool) -> None:
             result = p.run() or "Done."
             _log(f"SYS: Confirmed — {p.title}. {result}")
         except Exception as e:
+            result = f"Failed: {e}"
             _log(f"ERR: {p.title} failed — {e}")
+        if _done_cb:
+            try:
+                _done_cb(p.title, str(result))
+            except Exception:
+                pass
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()
