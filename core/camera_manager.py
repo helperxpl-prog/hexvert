@@ -211,9 +211,10 @@ def _mark_readonly(frame: Any) -> Any:
 
 def _default_get_camera_index() -> int:
     try:
-        from memory.config_manager import get_camera_index
-        return int(get_camera_index())
+        from core.camera_devices import current_index
+        return current_index()
     except Exception:
+        log.exception("The chosen camera could not be looked up")
         return 0
 
 
@@ -356,6 +357,7 @@ class CameraManager:
         if not name:
             return False
 
+        wanted = int(camera_index) if camera_index is not None else int(self._get_index_fn())
         wait_old_thread: Optional[threading.Thread] = None
         with self._lock:
             if not self._consumers and self._thread is not None and self._thread.is_alive():
@@ -376,7 +378,7 @@ class CameraManager:
             self._consumers.add(name)
 
             if was_empty or self._thread is None or not self._thread.is_alive():
-                desired_idx = int(camera_index) if camera_index is not None else int(self._get_index_fn())
+                desired_idx = wanted
                 self._target_index = desired_idx
                 self._width = int(width or _DEFAULT_WIDTH)
                 self._height = int(height or _DEFAULT_HEIGHT)
@@ -690,12 +692,16 @@ class CameraManager:
         backends = get_backend_candidates(cv2_mod, plat)
 
         indices: list[int] = [int(requested_index)]
-        if int(requested_index) != 0:
-            indices.append(0)
-        if probe_fallback:
-            for extra in range(_MAX_PROBE_INDICES):
-                if extra not in indices:
-                    indices.append(extra)
+        if self._cv2_override is None:
+            from core import camera_devices
+            if requested_index < 0:             # the chosen camera is not there
+                return None, None, "", None, False, []
+            indices += camera_devices.others(requested_index) if probe_fallback else []
+            if camera_devices.number_is_exact():
+                backends = backends[:1]
+        elif probe_fallback:
+            indices += [extra for extra in (0, *range(_MAX_PROBE_INDICES)) if extra not in indices]
+            indices = list(dict.fromkeys(indices))
 
         attempted: list[str] = []
 
@@ -726,7 +732,8 @@ class CameraManager:
                             b_name,
                             getattr(first_frame, "shape", "?"),
                         )
-                        return cap, idx, b_name, first_frame, False, attempted
+                        own = plat.startswith("linux") and idx == 10        # what we would send there comes from there
+                        return cap, idx, b_name, first_frame, own, attempted
 
                     log.warning(
                         "Camera %s returned isOpened=True but delivered no valid frame within %.1fs; trying fallback",
@@ -761,7 +768,7 @@ class CameraManager:
                     _safe_release(cap)
 
         # Linux virtual loopback fallback (/dev/video10)
-        if plat.startswith("linux") and os.path.exists("/dev/video10") and not self._stop_event.is_set():
+        if plat.startswith("linux") and len(indices) > 1 and os.path.exists("/dev/video10") and not self._stop_event.is_set():
             cap = None
             attempted.append("/dev/video10")
             try:
@@ -776,6 +783,17 @@ class CameraManager:
             _safe_release(cap)
 
         return None, None, "", None, False, attempted
+
+    def _why_not(self, attempted: list[str]) -> str:
+        if self._cv2_override is None:
+            from core import camera_devices
+            if self._target_index < 0:
+                return camera_devices.missing_message()
+            if len({tag.split("/")[0] for tag in attempted}) == 1:
+                name = camera_devices.get_camera_name(self._target_index)
+                return (f"{name} gives no picture. Close other programs that use it, or choose another camera in "
+                        "Settings.")
+        return actionable_camera_error(self._platform_name, attempted=attempted)
 
     def _warmup_read(self, cap: Any) -> Any:
         """Read until a non-empty frame arrives or warm-up timeout expires."""
@@ -853,7 +871,7 @@ class CameraManager:
                 return
             if cap is None:
                 final_state = STATE_ERROR
-                final_detail = actionable_camera_error(self._platform_name, attempted=attempted)
+                final_detail = self._why_not(attempted)
                 log.error("%s", final_detail)
                 return
 
@@ -895,7 +913,7 @@ class CameraManager:
                         break
                     if cap is None:
                         final_state = STATE_ERROR
-                        final_detail = actionable_camera_error(self._platform_name, attempted=attempted)
+                        final_detail = self._why_not(attempted)
                         log.error("%s", final_detail)
                         return
                     with self._lock:

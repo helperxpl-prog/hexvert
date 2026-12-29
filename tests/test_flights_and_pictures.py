@@ -58,7 +58,7 @@ class CameraPictureTests(unittest.TestCase):
     def test_picture_is_small_and_the_camera_is_given_back(self):
         cameras = mock.Mock()
         cameras.wait_for_frame.return_value = (1, np.zeros((1080, 1920, 3), np.uint8), 0)
-        with mock.patch("core.camera_manager.get_camera_manager", return_value=cameras), mock.patch.object(sp, "_camera_number", return_value=0):
+        with mock.patch("core.camera_manager.get_camera_manager", return_value=cameras):
             data, kind = sp.camera_picture()
             import cv2
             self.assertEqual(cv2.imdecode(np.frombuffer(data, np.uint8), 1).shape, (720, 1280, 3))

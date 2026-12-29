@@ -1,21 +1,16 @@
 """
-core/camera_devices.py — Discover, enumerate, and switch video cameras for Hexvert.
+core/camera_devices.py — Which cameras there are, and which one Hexvert uses.
 
-WHY
-    Hexvert uses cameras for visual perception (actions/screen_processor.py),
-    top-center PiP feed (ui.py WebcamPIPOverlay), and hand gesture tracking (core/gesture_tracker.py).
-    When a user plugs in an external USB camera or has multiple video inputs,
-    they need a reliable way to view, select, and switch between cameras without
-    manual configuration file editing or restarting the app.
+A camera is remembered by its identity, not by its number: numbers change when a
+camera is plugged in or a virtual one is installed. The list has the same order
+as OpenCV's numbers, because both come from the same place:
 
-PLATFORM SUPPORT
-    Linux:
-        1. Enumerates via v4l2-ctl (querying capabilities to exclude metadata
-           nodes and loopback sink devices like /dev/video10).
-        2. Fallback to /sys/class/video4linux sysfs inspection.
-    Windows & macOS:
-        Probes camera indices using OpenCV VideoCapture.
-    Cached for fast HUD rendering; refreshable on demand.
+    Linux    the video devices themselves are asked what they can do
+    Windows  DirectShow's own list, which OpenCV counts through as well
+    macOS    each number is tried
+
+As long as nobody has chosen, a real camera comes before a virtual one. A chosen
+camera is never replaced by another behind the user's back.
 """
 
 from __future__ import annotations
@@ -24,11 +19,11 @@ import glob
 import logging
 import os
 import re
-import shutil
-import subprocess
+import struct
+import sys
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 log = logging.getLogger("hexvert.camera_devices")
 
@@ -76,225 +71,244 @@ def prefetch_cameras(force_refresh: bool = False) -> None:
     ).start()
 
 
-def _get_windows_camera_names() -> list[str]:
-    """Query friendly camera device names on Windows via WMI / PowerShell."""
-    import sys
-    if sys.platform != "win32":
-        return []
-    try:
-        import wmi  # type: ignore
-        c = wmi.WMI()
-        names = [
-            str(dev.Name).strip()
-            for dev in c.Win32_PnPEntity()
-            if getattr(dev, "PNPClass", "") in ("Camera", "Image") and getattr(dev, "Name", None)
-        ]
-        if names:
-            return names
-    except Exception:
-        pass
-    try:
-        ps_cmd = (
-            "Get-CimInstance Win32_PnPEntity "
-            "| Where-Object { $_.PNPClass -in 'Camera','Image' -and $_.Status -eq 'OK' } "
-            "| Select-Object -ExpandProperty Name"
-        )
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        res = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-            capture_output=True, text=True, timeout=2.5, creationflags=flags,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            return [line.strip() for line in res.stdout.splitlines() if line.strip()]
-    except Exception:
-        pass
-    return []
+_VIRTUAL_NAME = re.compile(r"virtual|\bobs\b|loopback|broadcast|droidcam|iriun|epoccam|\bcamo\b|manycam|snap camera|xsplit|"
+                           r"splitcam|youcam|\bvcam\b|\bndi\b|dummy|screen.?cap", re.I)
 
 
-def _clean_camera_label(raw: str, dev_path: str = "") -> str:
-    """Format a clean, readable name from v4l2 or sysfs output."""
-    s = re.sub(r"\s*\(usb-[^)]+\)", "", raw).strip()
-    if ":" in s:
-        parts = [p.strip() for p in s.split(":", 1)]
-        p0_low = parts[0].lower()
-        p1_low = parts[1].lower()
-        if p0_low.startswith(p1_low[:4]) or p1_low.startswith(p0_low[:4]):
-            s = parts[0]
-        else:
-            s = f"{parts[0]} - {parts[1]}"
-    if dev_path and not dev_path.isdigit():
-        s = f"{s} ({dev_path})"
-    return s
+def is_virtual(name: str, address: str = "") -> bool:
+    """A camera made by a program, such as OBS."""
+    return bool(_VIRTUAL_NAME.search(name) or re.search(r"loopback|[?\\\\](root|swd)#", address, re.I))
+
+
+# ── Linux ────────────────────────────────────────────────────────────────────
+
+_QUERYCAP, _CAPABILITY = 0x80685600, struct.Struct("16s32s32sIII12x")
+_CAPTURES = 0x00000001 | 0x00001000          # one plane or several
+
+
+def _linux_cameras() -> list[dict[str, Any]]:
+    import fcntl
+    found = []
+    for path in sorted(glob.glob("/dev/video*"), key=lambda p: int(re.sub(r"\D", "", p) or 0)):
+        number = re.fullmatch(r"/dev/video(\d+)", path)
+        if not number:
+            continue
+        try:
+            device = os.open(path, os.O_RDWR | os.O_NONBLOCK)       # asking does not switch the camera on
+        except OSError as exc:
+            log.debug("%s cannot be opened: %s", path, exc)
+            continue
+        try:
+            answer = fcntl.ioctl(device, _QUERYCAP, bytes(_CAPABILITY.size))
+        except OSError:
+            continue
+        finally:
+            os.close(device)
+        _driver, card, bus, _version, everything, here = _CAPABILITY.unpack(answer)
+        if not (here or everything) & _CAPTURES:        # this device carries no pictures, only data about them
+            continue
+        card, bus = (text.split(b"\0")[0].decode("utf-8", "replace").strip() for text in (card, bus))
+        name = card.split(":")[0].strip() or f"Camera {number[1]}"
+        found.append({"index": int(number[1]), "name": name, "path": path, "id": f"{bus}|{card}",
+                      "virtual": is_virtual(card, bus)})
+    return found
+
+
+# ── Windows ──────────────────────────────────────────────────────────────────
+
+def _windows_devices() -> list[tuple[str, str]]:
+    """(name, address) of every camera, in the order in which OpenCV's DirectShow part counts them."""
+    import ctypes
+    import uuid
+    from ctypes import POINTER, byref, c_long, c_ulong, c_void_p, c_wchar_p
+
+    def guid(text: str):
+        return (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
+
+    def method(thing: c_void_p, number: int, *types):
+        table = ctypes.cast(thing, POINTER(POINTER(c_void_p))).contents
+        call = ctypes.WINFUNCTYPE(c_long, c_void_p, *types)(table[number])
+        return lambda *values: call(thing, *values)
+
+    class Variant(ctypes.Structure):
+        _fields_ = [("kind", ctypes.c_ushort), ("reserved", ctypes.c_ushort * 3), ("text", c_void_p), ("rest", c_void_p)]
+
+    ole, oleaut = ctypes.WinDLL("ole32"), ctypes.WinDLL("oleaut32")
+    ole.CoInitializeEx.argtypes, ole.CoInitializeEx.restype = [c_void_p, c_ulong], c_long
+    ole.CoCreateInstance.argtypes = [c_void_p, c_void_p, c_ulong, c_void_p, c_void_p]
+    ole.CoCreateInstance.restype = c_long
+    oleaut.VariantClear.argtypes = [c_void_p]
+
+    def read(bag: c_void_p, what: str) -> str:
+        value = Variant()
+        if method(bag, 3, c_wchar_p, c_void_p, c_void_p)(what, byref(value), None) != 0:
+            return ""
+        try:
+            return ctypes.wstring_at(value.text) if value.kind == 8 and value.text else ""
+        finally:
+            oleaut.VariantClear(byref(value))
+
+    def let_go(thing: c_void_p) -> None:
+        if thing:
+            method(thing, 2)()
+
+    found: list[tuple[str, str]] = []
+    started = ole.CoInitializeEx(None, 0) in (0, 1)
+    maker, cameras = c_void_p(), c_void_p()
+    try:
+        result = ole.CoCreateInstance(guid("62BE5D10-60EB-11D0-BD3B-00A0C911CE86"), None, 1,
+                                      guid("29840822-5B84-11D0-BD3B-00A0C911CE86"), byref(maker))
+        if result != 0:
+            raise OSError(f"DirectShow does not answer ({result & 0xFFFFFFFF:#x})")
+        category = guid("860BB310-5D01-11D0-BD3B-00A0C911CE86")
+        if method(maker, 3, c_void_p, c_void_p, c_ulong)(category, byref(cameras), 0) != 0:
+            return found                                     # there is no camera
+        while True:
+            one, bag = c_void_p(), c_void_p()
+            if method(cameras, 3, c_ulong, c_void_p, c_void_p)(1, byref(one), None) != 0:
+                return found
+            name = address = ""
+            try:
+                bag_id = guid("55272A00-42CB-11CE-8135-00AA004BB851")
+                if method(one, 9, c_void_p, c_void_p, c_void_p, c_void_p)(None, None, bag_id, byref(bag)) == 0:
+                    name, address = read(bag, "FriendlyName"), read(bag, "DevicePath")
+            finally:
+                let_go(bag)
+                let_go(one)
+            found.append((name, address))                    # also without a name, or the numbers would be off
+    finally:
+        let_go(cameras)
+        let_go(maker)
+        if started:
+            ole.CoUninitialize()
+
+
+def _windows_cameras() -> list[dict[str, Any]]:
+    return [{"index": number, "name": name or f"Camera {number}", "path": address, "id": address or f"name:{name}",
+             "virtual": not address or is_virtual(name, address)}
+            for number, (name, address) in enumerate(_windows_devices())]
+
+
+# ── The list ─────────────────────────────────────────────────────────────────
+
+def _tried_cameras() -> list[dict[str, Any]]:
+    from core.camera_manager import get_camera_manager
+    found = get_camera_manager().probe_indices(max_indices=6 if sys.platform == "win32" else 4)
+    return [{**camera, "id": f"number:{camera['index']}", "virtual": is_virtual(camera["name"])} for camera in found]
 
 
 def list_cameras(force_refresh: bool = False) -> list[dict[str, Any]]:
-    """Return a list of available video capture cameras.
-
-    Each entry is a dict:
-        {"index": int, "name": str, "path": str}
-    """
+    """Every camera as {"index", "name", "path", "id", "virtual"}. Names are unique."""
     global _cache, _cache_time
-
-    now = time.monotonic()
     with _cache_lock:
-        if not force_refresh and _cache is not None and (now - _cache_time < _CACHE_TTL):
+        if not force_refresh and _cache is not None and time.monotonic() - _cache_time < _CACHE_TTL:
             return list(_cache)
-
-    cameras: list[dict[str, Any]] = []
-    seen_indices: set[int] = set()
-
-    # 1. Linux v4l2-ctl enumeration (most accurate capabilities check)
-    if shutil.which("v4l2-ctl"):
+    ask = {"linux": _linux_cameras, "win32": _windows_cameras}.get(sys.platform, _tried_cameras)
+    try:
+        cameras = ask()
+    except Exception as exc:
+        log.warning("The cameras could not be listed (%s); trying the numbers instead", exc)
         try:
-            res = subprocess.run(
-                ["v4l2-ctl", "--list-devices"],
-                capture_output=True,
-                text=True,
-                timeout=2.0,
-            )
-            if res.returncode == 0:
-                lines = res.stdout.strip().split("\n")
-                cur_label = ""
-                for line in lines:
-                    if not line.startswith("\t") and line.strip():
-                        cur_label = line.strip().rstrip(":")
-                    elif line.startswith("\t"):
-                        dev = line.strip()
-                        m = re.search(r"video(\d+)", dev)
-                        if m:
-                            idx = int(m.group(1))
-                            if idx in seen_indices:
-                                continue
-                            try:
-                                cap_res = subprocess.run(
-                                    ["v4l2-ctl", f"--device={dev}", "--all"],
-                                    capture_output=True,
-                                    text=True,
-                                    timeout=1.0,
-                                )
-                                out = cap_res.stdout
-                                caps_part = out.split("Device Caps")[1] if "Device Caps" in out else out
-                                # Must have Video Capture, not purely metadata or video output
-                                if (
-                                    "Video Capture" in caps_part
-                                    and "Metadata Capture" not in caps_part
-                                    and "Video Output" not in caps_part
-                                ):
-                                    clean_name = _clean_camera_label(cur_label or f"Camera {idx}", dev)
-                                    cameras.append({"index": idx, "name": clean_name, "path": dev})
-                                    seen_indices.add(idx)
-                            except Exception:
-                                pass
+            cameras = _tried_cameras()
         except Exception:
-            pass
-
-    # 2. Linux /sys/class/video4linux fallback
-    if not cameras and os.path.exists("/sys/class/video4linux"):
-        for p in sorted(
-            glob.glob("/sys/class/video4linux/video*"),
-            key=lambda s: int(re.search(r"\d+", s).group() if re.search(r"\d+", s) else 0),
-        ):
-            try:
-                base = os.path.basename(p)
-                m = re.search(r"\d+", base)
-                if not m:
-                    continue
-                idx = int(m.group())
-                if idx in seen_indices:
-                    continue
-                name_file = os.path.join(p, "name")
-                index_file = os.path.join(p, "index")
-                raw_name = (
-                    open(name_file, encoding="utf-8").read().strip()
-                    if os.path.exists(name_file)
-                    else f"Camera {idx}"
-                )
-                stream_idx = (
-                    open(index_file, encoding="utf-8").read().strip()
-                    if os.path.exists(index_file)
-                    else "0"
-                )
-                low_name = raw_name.lower()
-                # Exclude secondary metadata streams (index != 0) and virtual loopback/broadcast sinks
-                if stream_idx == "0" and "loopback" not in low_name and "broadcast" not in low_name:
-                    dev_path = f"/dev/{base}"
-                    clean_name = _clean_camera_label(raw_name, dev_path)
-                    cameras.append({"index": idx, "name": clean_name, "path": dev_path})
-                    seen_indices.add(idx)
-            except Exception:
-                pass
-
-    # 3. Delegated probe via CameraManager (Windows/macOS or minimal environments)
-    #    CameraManager owns all VideoCapture calls and strictly skips active indices.
-    if not cameras:
-        try:
-            import sys
-            from core.camera_manager import get_camera_manager
-
-            win_names = _get_windows_camera_names() if sys.platform == "win32" else []
-            probed = get_camera_manager().probe_indices(
-                max_indices=6 if sys.platform == "win32" else 4,
-                win_names=win_names,
-            )
-            for entry in probed:
-                idx = int(entry["index"])
-                if idx not in seen_indices:
-                    cameras.append(entry)
-                    seen_indices.add(idx)
-        except Exception as exc:
-            log.debug("CameraManager probe fallback failed: %s", exc)
-
-    # Final fallback if absolutely nothing responds
-    if not cameras:
-        import sys
-        default_label = "Default Camera" if sys.platform in ("darwin", "win32") else "Default Camera (/dev/video0)"
-        dev_path = "0" if sys.platform in ("darwin", "win32") else "/dev/video0"
-        cameras = [{"index": 0, "name": default_label, "path": dev_path}]
-
-    cameras.sort(key=lambda c: c["index"])
-
+            log.exception("The cameras could not be tried either")
+            cameras = []
+    for key in ("name", "id"):                  # two of the same kind
+        seen: dict[str, int] = {}
+        for camera in cameras:
+            text = camera[key]
+            seen[text] = seen.get(text, 0) + 1
+            if seen[text] > 1:
+                camera[key] = f"{text} ({seen[text]})"
     with _cache_lock:
-        _cache = list(cameras)
-        _cache_time = time.monotonic()
-
+        _cache, _cache_time = list(cameras), time.monotonic()
     return list(cameras)
 
 
+def label(camera: dict[str, Any]) -> str:
+    return camera["name"] + (" (virtual)" if camera.get("virtual") and "virtual" not in camera["name"].lower() else "")
+
+
 def get_camera_name(index: int) -> str:
-    """Return friendly display name for camera index."""
-    cams = list_cameras()
-    for c in cams:
-        if c["index"] == index:
-            return c["name"]
-    return f"Camera {index}"
+    return next((label(c) for c in list_cameras() if c["index"] == index), f"Camera {index}")
+
+
+# ── The choice ───────────────────────────────────────────────────────────────
+
+NOT_CONNECTED = -1
+
+
+def _saved() -> tuple[str, str, Optional[int]]:
+    """(identity, name, number). Before version 1.2 only the number was kept."""
+    from memory.config_manager import load_api_keys
+    settings = load_api_keys()
+    number = settings.get("camera_index")
+    return (str(settings.get("camera_id") or ""), str(settings.get("camera_name") or ""),
+            number if isinstance(number, int) and not isinstance(number, bool) else None)
+
+
+def _best(cameras: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(cameras, key=lambda c: (bool(c.get("virtual")), c["index"]))
+
+
+def current_index() -> int:
+    """The camera to use now, or NOT_CONNECTED if the chosen one is missing."""
+    identity, name, number = _saved()
+    quick = sys.platform in ("linux", "win32")          # elsewhere listing means switching cameras on
+    cameras = list_cameras() if quick else get_cached_cameras() or []
+    if identity:
+        for again in (False, True):                     # the second time it may have been plugged in since
+            if again and quick:
+                cameras = list_cameras(force_refresh=True)
+            # Plugged in elsewhere, a camera has a new address but the same name
+            same = [c for c in cameras if c["id"] == identity] or [c for c in cameras if name and c["name"] == name]
+            if same:
+                return same[0]["index"]
+        return NOT_CONNECTED if quick else number or 0
+    if not cameras:
+        return number or 0
+    # A bare number from an earlier version may mean another camera today. It counts only for a real one.
+    kept = [c for c in cameras if c["index"] == number and not c.get("virtual")]
+    return (kept or _best(cameras))[0]["index"]
+
+
+def missing_message() -> str:
+    return f"The chosen camera ({_saved()[1] or 'unknown'}) is not connected. Choose another one in Settings."
+
+
+def others(index: int) -> list[int]:
+    """What may be tried when `index` does not open: nothing after a choice, otherwise real cameras first."""
+    if _saved()[0]:
+        return []
+    cameras = get_cached_cameras() or []
+    return [c["index"] for c in _best(cameras) if c["index"] != index]
+
+
+def number_is_exact() -> bool:
+    """With several cameras on Windows, only DirectShow counts them in the order of our list."""
+    return sys.platform == "win32" and len(get_cached_cameras() or []) > 1
+
+
+def choose(index: int) -> None:
+    """Remember the user's choice."""
+    from memory.config_manager import change_settings
+    camera = next((c for c in list_cameras() if c["index"] == index), None)
+    change_settings(camera_index=int(index), camera_id=camera["id"] if camera else "",
+                    camera_name=camera["name"] if camera else "")
 
 
 def switch_camera(target_index: int | None = None) -> int:
-    """Switch camera to target_index, or cycle to next available camera.
-
-    Persists selection to api_keys.json and returns the chosen index.
-    """
-    from memory.config_manager import get_camera_index, save_camera_index
-
-    cams = list_cameras(force_refresh=True)
-    if not cams:
-        return 0
-
-    if target_index is not None:
-        save_camera_index(target_index)
-        return target_index
-
-    cur_idx = get_camera_index()
-    indices = [c["index"] for c in cams]
-
-    if cur_idx in indices:
-        next_pos = (indices.index(cur_idx) + 1) % len(indices)
-        chosen = indices[next_pos]
-    else:
-        chosen = indices[0]
-
-    save_camera_index(chosen)
-    return chosen
+    """Choose this camera, or the next one in the list, and go on with it at once if a camera is running."""
+    cameras = list_cameras(force_refresh=True)
+    if not cameras:
+        raise RuntimeError("No camera was found.")
+    if target_index is None:
+        numbers, now = [c["index"] for c in cameras], current_index()
+        target_index = numbers[(numbers.index(now) + 1) % len(numbers)] if now in numbers else numbers[0]
+    choose(target_index)
+    from core.camera_manager import get_camera_manager
+    get_camera_manager().set_camera_index(target_index)
+    return target_index
 
 
 def validate_cv2(cv2_mod=None) -> tuple[bool, Any, str]:

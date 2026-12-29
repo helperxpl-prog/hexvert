@@ -5492,24 +5492,14 @@ class CustomizeOverlay(QWidget):
 
     # ── Camera Combo ──────────────────────────────────────────────────────────
     def _populate_cam_combo(self, force: bool = False, async_probe: bool = True):
-        try:
-            from core.camera_devices import get_cached_cameras
-            from memory.config_manager import get_camera_index
-            cur_idx = get_camera_index()
-        except Exception:
-            cur_idx = 0
-            get_cached_cameras = lambda: None
-
-        cached = None if force else get_cached_cameras()
-        if cached is not None:
-            self._on_cam_list_loaded(cached)
-            return
-
-        # Populate a fast non-blocking placeholder while probing in the background.
-        self._cam_combo.clear()
-        self._cam_combo.addItem(f"Camera {cur_idx} (saved)", cur_idx)
-        self._cam_combo.setCurrentIndex(0)
-
+        """Shows what is known at once and looks again in the background, so new cameras appear."""
+        from core.camera_devices import get_cached_cameras
+        known = get_cached_cameras()
+        if known is None:
+            self._cam_combo.clear()
+            self._cam_combo.addItem("Looking for cameras...", None)
+        else:
+            self._show_cameras(known)
         if not async_probe or getattr(self, "_cam_scan_running", False):
             return
         self._cam_scan_running = True
@@ -5519,9 +5509,9 @@ class CustomizeOverlay(QWidget):
             cams: list[dict] = []
             try:
                 from core.camera_devices import list_cameras
-                cams = list_cameras(force_refresh=force)
+                cams = list_cameras(force_refresh=True)
             except Exception:
-                cams = []
+                logging.getLogger("hexvert.ui").exception("The cameras could not be listed")
             if getattr(self, "_alive", False):
                 try:
                     self._cam_list_sig.emit(cams)
@@ -5532,22 +5522,22 @@ class CustomizeOverlay(QWidget):
 
     def _on_cam_list_loaded(self, cams: list[dict]):
         self._cam_scan_running = False
-        try:
-            from memory.config_manager import get_camera_index
-            cur_idx = get_camera_index()
-            self._cam_combo.clear()
-            found_match = False
-            for c in (cams or []):
-                self._cam_combo.addItem(c["name"], c["index"])
-                if c["index"] == cur_idx:
-                    self._cam_combo.setCurrentIndex(self._cam_combo.count() - 1)
-                    found_match = True
-            if not found_match and cur_idx is not None:
-                self._cam_combo.addItem(f"Camera {cur_idx} (saved)", cur_idx)
-                self._cam_combo.setCurrentIndex(self._cam_combo.count() - 1)
-        except Exception:
-            if self._cam_combo.count() == 0:
-                self._cam_combo.addItem("Default Camera (0)", 0)
+        self._show_cameras(cams)
+
+    def _show_cameras(self, cams: list[dict]) -> None:
+        from core.camera_devices import NOT_CONNECTED, current_index, label
+        combo = self._cam_combo
+        picked = combo.currentData() if combo.currentData() != getattr(self, "_cam_shown", None) else None
+        self._cam_shown = current_index()
+        combo.clear()
+        for cam in cams:
+            combo.addItem(label(cam), cam["index"])
+        if not cams:
+            combo.addItem("No camera found", None)
+        elif self._cam_shown == NOT_CONNECTED:
+            combo.insertItem(0, "The chosen camera is not connected", None)
+        at = combo.findData(picked) if picked is not None else -1        # a choice that is not saved yet stays
+        combo.setCurrentIndex(max(0, at if at >= 0 else combo.findData(self._cam_shown)))
 
     def _cancel(self):
         self.hide()
@@ -5558,7 +5548,7 @@ class CustomizeOverlay(QWidget):
         try:
             from memory.config_manager import (
                 save_ai_config, save_tts_engine, save_elevenlabs_config, save_fish_audio_config,
-                get_camera_index, save_camera_index, save_piper_model_path,
+                save_piper_model_path,
                 save_protocol_config, save_global_hotkey, get_global_hotkey,
             )
             name = self._name_input.text().strip() or "Hexvert"
@@ -5653,8 +5643,10 @@ class CustomizeOverlay(QWidget):
             cur_cam = self._cam_combo.currentData()
             if cur_cam is not None:
                 cur_cam = int(cur_cam)
-                if cur_cam != get_camera_index():
-                    save_camera_index(cur_cam)
+                if cur_cam != self._cam_shown:
+                    from core.camera_devices import choose
+                    choose(cur_cam)
+                    self._cam_shown = cur_cam
                     if callable(getattr(self, 'on_camera_changed', None)):
                         self.on_camera_changed(cur_cam)
 
@@ -7531,8 +7523,8 @@ class MainWindow(WindowControls, NewsDeck, QMainWindow):
                     pass
                 threading.Thread(target=prev_gt.stop, daemon=True, name="stop-gesture-tracker-prev").start()
 
-            from memory.config_manager import get_camera_index
-            cam_idx = get_camera_index()
+            from core.camera_devices import current_index
+            cam_idx = current_index()
 
             self._gesture_active_logged = False
             self._gesture_preview_dismissed = False
@@ -8105,8 +8097,8 @@ class MainWindow(WindowControls, NewsDeck, QMainWindow):
         """Everything that uses the camera goes on with the new one."""
         from core.camera_devices import get_camera_name
         from core.camera_manager import get_camera_manager
-        self._log.append_log(f"SYS: Camera device updated to index {index} ({get_camera_name(index)}).")
-        self.hud.show_gesture_feedback(f"◈ CAM: {index}")
+        self._log.append_log(f"SYS: The camera is now {get_camera_name(index)}.")
+        self.hud.show_gesture_feedback("◈ CAMERA CHANGED")
         try:
             get_camera_manager().set_camera_index(index)
         except Exception as error:
