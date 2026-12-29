@@ -306,7 +306,6 @@ def ensure_user_config_initialized() -> None:
                 data.setdefault("assistant_name", "Hexvert")
                 data.setdefault("user_name", "Operator")
                 data.setdefault("voice_name", "Charon")
-                data.setdefault("hud_style", "face")
                 api_keys_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
                 enforce_private_file_permissions(api_keys_path)
 
