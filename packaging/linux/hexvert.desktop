@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Hexvert
+GenericName=Voice assistant
+Comment=Cross-platform desktop voice assistant
+Exec=hexvert
+Icon=hexvert
+Terminal=false
+Categories=Utility;Office;
+Keywords=AI;Assistant;Hexvert;Voice;Focus;
+StartupWMClass=hexvert
+StartupNotify=true

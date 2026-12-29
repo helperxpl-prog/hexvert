@@ -1,7 +1,7 @@
 """
 core/subsystem_health.py — Independent subsystem health & fault isolation registry.
 
-Each optional BT-7274 subsystem (AI backend, OS bridge, telemetry, audio I/O,
+Each optional Hexvert subsystem (AI backend, OS bridge, telemetry, audio I/O,
 local TTS, gestures/camera, global hotkey, remote dashboard) registers and
 updates its status independently without taking down the rest of the application.
 """
@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-log = logging.getLogger("bt7274.health")
+log = logging.getLogger("hexvert.health")
 
 VALID_STATES = ("initializing", "online", "degraded", "offline", "disabled")
 

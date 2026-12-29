@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-BT-7274 Tactical Desktop Suite (Cross-Platform: Linux Wayland/X11 & Windows).
+Desktop suite (Cross-Platform: Linux Wayland/X11 & Windows).
 Routes all OS interactions cleanly through `core.platform`.
 """
 from __future__ import annotations
@@ -35,11 +35,11 @@ def _telemetry() -> str:
     if stats.gpu_percent is not None:
         temp_part = f" @ {stats.gpu_temp_c:.0f}°C" if stats.gpu_temp_c is not None else ""
         report.append(f"GPU: {stats.gpu_percent:.0f}%{temp_part}")
-    return " | ".join(report) if report else "All chassis systems nominal."
+    return " | ".join(report) if report else "All unit systems nominal."
 
 
 def _workout_tracker(mode: str, note: str = "") -> str:
-    state_file = get_user_data_dir() / "bt_workout_state.json"
+    state_file = get_user_data_dir() / "hexvert_workout_state.json"
     state_file.parent.mkdir(parents=True, exist_ok=True)
     today_str = date.today().isoformat()
     data = {"last_workout": "", "history": []}
@@ -53,7 +53,7 @@ def _workout_tracker(mode: str, note: str = "") -> str:
         data["last_workout"] = today_str
         data["history"].append({"date": today_str, "notes": note or "Calisthenics session"})
         state_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        return f"Workout logged for {today_str}. Tomorrow is a rest day, Pilot."
+        return f"Workout logged for {today_str}. Tomorrow is a rest day."
 
     if datetime.now().hour >= 23:
         return "Curfew active (past 23:00). Stand down and get sleep recovery."
@@ -66,17 +66,17 @@ def _workout_tracker(mode: str, note: str = "") -> str:
         return "Training already completed today. Focus on hydration and protein."
     if days == 1:
         return f"Last session was yesterday ({last}). Today is your 1-day rest cycle."
-    return f"Recovery complete ({days} days since {last}). Today is a training day, Pilot."
+    return f"Recovery complete ({days} days since {last}). Today is a training day."
 
 
 PLUGIN = {
-    "name": "bt_tactical_suite",
+    "name": "desktop_suite",
     "description": (
-        "Cross-platform tactical desktop controller for BT-7274 (Linux & Windows). "
+        "Cross-platform desktop controller for Hexvert (Linux & Windows). "
         "Supports launching/closing apps, system volume/mic mute, media playback, "
         "system telemetry (CPU, RAM, battery, GPU, temp), brightness, power profiles, "
         "Wi-Fi/Bluetooth toggles, workstation lock/sleep/DND, screenshots, clipboard, "
-        "fast file search, tactical notes, timers, workspace presets, and workout tracking."
+        "fast file search, notes, timers, workspace presets, and workout tracking."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -151,7 +151,7 @@ def run(*args, **kwargs) -> str:
                 threading.Thread(
                     target=lambda: (
                         time.sleep(25 * 60),
-                        adapter.send_notification("BT-7274 // STUDY", "25-minute block complete, Pilot.", "critical"),
+                        adapter.send_notification("Hexvert // STUDY", "25-minute block complete.", "critical"),
                     ),
                     daemon=True,
                 ).start()
@@ -210,9 +210,9 @@ def run(*args, **kwargs) -> str:
                 return adapter.window_action("alt_tab").message
             return "Supported desktop actions: lock, sleep, dnd, overview."
         if act == "screenshot":
-            out_dir = Path.home() / "Pictures" / "BT_Captures"
+            out_dir = Path.home() / "Pictures" / "Hexvert_Captures"
             out_dir.mkdir(parents=True, exist_ok=True)
-            fp = out_dir / f"bt_capture_{int(time.time())}.jpg"
+            fp = out_dir / f"hexvert_capture_{int(time.time())}.jpg"
             mode = val.lower() if val.lower() in ("fullscreen", "active", "region") else "fullscreen"
             adapter.capture_screen(mode=mode, out_path=fp)
             return f"Visual capture saved to {fp}."
@@ -225,20 +225,20 @@ def run(*args, **kwargs) -> str:
         if act == "find_file":
             return _find_files(val)
         if act == "note_add":
-            nf = Path.home() / "Documents" / "bt_notes.md"
+            nf = Path.home() / "Documents" / "hexvert_notes.md"
             nf.parent.mkdir(parents=True, exist_ok=True)
             with nf.open("a", encoding="utf-8") as f:
                 f.write(f"- [{time.strftime('%Y-%m-%d %H:%M')}] {val}\n")
             return f"Logged to {nf}."
         if act == "note_read":
-            nf = Path.home() / "Documents" / "bt_notes.md"
-            return nf.read_text(encoding="utf-8")[-1500:] if nf.exists() else "Tactical log is empty."
+            nf = Path.home() / "Documents" / "hexvert_notes.md"
+            return nf.read_text(encoding="utf-8")[-1500:] if nf.exists() else "The notes are empty."
         if act == "timer":
             mins = float(re.sub(r"[^\d.]", "", val) or 5)
             threading.Thread(
                 target=lambda: (
                     time.sleep(max(1, int(mins * 60))),
-                    adapter.send_notification("BT-7274 // TIMER", f"{mins} minute timer complete, Pilot.", "critical"),
+                    adapter.send_notification("Hexvert // TIMER", f"{mins} minute timer complete.", "critical"),
                 ),
                 daemon=True,
             ).start()
@@ -251,6 +251,6 @@ def run(*args, **kwargs) -> str:
         if act == "workout_log":
             return _workout_tracker("log", val)
 
-        return f"Unknown tactical action '{act}'."
+        return f"Unknown action '{act}'."
     except Exception as exc:
-        return f"Tactical suite error: {exc}"
+        return f"Desktop suite error: {exc}"

@@ -2,12 +2,12 @@
 core/memory_store.py — Local SQLite Long-Term Memory with Vector Similarity Search.
 
 Features:
-  - Stored strictly on-device in ``data/bt_memory.db`` (under user data dir).
+  - Stored strictly on-device in ``data/hexvert_memory.db`` (under user data dir).
   - Uses ``sqlite-vec`` when available, with a deterministic pure-Python
     cosine-similarity fallback over local embeddings so Windows `.exe` and
     Linux builds work identically with zero native compilation issues.
   - Deduplication by normalized content hash, timestamps, scope tags (e.g.
-    ``titan:scorch``), pin/edit/delete/wipe-all controls.
+    ``unit:kiln``), pin/edit/delete/wipe-all controls.
   - Lightweight background fact extraction from conversations (projects,
     hardware specs, exam dates, preferences, recurring workflows).
   - Injects strictly top-K relevant snippets into prompts (never dumps the DB).
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-log = logging.getLogger("bt7274.memory_store")
+log = logging.getLogger("hexvert.memory_store")
 
 _EMBED_DIM = 96
 _TOKEN_RE = re.compile(r"[a-z0-9_+#.-]{2,}")
@@ -42,9 +42,9 @@ _FACT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 def _default_db_path() -> Path:
     try:
         from core.paths import get_user_data_dir
-        return get_user_data_dir() / "data" / "bt_memory.db"
+        return get_user_data_dir() / "data" / "hexvert_memory.db"
     except Exception:
-        return Path.home() / ".local" / "share" / "bt-7274" / "data" / "bt_memory.db"
+        return Path.home() / ".local" / "share" / "hexvert" / "data" / "hexvert_memory.db"
 
 
 def embed_text_local(text: str, dim: int = _EMBED_DIM) -> list[float]:
@@ -324,7 +324,7 @@ class MemoryStore:
             args=(user_text,),
             kwargs={"scope_tag": scope_tag},
             daemon=True,
-            name="bt-mem-extract",
+            name="hexvert-mem-extract",
         ).start()
 
     def format_top_k_for_prompt(

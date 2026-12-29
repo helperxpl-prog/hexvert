@@ -1,5 +1,5 @@
 """
-core/pilot_verifier.py — BT-7274 "Pilot Lock" (first-face verification + hand-to-face binding).
+core/owner_verifier.py — Hexvert "Owner Lock" (first-face verification + hand-to-face binding).
 
 Runs on CPU only with pure OpenCV ONNX models (YuNet face detector + SFace recognizer).
 The same files work on EndeavourOS Linux and Windows 11 and bundle into PyInstaller builds:
@@ -9,7 +9,7 @@ The same files work on EndeavourOS Linux and Windows 11 and bundle into PyInstal
 
 Design:
     * Face recognition is a separate module. It runs on its own daemon worker thread
-      and talks to the gesture loop only through an immutable PilotState snapshot
+      and talks to the gesture loop only through an immutable OwnerState snapshot
       guarded by a threading.Lock. The gesture loop never runs face detection or
       embedding math, and never waits for the worker.
     * Frames reach the worker through a max-size-1 latest-frame slot. Old frames are
@@ -21,11 +21,11 @@ Design:
       and hysteresis (MISS_TOLERANCE consecutive misses before the lock drops),
       plus a 2.75 s grace period for head turns or partial occlusion.
     * Every snapshot carries a time.monotonic() timestamp and its frame size (w, h).
-      A stale snapshot can never prove the Pilot is alone in frame.
+      A stale snapshot can never prove the Owner is alone in frame.
     * All models load from local bundled paths only. No network access, no downloads.
     * If the models are missing or OpenCV has no FaceDetectorYN, the verifier prints
       one console warning and disables itself (fail-open: gestures keep working).
-    * Debug overlay is off by default. Set BT_PILOT_DEBUG=1 to turn it on.
+    * Debug overlay is off by default. Set HEXVERT_OWNER_DEBUG=1 to turn it on.
 """
 from __future__ import annotations
 
@@ -47,8 +47,8 @@ SFACE_MODEL = "face_recognition_sface_2021dec.onnx"
 DETECT_SCORE_THRESHOLD = 0.6
 DETECT_NMS_THRESHOLD = 0.3
 
-# Grace period: keep the Pilot unlocked briefly after the face is lost or hidden.
-PILOT_LOST_GRACE_SECONDS = 2.75
+# Grace period: keep the Owner unlocked briefly after the face is lost or hidden.
+OWNER_LOST_GRACE_SECONDS = 2.75
 # How often to run face verification (scanned frames). Keeps the hand tracker smooth.
 VERIFY_INTERVAL_FRAMES = 4
 # Smallest other face (area ratio of frame) that counts as clearly visible.
@@ -111,20 +111,20 @@ def _scale_box(
 
 
 @dataclass(frozen=True)
-class PilotState:
+class OwnerState:
     """Small immutable snapshot published by the face worker. Guarded by a threading.Lock.
 
-    - pilot_locked: True when the Pilot face is locked (inside the grace period).
-    - pilot_box:    (x, y, w, h) in `frame_size` pixel space, or None.
+    - owner_locked: True when the Owner face is locked (inside the grace period).
+    - owner_box:    (x, y, w, h) in `frame_size` pixel space, or None.
     - other_faces:  unverified face boxes in `frame_size` pixel space.
     - frame_size:   (frame_w, frame_h) of the scan that made this snapshot.
-    - timestamp:    time.monotonic() of the last verified Pilot match (or scan time
+    - timestamp:    time.monotonic() of the last verified Owner match (or scan time
                     while searching). Used by the gesture loop to reject stale state.
     - faces:        overlay-only boxes: ((x, y, w, h), label, similarity).
     - state:        "searching" | "locked" | "unavailable".
     """
-    pilot_locked: bool = False
-    pilot_box: Optional[tuple[float, float, float, float]] = None
+    owner_locked: bool = False
+    owner_box: Optional[tuple[float, float, float, float]] = None
     other_faces: tuple[tuple[float, float, float, float], ...] = ()
     frame_size: Optional[tuple[int, int]] = None
     timestamp: float = 0.0
@@ -132,8 +132,8 @@ class PilotState:
     state: str = "unavailable"
 
 
-class PilotVerifier:
-    """Single-user face verification and hand-to-Pilot spatial binding."""
+class OwnerVerifier:
+    """Single-user face verification and hand-to-Owner spatial binding."""
 
     def __init__(
         self,
@@ -142,12 +142,12 @@ class PilotVerifier:
         verify_interval: int = VERIFY_INTERVAL_FRAMES,
         enroll_min_area_ratio: float = 0.08,
         enroll_samples: int = ENROLL_SAMPLE_COUNT,
-        grace_seconds: float = PILOT_LOST_GRACE_SECONDS,
+        grace_seconds: float = OWNER_LOST_GRACE_SECONDS,
         on_event: Optional[Callable[[str], None]] = None,
         debug: Optional[bool] = None,
     ):
         try:
-            env_thr = os.environ.get("BT_PILOT_MATCH_THRESHOLD")
+            env_thr = os.environ.get("HEXVERT_OWNER_MATCH_THRESHOLD")
             self.match_threshold = float(env_thr) if env_thr else 0.40
         except Exception:
             self.match_threshold = 0.40
@@ -155,7 +155,7 @@ class PilotVerifier:
             self.match_threshold = float(match_threshold)
         if debug is None:
             try:
-                debug = os.environ.get("BT_PILOT_DEBUG", "0").strip().lower() not in ("0", "false", "off", "no", "")
+                debug = os.environ.get("HEXVERT_OWNER_DEBUG", "0").strip().lower() not in ("0", "false", "off", "no", "")
             except Exception:
                 debug = False
         self.debug = bool(debug)
@@ -167,14 +167,14 @@ class PilotVerifier:
 
         # Face state (worker writes, gesture loop reads) guarded by this lock.
         self._lock = threading.Lock()
-        self._state: PilotState = PilotState(state="unavailable")
+        self._state: OwnerState = OwnerState(state="unavailable")
         self._reset_requested = False
         self._reset_epoch = 0
 
         # Internal worker-owned state, protected by _lock.
         self._embedding: Optional[np.ndarray] = None
-        self._pilot_box: Optional[tuple[float, float, float, float]] = None
-        self._pilot_wh: Optional[tuple[int, int]] = None
+        self._owner_box: Optional[tuple[float, float, float, float]] = None
+        self._owner_wh: Optional[tuple[int, int]] = None
         self._last_match_t: float = 0.0
         self._cand_box: Optional[tuple[float, float, float, float]] = None
         self._enroll_buf: list[np.ndarray] = []
@@ -186,7 +186,7 @@ class PilotVerifier:
         self._gate_lock = threading.Lock()
         self._hand_points: list[tuple[float, float]] = []
         self._gate_ok: bool = False
-        self._gate_reason: str = "NO_PILOT"
+        self._gate_reason: str = "NO_OWNER"
 
         self.available = False
         self.reason = ""
@@ -221,7 +221,7 @@ class PilotVerifier:
         yunet = _find_model(YUNET_MODEL)
         sface = _find_model(SFACE_MODEL)
         if not yunet or not sface:
-            self.reason = f"Pilot Lock model files missing in config/ ({YUNET_MODEL}, {SFACE_MODEL})"
+            self.reason = f"Owner Lock model files missing in config/ ({YUNET_MODEL}, {SFACE_MODEL})"
             self._warn_once()
             return
         try:
@@ -232,7 +232,7 @@ class PilotVerifier:
             )
             recognizer = cv2.FaceRecognizerSF.create(sface, "")
         except Exception as exc:
-            self.reason = f"Pilot Lock model load failed: {exc}"
+            self.reason = f"Owner Lock model load failed: {exc}"
             self._warn_once()
             return
         self._cv2 = cv2
@@ -240,7 +240,7 @@ class PilotVerifier:
         self._recognizer = recognizer
         self.available = True
         with self._lock:
-            self._state = PilotState(state="searching")
+            self._state = OwnerState(state="searching")
 
     def _start_worker(self) -> None:
         if self._worker is not None and self._worker.is_alive():
@@ -249,7 +249,7 @@ class PilotVerifier:
         self._worker = threading.Thread(
             target=self._worker_loop,
             daemon=True,
-            name="bt-pilot-face",
+            name="hexvert-owner-face",
         )
         self._worker.start()
 
@@ -270,12 +270,12 @@ class PilotVerifier:
         self._worker = None
 
     def _warn_once(self) -> None:
-        """Print one console warning when Pilot Lock cannot start. Never retries or downloads."""
+        """Print one console warning when Owner Lock cannot start. Never retries or downloads."""
         if getattr(self, "_warned", False):
             return
         self._warned = True
         try:
-            print(f"[PilotLock] Disabled: {self.reason}", flush=True)
+            print(f"[OwnerLock] Disabled: {self.reason}", flush=True)
         except Exception:
             pass
 
@@ -295,16 +295,16 @@ class PilotVerifier:
     @property
     def locked(self) -> bool:
         with self._lock:
-            return self._state.pilot_locked
+            return self._state.owner_locked
 
     @property
-    def snapshot(self) -> PilotState:
+    def snapshot(self) -> OwnerState:
         """Latest immutable face snapshot. Instant, non-blocking read."""
         with self._lock:
             return self._state
 
-    def reset_pilot(self) -> None:
-        """Forget the current Pilot. The next clear steady face locks again. Safe from any thread."""
+    def reset_owner(self) -> None:
+        """Forget the current Owner. The next clear steady face locks again. Safe from any thread."""
         with self._lock:
             self._reset_requested = True
             self._reset_epoch += 1
@@ -312,18 +312,18 @@ class PilotVerifier:
 
     def _reset_locked(self) -> None:
         self._embedding = None
-        self._pilot_box = None
-        self._pilot_wh = None
+        self._owner_box = None
+        self._owner_wh = None
         self._last_match_t = 0.0
         self._cand_box = None
         self._enroll_buf = []
         self._miss_count = 0
         self._last_event_state = ""
         state_name = "searching" if self.available else "unavailable"
-        self._state = PilotState(state=state_name, frame_size=self._state.frame_size)
+        self._state = OwnerState(state=state_name, frame_size=self._state.frame_size)
         with self._gate_lock:
             self._gate_ok = False
-            self._gate_reason = "NO_PILOT"
+            self._gate_reason = "NO_OWNER"
 
     def _submit_frame(self, frame_bgr: np.ndarray) -> None:
         """Put the newest frame into the size-1 slot. An older pending frame is dropped."""
@@ -342,7 +342,7 @@ class PilotVerifier:
         """Submit one frame to the face worker and return True if a gesture is allowed now.
 
         This call never waits for face detection or matching. It only puts the frame in
-        the latest-frame slot and reads the latest PilotState snapshot.
+        the latest-frame slot and reads the latest OwnerState snapshot.
         Call once per camera frame (already mirrored, same frame MediaPipe sees).
         All points are pixel coordinates in that same frame:
           `palm_px`     - one hand point (wrist or palm), or None when no hand.
@@ -377,14 +377,14 @@ class PilotVerifier:
         with self._gate_lock:
             gate_reason = self._gate_reason
         if snap.state == "searching":
-            return "WAITING FOR PILOT..."
+            return "WAITING FOR OWNER..."
         if snap.state == "locked" and (now - snap.timestamp) > self.grace_seconds:
-            return "PILOT NOT IN VIEW"
+            return "OWNER NOT IN VIEW"
         if gate_reason == "CLOSER_TO_OTHER":
             return "HAND CLOSER TO OTHER FACE"
-        if gate_reason == "NO_PILOT":
-            return "WAITING FOR PILOT..."
-        return "HAND NOT BOUND TO PILOT"
+        if gate_reason == "NO_OWNER":
+            return "WAITING FOR OWNER..."
+        return "HAND NOT BOUND TO OWNER"
 
     # ── Face worker thread ────────────────────────────────────────────────────
 
@@ -417,8 +417,8 @@ class PilotVerifier:
             scan_state = snap.state
             epoch = self._reset_epoch
             embedding = self._embedding
-            pilot_box = self._pilot_box
-            pilot_wh = self._pilot_wh
+            owner_box = self._owner_box
+            owner_wh = self._owner_wh
             last_match_t = self._last_match_t
             cand_box = self._cand_box
             enroll_buf = list(self._enroll_buf)
@@ -435,7 +435,7 @@ class PilotVerifier:
             result = self._enroll_compute(frame_bgr, faces, w, h, cand_box, enroll_buf)
         elif scan_state == "locked":
             result = self._verify_compute(
-                frame_bgr, faces, w, h, embedding, pilot_box, pilot_wh,
+                frame_bgr, faces, w, h, embedding, owner_box, owner_wh,
                 last_match_t, miss_count, snap,
             )
         else:
@@ -453,15 +453,15 @@ class PilotVerifier:
                 pass
             if result.get("lock"):
                 self._embedding = result["embedding"]
-                self._pilot_box = result["pilot_box"]
-                self._pilot_wh = (w, h)
+                self._owner_box = result["owner_box"]
+                self._owner_wh = (w, h)
                 self._last_match_t = result["timestamp"]
                 self._miss_count = 0
                 self._enroll_buf = []
                 self._cand_box = None
             elif result.get("matched"):
-                self._pilot_box = result["pilot_box"]
-                self._pilot_wh = (w, h)
+                self._owner_box = result["owner_box"]
+                self._owner_wh = (w, h)
                 self._last_match_t = result["timestamp"]
                 self._miss_count = 0
             elif "miss_count" in result:
@@ -549,9 +549,9 @@ class PilotVerifier:
                 cand_idx = idx
                 break
 
-        # Show all detected faces as SCANNING until the pilot locks.
+        # Show all detected faces as SCANNING until the user locks.
         face_entries = tuple(
-            (box, "pilot" if idx == cand_idx else "other", 0.0)
+            (box, "user" if idx == cand_idx else "other", 0.0)
             for idx, (box, _row) in enumerate(faces)
         )
         if cand_idx < 0:
@@ -560,9 +560,9 @@ class PilotVerifier:
                 "faces": face_entries,
                 "cand_box": None,
                 "enroll_buf": [],
-                "state": PilotState(
-                    pilot_locked=False,
-                    pilot_box=None,
+                "state": OwnerState(
+                    owner_locked=False,
+                    owner_box=None,
                     other_faces=tuple(box for idx, (box, _r) in enumerate(faces) if idx != cand_idx),
                     frame_size=(w, h),
                     timestamp=now,
@@ -596,7 +596,7 @@ class PilotVerifier:
             avg = self._avg_embedding(new_buf[:self.enroll_samples])
             if avg is not None:
                 locked_faces = tuple(
-                    (b, "pilot" if idx == cand_idx else "other", 1.0 if idx == cand_idx else 0.0)
+                    (b, "user" if idx == cand_idx else "other", 1.0 if idx == cand_idx else 0.0)
                     for idx, (b, _r) in enumerate(faces)
                 )
                 return {
@@ -605,18 +605,18 @@ class PilotVerifier:
                     "enroll_buf": [],
                     "lock": True,
                     "embedding": avg,
-                    "pilot_box": box,
+                    "owner_box": box,
                     "timestamp": now,
-                    "state": PilotState(
-                        pilot_locked=True,
-                        pilot_box=box,
+                    "state": OwnerState(
+                        owner_locked=True,
+                        owner_box=box,
                         other_faces=tuple(b for idx, (b, _r) in enumerate(faces) if idx != cand_idx),
                         frame_size=(w, h),
                         timestamp=now,
                         faces=locked_faces,
                         state="locked",
                     ),
-                    "event": "◈ PILOT LOCKED",
+                    "event": "◈ OWNER LOCKED",
                 }
 
         # Keep the buffer bounded while collecting samples.
@@ -626,9 +626,9 @@ class PilotVerifier:
             "faces": face_entries,
             "cand_box": new_cand,
             "enroll_buf": new_buf,
-            "state": PilotState(
-                pilot_locked=False,
-                pilot_box=None,
+            "state": OwnerState(
+                owner_locked=False,
+                owner_box=None,
                 other_faces=tuple(b for idx, (b, _r) in enumerate(faces) if idx != cand_idx),
                 frame_size=(w, h),
                 timestamp=now,
@@ -645,20 +645,20 @@ class PilotVerifier:
         w: int,
         h: int,
         embedding: Optional[np.ndarray],
-        pilot_box: Optional[tuple[float, float, float, float]],
-        pilot_wh: Optional[tuple[int, int]],
+        owner_box: Optional[tuple[float, float, float, float]],
+        owner_wh: Optional[tuple[int, int]],
         last_match_t: float,
         miss_count: int,
-        prev_snap: PilotState,
+        prev_snap: OwnerState,
     ) -> dict:
         now = time.monotonic()
         if embedding is None:
             face_entries = tuple((box, "other", 0.0) for box, _row in faces)
             return {
                 "faces": face_entries,
-                "state": PilotState(
-                    pilot_locked=False,
-                    pilot_box=None,
+                "state": OwnerState(
+                    owner_locked=False,
+                    owner_box=None,
                     other_faces=tuple(box for box, _row in faces),
                     frame_size=(w, h),
                     timestamp=now,
@@ -682,11 +682,11 @@ class PilotVerifier:
         matched = best_idx >= 0 and best_sim >= self.match_threshold
         if matched:
             box = faces[best_idx][0]
-            if pilot_box is None or pilot_wh != (w, h):
+            if owner_box is None or owner_wh != (w, h):
                 new_box = box
             else:
                 a = 0.45
-                px, py, pw, ph = pilot_box
+                px, py, pw, ph = owner_box
                 new_box = (
                     px + (box[0] - px) * a,
                     py + (box[1] - py) * a,
@@ -694,25 +694,25 @@ class PilotVerifier:
                     ph + (box[3] - ph) * a,
                 )
             face_entries = tuple(
-                (b, "pilot" if idx == best_idx else "other", sims[idx] if idx < len(sims) else 0.0)
+                (b, "user" if idx == best_idx else "other", sims[idx] if idx < len(sims) else 0.0)
                 for idx, (b, _r) in enumerate(faces)
             )
             other_faces = tuple(b for idx, (b, _r) in enumerate(faces) if idx != best_idx)
             return {
                 "faces": face_entries,
                 "matched": True,
-                "pilot_box": new_box,
+                "owner_box": new_box,
                 "timestamp": now,
-                "state": PilotState(
-                    pilot_locked=True,
-                    pilot_box=new_box,
+                "state": OwnerState(
+                    owner_locked=True,
+                    owner_box=new_box,
                     other_faces=other_faces,
                     frame_size=(w, h),
                     timestamp=now,
                     faces=face_entries,
                     state="locked",
                 ),
-                "event": "◈ PILOT LOCKED",
+                "event": "◈ OWNER LOCKED",
             }
 
         # Miss: hysteresis keeps the lock for a couple of consecutive misses.
@@ -722,7 +722,7 @@ class PilotVerifier:
             for idx, (b, _r) in enumerate(faces)
         )
         if new_miss <= MISS_TOLERANCE:
-            # Tolerated miss: keep the Pilot box and the previous other-face list.
+            # Tolerated miss: keep the Owner box and the previous other-face list.
             ts = now
             return {
                 "faces": face_entries,
@@ -730,9 +730,9 @@ class PilotVerifier:
                 "miss_count": new_miss,
                 "refresh_match": True,
                 "timestamp": ts,
-                "state": PilotState(
-                    pilot_locked=True,
-                    pilot_box=pilot_box,
+                "state": OwnerState(
+                    owner_locked=True,
+                    owner_box=owner_box,
                     other_faces=prev_snap.other_faces,
                     frame_size=(w, h),
                     timestamp=ts,
@@ -748,9 +748,9 @@ class PilotVerifier:
             "matched": False,
             "miss_count": new_miss,
             "refresh_match": False,
-            "state": PilotState(
-                pilot_locked=True,
-                pilot_box=pilot_box,
+            "state": OwnerState(
+                owner_locked=True,
+                owner_box=owner_box,
                 other_faces=tuple(box for box, _row in faces),
                 frame_size=(w, h),
                 timestamp=last_match_t,
@@ -763,7 +763,7 @@ class PilotVerifier:
     # ── Gate + overlay ───────────────────────────────────────────────────────
 
     def _zone(self, box: tuple[float, float, float, float], wh: tuple[int, int]) -> tuple[float, float, float, float]:
-        """Pilot interaction zone in pixels, using the frame size of the current frame.
+        """Owner interaction zone in pixels, using the frame size of the current frame.
 
         Horizontal: 3.0 * face width to the left and right of the face center.
         Vertical:   1.0 * face height above the face center down to the frame bottom.
@@ -780,21 +780,21 @@ class PilotVerifier:
 
     def _gate(
         self,
-        snap: PilotState,
+        snap: OwnerState,
         hand_points: list[tuple[float, float]],
         now: float,
         frame_wh: tuple[int, int],
     ) -> tuple[bool, str]:
-        if not snap.pilot_locked or snap.pilot_box is None:
-            return False, "NO_PILOT"
-        # Monotonic timestamp: a stale snapshot cannot prove the Pilot is alone.
+        if not snap.owner_locked or snap.owner_box is None:
+            return False, "NO_OWNER"
+        # Monotonic timestamp: a stale snapshot cannot prove the Owner is alone.
         if (now - snap.timestamp) > self.grace_seconds:
-            return False, "PILOT_LOST"
+            return False, "OWNER_LOST"
         if not hand_points:
             return True, ""
 
         src_wh = snap.frame_size
-        pbox = _scale_box(snap.pilot_box, src_wh, frame_wh)
+        pbox = _scale_box(snap.owner_box, src_wh, frame_wh)
         pzone = self._zone(pbox, frame_wh)
         hx, hy = min(hand_points, key=lambda p: _box_dist(p[0], p[1], pzone))
 
@@ -811,18 +811,18 @@ class PilotVerifier:
         if not others:
             return True, ""
 
-        d_pilot = _box_dist(hx, hy, pbox)
+        d_owner = _box_dist(hx, hy, pbox)
         margin = max(10.0, 0.15 * pbox[2])
         for obox in others:
             d_other = _box_dist(hx, hy, obox)
-            if d_other + margin < d_pilot:
+            if d_other + margin < d_owner:
                 return False, "CLOSER_TO_OTHER"
         return True, ""
 
     def draw_overlay(self, frame_bgr: np.ndarray) -> None:
-        """Draw the Pilot Lock overlay on the camera preview only. In place.
+        """Draw the Owner Lock overlay on the camera preview only. In place.
 
-        Shows blue 'PILOT LOCKED' box, gray 'IGNORED' boxes. Debug mode is off by
+        Shows blue 'OWNER LOCKED' box, gray 'IGNORED' boxes. Debug mode is off by
         default; when on, it also shows the allowed zone and a hand-to-face link
         (green = allowed, orange/red = blocked with a short reason).
         """
@@ -840,15 +840,15 @@ class PilotVerifier:
 
             src_wh = snap.frame_size
             faces = [dict(box=_scale_box(b, src_wh, frame_wh), label=label, sim=sim) for b, label, sim in snap.faces]
-            if snap.pilot_locked and snap.pilot_box is not None and not any(f["label"] == "pilot" for f in faces):
-                faces.insert(0, {"box": _scale_box(snap.pilot_box, src_wh, frame_wh), "label": "pilot", "sim": 1.0})
+            if snap.owner_locked and snap.owner_box is not None and not any(f["label"] == "user" for f in faces):
+                faces.insert(0, {"box": _scale_box(snap.owner_box, src_wh, frame_wh), "label": "user", "sim": 1.0})
             for face in faces:
                 x, y, w, h = face["box"]
                 x1, y1 = int(x), int(y)
                 x2, y2 = int(x + w), int(y + h)
-                if face["label"] == "pilot":
+                if face["label"] == "user":
                     color = (255, 140, 0)  # blue (BGR)
-                    label = "PILOT LOCKED" if snap.state == "locked" else "SCANNING"
+                    label = "OWNER LOCKED" if snap.state == "locked" else "SCANNING"
                     thick = 2
                 else:
                     color = (130, 130, 130)  # gray
@@ -870,8 +870,8 @@ class PilotVerifier:
             if not self.debug:
                 return
 
-            pilot_ok = snap.pilot_box is not None
-            pbox = _scale_box(snap.pilot_box, src_wh, frame_wh) if pilot_ok else None
+            owner_ok = snap.owner_box is not None
+            pbox = _scale_box(snap.owner_box, src_wh, frame_wh) if owner_ok else None
             if pbox is not None:
                 zx, zy, zw, zh = self._zone(pbox, frame_wh)
                 cv2.rectangle(

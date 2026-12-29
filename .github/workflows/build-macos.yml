@@ -31,7 +31,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           QT_QPA_PLATFORM: "offscreen"
-          BT_DISABLE_BG_METRICS: "1"
+          HEXVERT_DISABLE_BG_METRICS: "1"
         run: |
           python -u -m unittest discover -s tests -v
 
@@ -43,7 +43,7 @@ jobs:
       - name: Upload macOS DMG Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BT-7274-macOS-DMG
-          path: dist/BT-7274-macOS.dmg
+          name: Hexvert-macOS-DMG
+          path: dist/Hexvert-macOS.dmg
           if-no-files-found: error
           retention-days: 14

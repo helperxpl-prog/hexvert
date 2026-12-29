@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# One-command Linux x86_64 release builder for BT-7274.
+# One-command Linux x86_64 release builder for Hexvert.
 # Produces:
-#   dist/bt-7274-linux-x86_64/
-#   dist/bt-7274-linux-x86_64.tar.xz
+#   dist/hexvert-linux-x86_64/
+#   dist/hexvert-linux-x86_64.tar.xz
 #   dist/SHA256SUMS.txt
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,7 +29,7 @@ fi
 
 DIST_DIR="${ROOT_DIR}/dist"
 BUILD_DIR="${ROOT_DIR}/build"
-BUNDLE_NAME="bt-7274-linux-x86_64"
+BUNDLE_NAME="hexvert-linux-x86_64"
 BUNDLE_DIR="${DIST_DIR}/${BUNDLE_NAME}"
 ARCHIVE_PATH="${DIST_DIR}/${BUNDLE_NAME}.tar.xz"
 CHECKSUM_PATH="${DIST_DIR}/SHA256SUMS.txt"
@@ -37,16 +37,16 @@ CHECKSUM_PATH="${DIST_DIR}/SHA256SUMS.txt"
 echo "[Build] Cleaning previous Linux build artifacts..."
 rm -rf "${BUILD_DIR}" "${BUNDLE_DIR}" "${ARCHIVE_PATH}" "${CHECKSUM_PATH}"
 
-echo "[Build] Running PyInstaller with bt-7274-linux.spec..."
+echo "[Build] Running PyInstaller with hexvert-linux.spec..."
 "${PYTHON_BIN}" -m PyInstaller \
     --noconfirm \
     --clean \
     --distpath "${DIST_DIR}" \
     --workpath "${BUILD_DIR}" \
-    "${ROOT_DIR}/bt-7274-linux.spec"
+    "${ROOT_DIR}/hexvert-linux.spec"
 
-if [[ ! -x "${BUNDLE_DIR}/bt-7274" ]]; then
-    echo "[ERROR] Expected executable ${BUNDLE_DIR}/bt-7274 was not produced."
+if [[ ! -x "${BUNDLE_DIR}/hexvert" ]]; then
+    echo "[ERROR] Expected executable ${BUNDLE_DIR}/hexvert was not produced."
     exit 1
 fi
 

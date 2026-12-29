@@ -71,7 +71,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "capture_active_screen": {
         "name": "capture_active_screen",
-        "description": "Capture the active window (excluding BT-7274 itself) in memory with optional clipboard context.",
+        "description": "Capture the active window (excluding Hexvert itself) in memory with optional clipboard context.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -113,7 +113,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "undo_last_action": {
         "name": "undo_last_action",
-        "description": "Roll back the most recent reversible action recorded in BT-7274's Undo Ledger (file/sketch/config/Gaming Mode).",
+        "description": "Roll back the most recent reversible action recorded in Hexvert's Undo Ledger (file/sketch/config/Gaming Mode).",
         "parameters": {
             "type": "object",
             "properties": {},
@@ -140,7 +140,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "list_available_skills": {
         "name": "list_available_skills",
-        "description": "List discovered BT-7274 skills with compact name, description, source, and status.",
+        "description": "List discovered Hexvert skills with compact name, description, source, and status.",
         "parameters": {
             "type": "object",
             "properties": {},
@@ -192,7 +192,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                 },
                 "allowed_tools": {
                     "type": "array",
-                    "description": "Optional list of canonical BT-7274 tool names unlocked by this skill.",
+                    "description": "Optional list of canonical Hexvert tool names unlocked by this skill.",
                     "items": {"type": "string"},
                     "default": [],
                 },
@@ -292,7 +292,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "description": (
             "Run, list, save or delete a routine: one phrase that does several things, such as 'study mode'. "
             "Each step is one line: open <app>; web <address>; timer <minutes>; timer off; silence on; silence off; "
-            "volume <0-100>; titan <name>; lights <what to do>; say <words>. Saving replaces a routine of the same name."
+            "volume <0-100>; unit <name>; lights <what to do>; say <words>. Saving replaces a routine of the same name."
         ),
         "parameters": {
             "type": "object",
@@ -307,7 +307,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "calendar_list": {
         "name": "calendar_list",
-        "description": "Read BT's own calendar for the next days (1 = today). It is not connected to Google or Outlook calendars.",
+        "description": "Read Hexvert's own calendar for the next days (1 = today). It is not connected to Google or Outlook calendars.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -318,7 +318,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "calendar_add": {
         "name": "calendar_add",
-        "description": "Add an event to BT's own calendar on this computer.",
+        "description": "Add an event to Hexvert's own calendar on this computer.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -383,7 +383,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "trace_summary": {
         "name": "trace_summary",
-        "description": "Return local eval/trace metrics (latency, failover count, Titan usage).",
+        "description": "Return local eval/trace metrics (latency, failover count, unit usage).",
         "parameters": {
             "type": "object",
             "properties": {},

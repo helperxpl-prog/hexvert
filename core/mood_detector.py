@@ -1,10 +1,10 @@
 """
-core/mood_detector.py — Multi-Modal Mood Detection Engine for BT-7274 MARK LV.
+core/mood_detector.py — Multi-Modal Mood Detection Engine for Hexvert.
 
 Extracts real-time acoustic features (energy/volume, speaking pace, pitch/F0 contour,
 tonal inflection, and spectral centroid) from recent microphone audio buffers,
 fuses them with text/query sentiment cues, announces the recognized mood with
-BT-7274 Vanguard Titan persona, and maps to tailored YouTube mix/playlist queries
+Hexvert persona, and maps to tailored YouTube mix/playlist queries
 with robust fallback when telemetry is uncertain.
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _power_spectrum(audio: np.ndarray, sample_rate: int, nperseg: int) -> Tuple[
     freqs = np.fft.rfftfreq(len(seg), d=1.0 / max(sample_rate, 1))
     return freqs, psd
 
-log = logging.getLogger("bt7274.mood_detector")
+log = logging.getLogger("hexvert.mood_detector")
 
 # ── Voice Buffer Singleton ───────────────────────────────────────────────────
 
@@ -347,7 +347,7 @@ class MoodResult:
 MOOD_PROFILES: Dict[str, Dict[str, Any]] = {
     "ENERGETIC": {
         "display_name": "High Energy & Workout",
-        "spoken": "Acoustic telemetry indicates high energy and an elevated cadence, Pilot. Queuing an energetic workout mix.",
+        "spoken": "Acoustic telemetry indicates high energy and an elevated cadence. Queuing an energetic workout mix.",
         "queries": [
             "high energy workout music mix playlist",
             "energetic hype music mix playlist",
@@ -356,7 +356,7 @@ MOOD_PROFILES: Dict[str, Dict[str, Any]] = {
     },
     "CHILL": {
         "display_name": "Chill & Relaxed",
-        "spoken": "Voice analysis detects a relaxed cadence and calm tonal frequencies, Pilot. Engaging a chill lofi mix.",
+        "spoken": "Voice analysis detects a relaxed cadence and calm tonal frequencies. Engaging a chill lofi mix.",
         "queries": [
             "chill lofi hip hop mix playlist",
             "relaxing acoustic chill vibes playlist",
@@ -365,7 +365,7 @@ MOOD_PROFILES: Dict[str, Dict[str, Any]] = {
     },
     "FOCUSED": {
         "display_name": "Deep Focus & Study",
-        "spoken": "Detecting steady cadence and focused vocal telemetry, Pilot. Launching a deep focus study mix.",
+        "spoken": "Detecting steady cadence and focused vocal telemetry. Launching a deep focus study mix.",
         "queries": [
             "synthwave coding focus mix playlist",
             "deep focus instrumental study mix playlist",
@@ -374,7 +374,7 @@ MOOD_PROFILES: Dict[str, Dict[str, Any]] = {
     },
     "HAPPY": {
         "display_name": "Upbeat & Joyful",
-        "spoken": "Voice resonance displays upbeat frequencies and positive inflection, Pilot. Queuing a feel-good playlist.",
+        "spoken": "Voice resonance displays upbeat frequencies and positive inflection. Queuing a feel-good playlist.",
         "queries": [
             "feel good upbeat pop music mix playlist",
             "happy energetic upbeat playlist mix",
@@ -383,7 +383,7 @@ MOOD_PROFILES: Dict[str, Dict[str, Any]] = {
     },
     "MELANCHOLIC": {
         "display_name": "Melancholic & Reflective",
-        "spoken": "Telemetry detects subdued vocal energy and low cadence, Pilot. Queuing a soft, reflective playlist.",
+        "spoken": "Telemetry detects subdued vocal energy and low cadence. Queuing a soft, reflective playlist.",
         "queries": [
             "sad emotional acoustic songs mix playlist",
             "melancholy indie slow songs mix playlist",
@@ -392,7 +392,7 @@ MOOD_PROFILES: Dict[str, Dict[str, Any]] = {
     },
     "INTENSE": {
         "display_name": "Intense & Adrenaline",
-        "spoken": "Vocal acoustic analysis indicates high acoustic tension and aggressive drive, Pilot. Launching an intense adrenaline mix.",
+        "spoken": "Vocal acoustic analysis indicates high acoustic tension and aggressive drive. Launching an intense adrenaline mix.",
         "queries": [
             "aggressive drift phonk workout mix playlist",
             "heavy metal rock adrenaline mix playlist",
@@ -401,7 +401,7 @@ MOOD_PROFILES: Dict[str, Dict[str, Any]] = {
     },
     "BALANCED_FALLBACK": {
         "display_name": "Balanced Ambient Chill",
-        "spoken": "Voice telemetry is inconclusive, Pilot. Selecting a balanced ambient chill mix.",
+        "spoken": "Voice telemetry is inconclusive. Selecting a balanced ambient chill mix.",
         "queries": [
             "popular hits music mix playlist",
             "chill lofi beats playlist mix",
@@ -479,7 +479,7 @@ def detect_mood(
             mood_scores["FOCUSED"] += 2.2
         if f0_std < 18.0 and acoustics.speech_duration_sec > 0.8 and 0.022 <= rms <= 0.055:
             mood_scores["FOCUSED"] += 1.8
-            reasons.append("steady focused tone")
+            reasons.append("steady focused tempo")
 
         # Happy: elevated F0, high F0 variance, bright tone, upbeat pace
         if f0_mean > 175.0 and f0_std > 22.0:

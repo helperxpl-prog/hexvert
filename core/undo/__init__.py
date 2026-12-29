@@ -1,5 +1,5 @@
 """
-core/undo — Unified Undo package for BT-7274.
+core/undo — Unified Undo package for Hexvert.
 
 Combines:
   1. Legacy in-memory callable undo stack (`push_undo`, `undo_last`, `history`,

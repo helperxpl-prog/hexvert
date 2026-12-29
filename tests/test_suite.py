@@ -1,5 +1,5 @@
 """
-tests/test_bt_suite.py — Unit verification for all 14 new BT-7274 BT-7274 Suite
+tests/test_suite.py — Unit verification for all 14 new Hexvert Suite
 modules + Mini-HUD orb drag-drop + registered tool router schemas.
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ from core.notif_radar import NotificationRadar
 from core.resilience_tuner import OfflineFailoverGuard, recommend_local_model
 from core.session_scribe import SessionScribe
 from core.tasks.todo_store import TodoStore
-from core.titan_modes import TITAN_ORDER
-from core.titan_voices import TITAN_VOICE_PROFILES, get_titan_voice
+from core.unit_modes import UNIT_ORDER
+from core.unit_voices import UNIT_VOICE_PROFILES, get_unit_voice
 from core.tools.router import build_default_router
 from core.trace_telemetry import TraceTelemetry
 from core.trigger_engine import TriggerEngine
@@ -37,7 +37,7 @@ def _synth_pcm(freq_hz: float, duration_s: float = 0.25, sr: int = 16000) -> byt
     return arr.tobytes()
 
 
-class TestBtSuite(unittest.TestCase):
+class TestSuite(unittest.TestCase):
     def test_comms_bridge_calendar_and_conflicts(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cb = CommsBridge(ics_path=Path(td) / "cal.ics")
@@ -70,10 +70,10 @@ class TestBtSuite(unittest.TestCase):
     def test_vault_sync_daily_backlinks_and_traversal_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             vs = VaultSync(vault_dir=Path(td))
-            vs.write_note("Projects/BT7274", "Built with [[Python]] and #robotics", tags=["bt7274"], title="BT-7274")
-            daily = vs.append_daily("Reviewed [[BT7274]] optics")
+            vs.write_note("Projects/Hexvert", "Built with [[Python]] and #robotics", tags=["hexvert"], title="Hexvert")
+            daily = vs.append_daily("Reviewed [[Hexvert]] optics")
             self.assertTrue(daily.is_file())
-            self.assertIn("Projects/BT7274.md", vs.find_backlinks("Python"))
+            self.assertIn("Projects/Hexvert.md", vs.find_backlinks("Python"))
             hits = vs.search_notes(tag="robotics")
             self.assertEqual(len(hits), 1)
             with self.assertRaises(ValueError):
@@ -124,14 +124,14 @@ class TestBtSuite(unittest.TestCase):
             te = TriggerEngine(rules_path=Path(td) / "trg.json", executor=lambda a: (ran.append(a), "ok")[1])
             te.start_teach_mode("Focus Mode", "app_launch", "blender")
             te.record_taught_step("dim desk lamp to 40%")
-            te.record_taught_step("/titan legion")
+            te.record_taught_step("/unit anvil")
             rule = te.finish_teach_mode(cooldown_s=60.0)
             self.assertIsNotNone(rule)
             f1 = te.emit("app_launch", "Blender 4.3", now_ts=100.0)
             f2 = te.emit("app_launch", "Blender 4.3", now_ts=110.0)  # cooldown blocks
             self.assertEqual(len(f1), 1)
             self.assertEqual(len(f2), 0)
-            self.assertEqual(ran, ["dim desk lamp to 40%", "/titan legion"])
+            self.assertEqual(ran, ["dim desk lamp to 40%", "/unit anvil"])
 
     def test_session_scribe_extracts_actions_to_tasks_and_vault(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -140,7 +140,7 @@ class TestBtSuite(unittest.TestCase):
             sc = SessionScribe()
             sc.start("Capstone Sync")
             sc.add_segment("We decided to use Q4_K_M quantization for local fallback.", speaker="Alex")
-            sc.add_segment("Action item: Finish wiring the audio loopback test by Friday.", speaker="Pilot")
+            sc.add_segment("Action item: Finish wiring the audio loopback test by Friday.", speaker="Operator")
             summ = sc.stop_and_summarize(push_tasks=True, todo_store=store, save_to_vault=True, vault_sync=vault)
             self.assertEqual(len(summ.decisions), 1)
             self.assertEqual(len(summ.action_items), 1)
@@ -154,7 +154,7 @@ class TestBtSuite(unittest.TestCase):
             p_high = _synth_pcm(1350.0)
             # Unenrolled never locks out
             self.assertTrue(vp.verify(p_low).allowed)
-            self.assertTrue(vp.enroll("pilot", [p_low]))
+            self.assertTrue(vp.enroll("user", [p_low]))
             r_match = vp.verify(p_low)
             r_rej = vp.verify(p_high)
             self.assertTrue(r_match.allowed)
@@ -171,14 +171,14 @@ class TestBtSuite(unittest.TestCase):
         self.assertTrue(res.ok and res.typed)
         self.assertEqual(typed, ["Hello world."])
 
-    def test_all_eight_titan_voice_profiles_unique(self) -> None:
-        self.assertEqual(set(TITAN_VOICE_PROFILES.keys()), set(TITAN_ORDER))
-        g_voices = {get_titan_voice(tid).gemini_voice for tid in TITAN_ORDER}
-        e_voices = {get_titan_voice(tid).edge_voice for tid in TITAN_ORDER}
+    def test_all_eight_unit_voice_profiles_unique(self) -> None:
+        self.assertEqual(set(UNIT_VOICE_PROFILES.keys()), set(UNIT_ORDER))
+        g_voices = {get_unit_voice(tid).gemini_voice for tid in UNIT_ORDER}
+        e_voices = {get_unit_voice(tid).edge_voice for tid in UNIT_ORDER}
         self.assertEqual(len(g_voices), 8)
         self.assertEqual(len(e_voices), 8)
-        self.assertLess(get_titan_voice("scorch").pitch_hz, 0)
-        self.assertGreater(get_titan_voice("ronin").rate, get_titan_voice("legion").rate)
+        self.assertLess(get_unit_voice("kiln").pitch_hz, 0)
+        self.assertGreater(get_unit_voice("dart").rate, get_unit_voice("anvil").rate)
 
     def test_offline_failover_and_hardware_tuner(self) -> None:
         rtx = recommend_local_model(gpu_name="RTX 3050", vram_mb=4096, ram_mb=16384, cpu_cores=12)
@@ -199,8 +199,8 @@ class TestBtSuite(unittest.TestCase):
         self.assertIn("CI failed!", radar.summarize_missed())
 
         tr = TraceTelemetry()
-        tr.record("turn", "reply", titan_id="scorch", model="gemini-helium", latency_ms=140.0, tokens_est=80)
-        tr.record("failover", "429", titan_id="scorch", model="gemini-3.5-flash-lite", latency_ms=220.0, tokens_est=60)
+        tr.record("turn", "reply", unit_id="kiln", model="gemini-helium", latency_ms=140.0, tokens_est=80)
+        tr.record("failover", "429", unit_id="kiln", model="gemini-3.5-flash-lite", latency_ms=220.0, tokens_est=60)
         s = tr.summary()
         self.assertEqual(s["total"], 2)
         self.assertEqual(s["failovers"], 1)

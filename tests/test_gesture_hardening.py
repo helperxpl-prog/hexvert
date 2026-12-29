@@ -125,7 +125,7 @@ class TestGestureHardening(unittest.TestCase):
         self.assertTrue(self.tracker._pinch_drag_armed)
 
     def test_gesture_state_bridge_freshness_and_debug_only(self) -> None:
-        with self.assertLogs("bt7274.gestures", level=logging.DEBUG) as cm:
+        with self.assertLogs("hexvert.gestures", level=logging.DEBUG) as cm:
             update_gesture_state("CURSOR", hand_visible=True, pinch_ratio=0.65, cursor_xy=[0.2, 0.4])
         self.assertTrue(any("CURSOR" in line for line in cm.output))
         self.assertEqual(format_gesture_state_tag(1.0), "[GESTURE_STATE: hand=visible, state=CURSOR]")

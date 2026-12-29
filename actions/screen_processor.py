@@ -1,5 +1,5 @@
 """
-Screen & webcam capture for BT vision.
+Screen & webcam capture for Hexvert vision.
 
 Provides the two capture entry points main.py uses — `_capture_screen()` and
 `_capture_camera()` — plus their helpers (compression, camera auto-detection,
@@ -137,7 +137,7 @@ def _get_camera_index() -> int:
 def _capture_camera() -> tuple[bytes, str]:
     """Capture a single JPEG frame via the shared CameraManager.
 
-    Safe to call while Gestures or Live Pilot Feed are running — shares the
+    Safe to call while Gestures or Live Camera Feed are running — shares the
     active stream without opening a second VideoCapture or dropping other consumers.
     """
     if not _CV2:

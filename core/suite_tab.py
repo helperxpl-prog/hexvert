@@ -1,9 +1,9 @@
 """
-core/bt_suite_tab.py — Lazy-Loaded Settings Tab for All BT-7274 Suite Features.
+core/suite_tab.py — Lazy-Loaded Settings Tab for All Hexvert Suite Features.
 
 Provides crisp, reactive, theme-aware controls inside `CustomizeOverlay`:
-  - Live active Titan + voice profile banner
-  - Clear glowing ON / dim OFF toggles for Auto-Switch, Titan Voices,
+  - Live active unit + voice profile banner
+  - Clear glowing ON / dim OFF toggles for Auto-Switch, unit Voices,
     Switch Chimes, and Offline Failover
   - Manual override hold slider + working `♪ Test Chime` and `🔊 Test Voice` buttons
   - Obsidian / Markdown Vault folder picker + Home Assistant URL & masked token
@@ -50,13 +50,13 @@ def _default_cfg_path() -> Optional[Path]:
         return None
 
 
-def load_bt_suite_prefs(config_path: Optional[Path] = None) -> dict:
+def load_suite_prefs(config_path: Optional[Path] = None) -> dict:
     path = config_path or _default_cfg_path()
     defaults = {
-        "auto_switch_titan": True,
-        "titan_override_sec": 120,
-        "titan_voice_identity": True,
-        "titan_chime_enabled": True,
+        "auto_switch_unit": True,
+        "unit_override_sec": 120,
+        "unit_voice_identity": True,
+        "unit_chime_enabled": True,
         "auto_offline_failover": True,
         "vault_dir": "",
         "ha_url": "",
@@ -68,7 +68,7 @@ def load_bt_suite_prefs(config_path: Optional[Path] = None) -> dict:
     try:
         if path and Path(path).is_file():
             raw = json.loads(Path(path).read_text(encoding="utf-8"))
-            saved = raw.get("bt_suite")
+            saved = raw.get("suite")
             if isinstance(saved, dict):
                 defaults.update({k: saved[k] for k in defaults if k in saved})
     except Exception:
@@ -76,7 +76,7 @@ def load_bt_suite_prefs(config_path: Optional[Path] = None) -> dict:
     return defaults
 
 
-def save_bt_suite_prefs(updates: dict, config_path: Optional[Path] = None) -> bool:
+def save_suite_prefs(updates: dict, config_path: Optional[Path] = None) -> bool:
     path = config_path or _default_cfg_path()
     if not path:
         return False
@@ -85,15 +85,15 @@ def save_bt_suite_prefs(updates: dict, config_path: Optional[Path] = None) -> bo
         data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
         if not isinstance(data, dict):
             data = {}
-        cur = data.get("bt_suite")
+        cur = data.get("suite")
         if not isinstance(cur, dict):
             cur = {}
-        # Never persist secrets/tokens/passwords inside bt_suite prefs dict
+        # Never persist secrets/tokens/passwords inside suite prefs dict
         for k, v in updates.items():
             if any(bad in k.lower() for bad in ("token", "pass", "secret", "key")):
                 continue
             cur[k] = v
-        data["bt_suite"] = cur
+        data["suite"] = cur
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(data, indent=2), encoding="utf-8")
         return True
@@ -102,8 +102,8 @@ def save_bt_suite_prefs(updates: dict, config_path: Optional[Path] = None) -> bo
 
 
 if _QT_OK:
-    class BtSuiteSettingsWidget(QWidget):  # type: ignore[misc]
-        """Clean, reactive Settings widget for all BT-7274 Suite features."""
+    class SuiteSettingsWidget(QWidget):  # type: ignore[misc]
+        """Clean, reactive Settings widget for all Hexvert Suite features."""
 
         _ha_result = pyqtSignal(str)
 
@@ -114,7 +114,7 @@ if _QT_OK:
                 "border-radius: 4px; padding: 3px 6px; }"
             )
             self._accent = accent
-            self._prefs = load_bt_suite_prefs()
+            self._prefs = load_suite_prefs()
             self._toggle_btns: list[QPushButton] = []
             self.setStyleSheet("background: transparent;")
             self._build_ui()
@@ -170,7 +170,7 @@ if _QT_OK:
                 b.setText(f"● {label}: ON" if nv else f"○ {label}: OFF")
                 self._style_toggle(b, nv)
                 self._prefs[key] = nv
-                ok = save_bt_suite_prefs({key: nv})
+                ok = save_suite_prefs({key: nv})
                 self._set_feedback(f"{label} -> {'ON' if nv else 'OFF'}" + ("" if ok else " (session only)"))
 
             b.clicked.connect(_flip)
@@ -186,30 +186,30 @@ if _QT_OK:
             lay.setContentsMargins(6, 6, 6, 6)
             lay.setSpacing(7)
 
-            hdr = QLabel("BT-7274 SUITE // VOICES, CHIMES, AUTOMATION & TRACE EVALS")
+            hdr = QLabel("Hexvert SUITE // VOICES, CHIMES, AUTOMATION & TRACE EVALS")
             hdr.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             hdr.setStyleSheet(f"color: {self._accent}; background: transparent;")
             lay.addWidget(hdr)
 
-            # Live active Titan + voice profile readout
-            self._titan_voice_lbl = QLabel("")
-            self._titan_voice_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-            self._titan_voice_lbl.setStyleSheet(
+            # Live active unit + voice profile readout
+            self._unit_voice_lbl = QLabel("")
+            self._unit_voice_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+            self._unit_voice_lbl.setStyleSheet(
                 f"color: #e8f8ff; background: #041320; border: 1px solid #144460; border-radius: 4px; padding: 5px 7px;"
             )
-            lay.addWidget(self._titan_voice_lbl)
+            lay.addWidget(self._unit_voice_lbl)
 
             # Row 1: Core glowing toggles
             r1 = QHBoxLayout(); r1.setSpacing(6)
-            r1.addWidget(self._mk_toggle("Auto-Switch", "auto_switch_titan"))
-            r1.addWidget(self._mk_toggle("Titan Voices", "titan_voice_identity"))
-            r1.addWidget(self._mk_toggle("Switch Chimes", "titan_chime_enabled"))
+            r1.addWidget(self._mk_toggle("Auto-Switch", "auto_switch_unit"))
+            r1.addWidget(self._mk_toggle("unit Voices", "unit_voice_identity"))
+            r1.addWidget(self._mk_toggle("Switch Chimes", "unit_chime_enabled"))
             r1.addWidget(self._mk_toggle("Offline Failover", "auto_offline_failover"))
             lay.addLayout(r1)
 
             # Row 2: Manual override cooldown + Test Chime + Test Voice
             r2 = QHBoxLayout(); r2.setSpacing(6)
-            cd_val = int(self._prefs.get("titan_override_sec", 120))
+            cd_val = int(self._prefs.get("unit_override_sec", 120))
             self._cd_lbl = QLabel(f"Override hold: {cd_val}s")
             self._cd_lbl.setFont(QFont("Segoe UI", 8))
             self._cd_lbl.setStyleSheet("color: #88c0d0; background: transparent;")
@@ -220,7 +220,7 @@ if _QT_OK:
             sl.valueChanged.connect(
                 lambda v: (
                     self._cd_lbl.setText(f"Override hold: {v}s"),
-                    save_bt_suite_prefs({"titan_override_sec": int(v)}),
+                    save_suite_prefs({"unit_override_sec": int(v)}),
                 )
             )
             r2.addWidget(sl, 1)
@@ -237,8 +237,8 @@ if _QT_OK:
             # Row 3: Obsidian / Markdown Vault picker
             lay.addWidget(self._mk_label("NOTES FOLDER (OBSIDIAN OR ANY MARKDOWN FOLDER)"))
             r3 = QHBoxLayout(); r3.setSpacing(6)
-            self._vault_edit = QLineEdit(str(self._prefs.get("vault_dir") or os.getenv("BT_VAULT_DIR", "")))
-            self._vault_edit.setPlaceholderText("BT's own notes folder")
+            self._vault_edit = QLineEdit(str(self._prefs.get("vault_dir") or os.getenv("HEXVERT_VAULT_DIR", "")))
+            self._vault_edit.setPlaceholderText("Hexvert's own notes folder")
             self._vault_edit.setFixedHeight(26)
             self._vault_edit.setStyleSheet(self._input_style)
             r3.addWidget(self._vault_edit, 1)
@@ -247,7 +247,7 @@ if _QT_OK:
             r3.addWidget(v_btn)
             lay.addLayout(r3)
 
-            lay.addWidget(self._mk_label("FOLDERS BT MAY SEARCH WHEN YOU ASK ABOUT YOUR DOCUMENTS"))
+            lay.addWidget(self._mk_label("FOLDERS Hexvert MAY SEARCH WHEN YOU ASK ABOUT YOUR DOCUMENTS"))
             rd = QHBoxLayout(); rd.setSpacing(6)
             self._docs_lbl = QLabel("")
             self._docs_lbl.setWordWrap(True)
@@ -275,12 +275,12 @@ if _QT_OK:
             # Row 4: Smart Home (Home Assistant)
             lay.addWidget(self._mk_label("SMART HOME (HOME ASSISTANT ADDRESS AND ACCESS TOKEN)"))
             r4 = QHBoxLayout(); r4.setSpacing(6)
-            self._ha_url = QLineEdit(str(self._prefs.get("ha_url") or os.getenv("BT_HA_URL", "")))
+            self._ha_url = QLineEdit(str(self._prefs.get("ha_url") or os.getenv("HEXVERT_HA_URL", "")))
             self._ha_url.setPlaceholderText("http://homeassistant.local:8123")
             self._ha_url.setFixedHeight(26)
             self._ha_url.setStyleSheet(self._input_style)
             self._ha_url.editingFinished.connect(
-                lambda: (save_bt_suite_prefs({"ha_url": self._ha_url.text().strip()}), self._set_feedback("Saved Home Assistant URL."))
+                lambda: (save_suite_prefs({"ha_url": self._ha_url.text().strip()}), self._set_feedback("Saved Home Assistant URL."))
             )
             r4.addWidget(self._ha_url, 1)
             self._ha_tok = QLineEdit()
@@ -319,7 +319,7 @@ if _QT_OK:
 
             # Inline status + Refresh row
             ref_row = QHBoxLayout()
-            self._feedback_lbl = QLabel("Ready — click Test Chime or Test Voice to preview active Titan.")
+            self._feedback_lbl = QLabel("Ready — click Test Chime or Test Voice to preview active unit.")
             self._feedback_lbl.setFont(QFont("Segoe UI", 8))
             self._feedback_lbl.setStyleSheet(f"color: {self._accent}; background: transparent;")
             ref_row.addWidget(self._feedback_lbl, 1)
@@ -334,22 +334,22 @@ if _QT_OK:
 
         def _test_chime(self) -> None:
             try:
-                from core.titan_chimes import play_titan_chime
-                from core.titan_modes import get_titan_manager
-                ch = get_titan_manager().active
-                play_titan_chime(ch.titan_id)
-                self._set_feedback(f"Played {ch.hud_name} tactical chime.")
+                from core.unit_chimes import play_unit_chime
+                from core.unit_modes import get_unit_manager
+                ch = get_unit_manager().active
+                play_unit_chime(ch.unit_id)
+                self._set_feedback(f"Played {ch.hud_name} chime.")
             except Exception as exc:
                 self._set_feedback(f"Chime error: {exc}")
 
         def _test_voice(self) -> None:
             try:
-                from core.titan_modes import get_titan_manager
-                from core.titan_voices import get_titan_voice
+                from core.unit_modes import get_unit_manager
+                from core.unit_voices import get_unit_voice
                 from core.tts import create_tts_player
 
-                ch = get_titan_manager().active
-                prof = get_titan_voice(ch.titan_id)
+                ch = get_unit_manager().active
+                prof = get_unit_voice(ch.unit_id)
                 self._set_feedback(f"Speaking sample as {ch.hud_name} ({prof.gemini_voice} / {prof.rate:.2f}x)...")
                 line = ch.switch_line
 
@@ -357,14 +357,14 @@ if _QT_OK:
                     try:
                         player = create_tts_player({
                             "tts_engine": "os_tts",
-                            "titan_id": ch.titan_id,
-                            "use_titan_voice": True,
+                            "unit_id": ch.unit_id,
+                            "use_unit_voice": True,
                         })
                         player.speak(line)
                     except Exception:
                         pass
 
-                threading.Thread(target=_run, daemon=True, name="bt-voice-preview").start()
+                threading.Thread(target=_run, daemon=True, name="hexvert-voice-preview").start()
             except Exception as exc:
                 self._set_feedback(f"Voice preview error: {exc}")
 
@@ -372,7 +372,7 @@ if _QT_OK:
             folder = QFileDialog.getExistingDirectory(self, "Select Obsidian / Markdown Vault")
             if folder:
                 self._vault_edit.setText(folder)
-                save_bt_suite_prefs({"vault_dir": folder})
+                save_suite_prefs({"vault_dir": folder})
                 self._set_feedback(f"Vault set: {folder}")
 
         def _mk_label(self, text: str) -> QLabel:
@@ -382,26 +382,26 @@ if _QT_OK:
             return lbl
 
         def _show_docs(self) -> None:
-            folders = load_bt_suite_prefs().get("doc_folders") or []
-            self._docs_lbl.setText("\n".join(folders) or "BT's document folder and the notes folder")
+            folders = load_suite_prefs().get("doc_folders") or []
+            self._docs_lbl.setText("\n".join(folders) or "Hexvert's document folder and the notes folder")
 
         def _add_docs(self) -> None:
-            folder = QFileDialog.getExistingDirectory(self, "Choose a folder BT may search")
+            folder = QFileDialog.getExistingDirectory(self, "Choose a folder Hexvert may search")
             if folder:
-                cur = load_bt_suite_prefs().get("doc_folders") or []
-                save_bt_suite_prefs({"doc_folders": list(dict.fromkeys([*cur, folder]))})
+                cur = load_suite_prefs().get("doc_folders") or []
+                save_suite_prefs({"doc_folders": list(dict.fromkeys([*cur, folder]))})
                 self._show_docs()
                 self._set_feedback("Added. The first search reads the files and can take a while.")
 
         def _clear_docs(self) -> None:
-            save_bt_suite_prefs({"doc_folders": []})
+            save_suite_prefs({"doc_folders": []})
             self._show_docs()
 
         def _toggle_notifications(self, on: bool) -> None:
-            save_bt_suite_prefs({"collect_notifications": bool(on)})
+            save_suite_prefs({"collect_notifications": bool(on)})
             ok = notif_watch.set_enabled(on)
-            self._set_feedback("BT remembers notifications from now on." if ok else
-                               "BT could not start collecting notifications." if on else "BT forgets about notifications.")
+            self._set_feedback("Hexvert remembers notifications from now on." if ok else
+                               "Hexvert could not start collecting notifications." if on else "Hexvert forgets about notifications.")
 
         def _save_ha_token(self) -> None:
             token = self._ha_tok.text().strip()
@@ -413,7 +413,7 @@ if _QT_OK:
 
         def _test_ha(self) -> None:
             self._save_ha_token()
-            save_bt_suite_prefs({"ha_url": self._ha_url.text().strip()})
+            save_suite_prefs({"ha_url": self._ha_url.text().strip()})
             self._set_feedback("Asking Home Assistant…")
 
             def _run() -> None:
@@ -432,7 +432,7 @@ if _QT_OK:
                 except RuntimeError:
                     pass        # settings were closed meanwhile
 
-            threading.Thread(target=_run, daemon=True, name="bt-ha-test").start()
+            threading.Thread(target=_run, daemon=True, name="hexvert-ha-test").start()
 
         def _clear_vp(self) -> None:
             try:
@@ -445,19 +445,19 @@ if _QT_OK:
 
         def refresh_status(self) -> None:
             try:
-                from core.titan_modes import get_titan_manager
-                from core.titan_voices import get_titan_voice
-                ch = get_titan_manager().active
-                prof = get_titan_voice(ch.titan_id)
+                from core.unit_modes import get_unit_manager
+                from core.unit_voices import get_unit_voice
+                ch = get_unit_manager().active
+                prof = get_unit_voice(ch.unit_id)
                 self._accent = ch.palette.primary
-                self._titan_voice_lbl.setText(
+                self._unit_voice_lbl.setText(
                     f"ACTIVE: {ch.hud_name} ({ch.class_name})  •  LIVE VOICE: {prof.gemini_voice}  •  "
                     f"RATE: {prof.rate:.2f}x  •  PITCH: {prof.pitch_hz:+d}Hz"
                 )
                 for tb in self._toggle_btns:
                     self._style_toggle(tb, bool(tb.property("pref_val")))
             except Exception:
-                self._titan_voice_lbl.setText("ACTIVE: BT-7274")
+                self._unit_voice_lbl.setText("ACTIVE: Hexvert")
 
             try:
                 from core.voiceprint import get_voiceprint_verifier
@@ -501,7 +501,7 @@ if _QT_OK:
                 pass
             self._stats_lbl.setText("\n".join(lines))
 else:
-    class BtSuiteSettingsWidget:  # type: ignore[no-redef]
+    class SuiteSettingsWidget:  # type: ignore[no-redef]
         def __init__(self, **_kw) -> None:
             pass
 
@@ -510,7 +510,7 @@ else:
 
 
 __all__ = [
-    "BtSuiteSettingsWidget",
-    "load_bt_suite_prefs",
-    "save_bt_suite_prefs",
+    "SuiteSettingsWidget",
+    "load_suite_prefs",
+    "save_suite_prefs",
 ]

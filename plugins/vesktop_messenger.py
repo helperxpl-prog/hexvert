@@ -64,7 +64,7 @@ def run(parameters: dict, **kwargs) -> str:
     auto_send = bool(params.get("auto_send", True))
 
     if not message:
-        return "No message content provided, Pilot."
+        return "No message content provided."
 
     adapter = get_platform_adapter()
     try:
@@ -94,7 +94,7 @@ def run(parameters: dict, **kwargs) -> str:
         if auto_send:
             time.sleep(0.10)
             adapter.send_keys("enter")
-            return f"Sent to {raw_recipient or 'active chat'} on Discord/Vesktop, Pilot."
+            return f"Sent to {raw_recipient or 'active chat'} on Discord/Vesktop."
         return f"Staged message for {raw_recipient or 'active chat'} in Discord/Vesktop."
     except Exception as exc:
         return f"Discord/Vesktop comms error: {exc}"

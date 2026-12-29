@@ -31,7 +31,7 @@ import requests
 
 from memory.config_manager import DEFAULT_GEMINI_MODEL, PROVIDER_DEFAULTS, get_ai_config
 
-log = logging.getLogger("bt7274.ai_router")
+log = logging.getLogger("hexvert.ai_router")
 
 _SENT_END = re.compile(r"(?<=[.!?])\s+|(?<=\n)\s*\n")
 _AIOHTTP_REQUIRED_ATTRS = (
@@ -116,7 +116,7 @@ def _convert_schema_types(node: Any) -> Any:
 
 
 def to_openai_tools(declarations: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Convert BT-7274 Gemini-style TOOL declarations to OpenAI/Ollama tool list."""
+    """Convert Hexvert Gemini-style TOOL declarations to OpenAI/Ollama tool list."""
     tools: list[dict[str, Any]] = []
     for d in declarations or ():
         if not isinstance(d, dict):
@@ -417,8 +417,8 @@ def test_provider_connection(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     if p == "openrouter":
-        headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/bt-7274"
-        headers["X-Title"] = "BT-7274"
+        headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/hexvert"
+        headers["X-Title"] = "Hexvert"
 
     try:
         resp = requests.get(f"{v1}/models", headers=headers, timeout=timeout)
@@ -958,8 +958,8 @@ class AIRouter:
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         if provider == "openrouter":
-            headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/bt-7274"
-            headers["X-Title"] = "BT-7274"
+            headers["HTTP-Referer"] = "https://github.com/helperxpl-prog/hexvert"
+            headers["X-Title"] = "Hexvert"
 
         formatted: list[dict[str, Any]] = []
         if system_prompt:

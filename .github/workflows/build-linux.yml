@@ -45,7 +45,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           QT_QPA_PLATFORM: "offscreen"
-          BT_DISABLE_BG_METRICS: "1"
+          HEXVERT_DISABLE_BG_METRICS: "1"
         run: |
           xvfb-run -a python -u -m unittest discover -s tests -v
 
@@ -61,7 +61,7 @@ jobs:
       - name: Upload Linux AppImage Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BT-7274-Linux-AppImage
+          name: Hexvert-Linux-AppImage
           path: dist/*.AppImage
           if-no-files-found: error
           retention-days: 14
@@ -69,9 +69,9 @@ jobs:
       - name: Upload Linux Portable Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BT-7274-Linux-Portable
+          name: Hexvert-Linux-Portable
           path: |
-            dist/bt-7274-linux-x86_64.tar.xz
+            dist/hexvert-linux-x86_64.tar.xz
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

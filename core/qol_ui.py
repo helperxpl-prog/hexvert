@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from core.titan_modes import get_titan_manager
-from core.titan_optics import TitanOpticWidget
+from core.unit_modes import get_unit_manager
+from core.unit_optics import UnitOpticWidget
 
 try:
     from PyQt6.QtCore import QEvent, Qt
@@ -43,7 +43,7 @@ if _QT_OK:
             lay.setSpacing(6)
             self._search = QLineEdit()
             self._search.setFont(QFont("Segoe UI", 11))
-            self._search.setPlaceholderText("Find an action, setting, Titan or skill, or ask BT")
+            self._search.setPlaceholderText("Find an action, setting, unit or skill, or ask Hexvert")
             self._search.textChanged.connect(self._filter)
             self._search.returnPressed.connect(self._run_selected)
             self._search.installEventFilter(self)
@@ -80,7 +80,7 @@ if _QT_OK:
             return super().eventFilter(obj, event)
 
         def apply_theme(self) -> None:
-            pal = get_titan_manager().active.palette
+            pal = get_unit_manager().active.palette
             self.setStyleSheet(
                 f"QWidget {{ background: {pal.bg}; color: {pal.text}; border: 1px solid {pal.border}; border-radius: 8px; }}"
                 f"QLineEdit {{ background: {pal.surface}; color: {pal.text}; border: 1px solid {pal.primary}; padding: 6px; border-radius: 4px; }}"
@@ -106,7 +106,7 @@ if _QT_OK:
             for _score, _n, label, action in sorted(scored, key=lambda x: x[:2]):
                 self._add_item(label, action)
             if (query or "").strip():
-                self._add_item(f"Ask BT: {query.strip()}", query.strip())
+                self._add_item(f"Ask Hexvert: {query.strip()}", query.strip())
             if self._list.count() > 0:
                 self._list.setCurrentRow(0)
 
@@ -122,13 +122,13 @@ if _QT_OK:
                 self._on_execute(it.data(Qt.ItemDataRole.UserRole)[0])
 
     class MiniHudOrb(QWidget):  # type: ignore[misc]
-        """Compact always-on-top corner orb with animated Titan eye, drag-drop file analysis & expand button."""
+        """Compact always-on-top corner orb with animated unit eye, drag-drop file analysis & expand button."""
 
         def __init__(
             self,
             *,
             on_expand: Optional[Callable[[], None]] = None,
-            on_cycle_titan: Optional[Callable[[], None]] = None,
+            on_cycle_unit: Optional[Callable[[], None]] = None,
             on_file_drop: Optional[Callable[[list[str]], None]] = None,
             parent=None,
         ) -> None:
@@ -150,7 +150,7 @@ if _QT_OK:
             lay = QVBoxLayout(self)
             lay.setContentsMargins(6, 6, 6, 6)
             lay.setSpacing(3)
-            self.optic = TitanOpticWidget(get_titan_manager().active_id, size=62)
+            self.optic = UnitOpticWidget(get_unit_manager().active_id, size=62)
             # Let mouse drags on the orb pass straight through to MiniHudOrb
             self.optic.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             lay.addWidget(self.optic, alignment=Qt.AlignmentFlag.AlignCenter)
@@ -160,12 +160,12 @@ if _QT_OK:
             cyc = QPushButton("◈")
             cyc.setFixedSize(24, 20)
             cyc.setCursor(Qt.CursorShape.PointingHandCursor)
-            cyc.setToolTip("Cycle Titan")
-            cyc.clicked.connect(lambda: on_cycle_titan() if on_cycle_titan else None)
+            cyc.setToolTip("Cycle unit")
+            cyc.clicked.connect(lambda: on_cycle_unit() if on_cycle_unit else None)
             exp = QPushButton("⤢")
             exp.setFixedSize(24, 20)
             exp.setCursor(Qt.CursorShape.PointingHandCursor)
-            exp.setToolTip("Expand BT-7274")
+            exp.setToolTip("Expand Hexvert")
             exp.clicked.connect(lambda: on_expand() if on_expand else None)
             row.addWidget(cyc)
             row.addWidget(exp)

@@ -1,5 +1,5 @@
 """
-core/titan_chimes.py — Rich Synthesized Per-Titan Tactical Switch Chimes.
+core/unit_chimes.py — The short sound each unit makes when you switch to it.
 
 Zero bundled audio assets (pure stdlib `wave`/`struct`/`math` 44.1 kHz PCM16 WAV).
 Uses native OS audio playback first so chimes NEVER collide with an active
@@ -22,30 +22,30 @@ import threading
 import wave
 from pathlib import Path
 
-log = logging.getLogger("bt7274.titan_chimes")
+log = logging.getLogger("hexvert.unit_chimes")
 
 # (f_start_hz, f_end_hz, duration_ms, harmony_ratio_or_0, sub_hz_or_0, double_pulse)
-TITAN_CHIME_SPECS: dict[str, tuple[float, float, int, float, float, bool]] = {
-    "vanguard":  (440.0, 660.0, 260, 1.50, 110.0, False),  # warm SRS harmonic lift
-    "ion":       (720.0, 1280.0, 210, 2.00, 0.0, False),   # crisp laser focus ping
-    "scorch":    (165.0, 82.0, 320, 1.33, 62.0, False),    # deep heavy furnace boom
-    "northstar": (587.0, 880.0, 270, 1.50, 0.0, False),    # airy high overwatch chime
-    "ronin":     (1240.0, 280.0, 180, 1.25, 0.0, False),   # razor katana phase slice
-    "tone":      (640.0, 640.0, 270, 1.50, 0.0, True),     # sonar double-ping lock
-    "legion":    (138.0, 74.0, 340, 1.20, 52.0, True),     # heavy armored double thud
-    "monarch":   (466.0, 784.0, 290, 1.50, 116.5, True),   # ascending 2-tier upgrade chime
+UNIT_CHIME_SPECS: dict[str, tuple[float, float, int, float, float, bool]] = {
+    "hexvert":  (440.0, 660.0, 260, 1.50, 110.0, False),  # warm lift
+    "prism":       (720.0, 1280.0, 210, 2.00, 0.0, False),   # crisp ping
+    "kiln":    (165.0, 82.0, 320, 1.33, 62.0, False),    # deep furnace boom
+    "quill": (587.0, 880.0, 270, 1.50, 0.0, False),    # airy high chime
+    "dart":     (1240.0, 280.0, 180, 1.25, 0.0, False),   # quick falling zip
+    "tempo":      (640.0, 640.0, 270, 1.50, 0.0, True),     # steady double ping
+    "anvil":    (138.0, 74.0, 340, 1.20, 52.0, True),     # heavy double thud
+    "loom":   (466.0, 784.0, 290, 1.50, 116.5, True),   # rising two-step chime
 }
 
 
-def synthesize_titan_chime(
-    titan_id: str,
+def synthesize_unit_chime(
+    unit_id: str,
     *,
     sample_rate: int = 44100,
     volume: float = 0.34,
 ) -> bytes:
-    """Synthesize a crisp PCM16 mono tactical chime for `titan_id`."""
-    tid = str(titan_id or "vanguard").strip().lower()
-    f0, f1, dur_ms, ratio, sub_hz, double_pulse = TITAN_CHIME_SPECS.get(tid, TITAN_CHIME_SPECS["vanguard"])
+    """Synthesize a crisp PCM16 mono chime for `unit_id`."""
+    tid = str(unit_id or "hexvert").strip().lower()
+    f0, f1, dur_ms, ratio, sub_hz, double_pulse = UNIT_CHIME_SPECS.get(tid, UNIT_CHIME_SPECS["hexvert"])
     n = max(128, int(sample_rate * (dur_ms / 1000.0)))
     vol = max(0.05, min(0.85, float(volume)))
     frames = bytearray()
@@ -81,14 +81,14 @@ def synthesize_titan_chime(
     return bytes(frames)
 
 
-def synthesize_titan_chime_wav(
-    titan_id: str,
+def synthesize_unit_chime_wav(
+    unit_id: str,
     *,
     sample_rate: int = 44100,
     volume: float = 0.34,
 ) -> bytes:
-    """Return a complete RIFF/WAVE bytes payload for `titan_id`."""
-    pcm = synthesize_titan_chime(titan_id, sample_rate=sample_rate, volume=volume)
+    """Return a complete RIFF/WAVE bytes payload for `unit_id`."""
+    pcm = synthesize_unit_chime(unit_id, sample_rate=sample_rate, volume=volume)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
@@ -168,28 +168,28 @@ def _play_wav_sync(wav_bytes: bytes) -> bool:
         sd.play(arr, samplerate=sr, blocking=True)
         return True
     except Exception as exc:
-        log.debug("Titan chime fallback failed: %s", exc)
+        log.debug("unit chime fallback failed: %s", exc)
         return False
 
 
-def play_titan_chime(
-    titan_id: str,
+def play_unit_chime(
+    unit_id: str,
     *,
     volume: float = 0.34,
     sample_rate: int = 44100,
     blocking: bool = False,
 ) -> bool:
-    """Play a distinct tactical Titan switch chime (non-blocking by default)."""
-    wav_bytes = synthesize_titan_chime_wav(titan_id, sample_rate=sample_rate, volume=volume)
+    """Play a distinct unit switch chime (non-blocking by default)."""
+    wav_bytes = synthesize_unit_chime_wav(unit_id, sample_rate=sample_rate, volume=volume)
     if blocking:
         return _play_wav_sync(wav_bytes)
-    threading.Thread(target=_play_wav_sync, args=(wav_bytes,), daemon=True, name="bt-titan-chime").start()
+    threading.Thread(target=_play_wav_sync, args=(wav_bytes,), daemon=True, name="hexvert-unit-chime").start()
     return True
 
 
 __all__ = [
-    "TITAN_CHIME_SPECS",
-    "play_titan_chime",
-    "synthesize_titan_chime",
-    "synthesize_titan_chime_wav",
+    "UNIT_CHIME_SPECS",
+    "play_unit_chime",
+    "synthesize_unit_chime",
+    "synthesize_unit_chime_wav",
 ]

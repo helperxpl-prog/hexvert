@@ -1,5 +1,5 @@
 """
-core/skills/__init__.py — BT-7274 Modular Skills System public API.
+core/skills/__init__.py — Hexvert Modular Skills System public API.
 """
 from core.skills.creator import create_skill, scaffold_skill_template, update_skill, validate_skill_path
 from core.skills.loader import (

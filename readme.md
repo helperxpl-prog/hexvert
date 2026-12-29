@@ -1,42 +1,32 @@
-<img src="config/bt-7274.png" alt="BT-7274 logo" width="128">
+<img src="config/hexvert.png" alt="Hexvert logo" width="128">
 
-# ⚙️ BT-7274 — MARK LV (55)
-### The Ultimate Cross-Platform Personal AI Assistant ⚡
+# Hexvert
 
-A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming. It runs on your own free Gemini API key, with no subscription to BT.
+A voice assistant for your computer. It hears you, sees your screen when you ask, answers out loud, and does things for you: opens apps, changes settings, keeps your to-do list, finds things in your documents. It runs on Windows, macOS and Linux with your own free Gemini API key. There is no Hexvert account and no subscription.
 
----
+Up to version 1.1 this app was called BT-7274. Your settings, keys, memory and history move over by themselves the first time Hexvert starts, and the old folders stay where they are.
 
-## ✨ Overview
-
-**MARK LV is the release where BT-7274 reaches full Vanguard-class status.** A holographic head sits at the centre of the HUD and **speaks your assistant's words with real lip-sync** — not a jaw flapping to the volume meter, but actual mouth shapes: lips closing on *m*, *b*, *p*, spreading on *i*, rounding on *u*. Brows ride the sentence, the eyes flick between fixation points, and it blinks. Turn the sound down and you can follow roughly what it just said.
-
-It ships as **zero extra dependencies and one 25 KB asset**. The face is real measured human geometry; everything else — the skull, the rig, the lighting — is generated at startup and drawn in software, so it looks identical on a gaming rig and a 2013 laptop, with no GPU driver in the loop.
-
-The face is also the fastest status indicator in the app: it looks away while thinking, meets your eyes while listening, and lets its lids fall while asleep.
-
-Underneath, MARK LV builds on how the assistant knows itself — what it is, what machine it runs on, what it can do and, new, **what it cannot do** — all assembled from the live system at session start rather than written into a prompt that goes stale.
-
-It's not just an assistant — it's an extension of your digital life.
+![The eight Hexvert units](docs/hexvert-units.png)
 
 ---
 
 ## 🚀 Capabilities
 
-### New in 1.1
+### New in 1.2
 | Feature | What you get |
 |---|---|
-| 💬 Chat view | Your messages and BT's answers in readable bubbles, with copy buttons, instead of a terminal log |
+| 💬 Chat view | Your messages and Hexvert's answers in readable bubbles, with copy buttons, instead of a terminal log |
 | 🕑 Past conversations | **Ctrl+H** to search everything you talked about, and export it |
 | ❔ Help and search | **F1** for examples and shortcuts, **Ctrl+K** to find any action, setting, skill or routine |
 | ⚙️ Clearer settings | Five groups and a search box |
-| ✅ To-do list | *"Add buy milk to my list, remind me at 6"*. BT reminds you when it is due |
-| 🗓️ Calendar and notes | BT's own calendar on your computer, and daily notes in any Markdown or Obsidian folder |
+| 👁️ Eight units | Hexvert, Prism, Kiln, Quill, Dart, Tempo, Anvil and Loom: each has its own eye, voice and way of working |
+| ✅ To-do list | *"Add buy milk to my list, remind me at 6"*. Hexvert reminds you when it is due |
+| 🗓️ Calendar and notes | Hexvert's own calendar on your computer, and daily notes in any Markdown or Obsidian folder |
 | 🔎 Document search | *"Find where my notes talk about entropy"*, in the folders you choose |
 | 🏠 Smart home | Lights, plugs, fans and scenes through your own Home Assistant |
 | 🔔 Missed notifications | *"What did I miss?"* (Linux, off until you switch it on) |
 | ▶️ Routines | *"Start study mode"*: one phrase opens apps, starts a timer and silences notifications |
-| ✋ Interrupt by talking | Talk over BT and it stops to listen. Optional, for headphones |
+| ✋ Interrupt by talking | Talk over Hexvert and it stops to listen. Optional, for headphones |
 | 🛡️ Risky steps wait for you | Messages, code and other risky actions run only after you click |
 
 ### Core Features
@@ -50,20 +40,20 @@ It's not just an assistant — it's an extension of your digital life.
 | 🎚️ Push-to-Talk | Hold **Ctrl+Space** and the mic opens — closed the rest of the time. Truly global on Windows, window-scoped elsewhere |
 | 🔇 Self-Echo Guard | Never answers its own last sentence: the tail of its own voice is recognised and dropped without muting you |
 | 🪪 Runtime Self-Knowledge | Name, OS, abilities **and limits** are generated from the live system each session — rename it or add a plugin and it knows |
-| 🎙️ Wake Word | Local **"Hey BT"** detection — sleeps until called, auto-sleeps after 2 min of silence, and never streams audio while asleep |
+| 🎙️ Wake Word | Local wake phrase, **"Hey Marvin"** out of the box — sleeps until called, auto-sleeps after 2 min of silence, and never streams audio while asleep |
 | ⚡ Instant Acknowledgment | Speaks a short, context-aware reply in **your language** the instant a longer task starts — no more silent waiting |
 | 🚀 Faster Live Engine | Runs on **Gemini 3.1 Flash Live** — roughly 2× faster time-to-first-word than the previous model |
 | 🧩 Self-Describing Skills | Actions and plugins share one shape (`TOOL` / `PLUGIN` dict + `run()`), auto-discovered at launch — adding a skill is a single file |
 | 🧠 Recallable Memory | No size limit and nothing silently forgotten — the prompt carries what fits, the rest is looked up on demand from a local search |
-| 👁️ Memory Panel | See every fact BT has stored about you, when it learned it, and delete any of it in one click |
+| 👁️ Memory Panel | See every fact Hexvert has stored about you, when it learned it, and delete any of it in one click |
 | ↩️ Undo | Take back what the assistant did — files it moved, renamed, created or wrote, and settings it changed |
 | ⚠️ Real Confirmation | Shutdown, restart, WiFi, sending messages and running code wait for a button **you** press — the model cannot confirm its own actions |
 | 🎧 Audio Device Picker | Choose the microphone and speakers by name, filtered to the short list your OS shows — and measured, so every entry actually works |
 | 🔗 Session Continuity | A dropped connection, a voice change or a device change no longer wipes the conversation |
-| 🧩 Plugin System | Drop a single `.py` file into `plugins/` — BT learns a new skill on next launch |
+| 🧩 Plugin System | Drop a single `.py` file into `plugins/` — Hexvert learns a new skill on next launch |
 | 🎙️ Real-time Voice | Ultra-low latency conversation in any language via Gemini Live API |
 | 🎨 Live Theming | Recolour the entire HUD from a hue wheel or hex — the avatar retints with it |
-| 〰️ Reactive HUD | Waveform pulses to real audio — your mic while listening, BT while speaking |
+| 〰️ Reactive HUD | Waveform pulses to real audio — your mic while listening, Hexvert while speaking |
 | 🎙️ Voice Picker | Choose from 5 native Gemini voices and switch live from the UI — no restart |
 | ♾️ Unlimited Sessions | Sliding-window context compression — one conversation can last for hours |
 | 🖥️ System Control | Launch apps, adjust volume/brightness, WiFi, shortcuts, power — all by voice |
@@ -95,201 +85,6 @@ It's not just an assistant — it's an extension of your digital life.
 
 ---
 
-## 🆕 What's New in MARK LV (BT-7274)
-
-No hardcoded language, no GPU requirement, no new dependencies — identical on Windows, macOS and Linux.
-
-### The face
-
-#### 🧑‍🎤 A real head, rendered in software
-The centre of the HUD is now an animated human head. Its face is **real measured human geometry** — MediaPipe's canonical face model, with actual eyelids, nostrils, lips and cheekbones. The skull, neck, jaw rig and lip rig are generated around it at startup, and the whole thing is lit and drawn with **QPainter**, which means:
-
-* **no new dependencies** — it runs on the PyQt6 and numpy the app already needed;
-* **no OpenGL, no shaders, no GPU driver** to disagree with you — a VM, a remote desktop session and an old integrated laptop all render the same picture;
-* **one 25 KB asset**, and everything else is a formula.
-
-It breathes, sways, blinks, and retints instantly when you change the HUD colour.
-
-#### 👄 Lip-sync you can actually read
-The old mouth opened to the volume meter, five times a second. The new one produces **~50 mouth shapes per second** from two sources at once:
-
-* **the audio** — a formant read of each 20 ms slice gives openness (how far the jaw drops) and width (spread for *i* and *e*, rounded for *u* and *o*). This is physics, so it is language-independent by construction.
-* **the transcript** — because no spectrum can tell you the lips are *closed*. /m/, /b/ and /p/ look identical to a filter bank and completely different on a face. The words supply the shape; the audio supplies the timing and the force.
-
-#### 🌍 One rule set, every alphabet
-There is no per-language table. Every character is reduced to a bare Latin letter — Unicode decomposition strips accents (é, ü, ş, ğ, ế, ñ, å…), and Cyrillic and Greek transliterate — then articulation is looked up on the sound.
-
-**Turkish, English, German, French, Spanish, Polish, Vietnamese, Czech, Russian, Ukrainian and Greek all work from the same twenty-odd rules.** Scripts whose spelling doesn't reveal pronunciation (Arabic, Chinese, Japanese, Hindi, Korean, Hebrew, Thai) are detected automatically and the mouth runs on the audio-only shape — less detail, never wrong. Adding a language costs nothing, because there is nothing to add.
-
-#### 🙂 It acts while it talks
-Brows ride the *phrase*, not the syllable, with a slow asymmetry between them. The eyes make real saccades between fixation points, more often while speaking. It blinks. Loud syllables tip the head. Everything relaxes to neutral in silence — and the mouth **only** moves for the assistant's own voice, never for yours.
-
-#### ◉ Two HUDs, one toggle
-Not everyone wants a face looking back at them. ⚙ → **HUD** swaps the centrepiece between the animated head and a **reactor core** — a gauge ring, three arcs that turn at a rate the state sets, a spectrum ring driven by the real audio level, and a core that brightens with the voice. Both render in the same software painter and cost the same; the choice is taste, and it survives a restart.
-
-Nothing on the core moves for decoration. The rings speed up when BT is thinking, the spikes are the actual waveform, and the colour is the state — the same language the face speaks, without the face.
-
-#### 🗣️ It answers before it works
-Some replies used to open with three or four seconds of silence: not because a tool was slow, but because BT was still *writing the tool call* — a set of quiz questions, the findings from a contract. The tool was instant; the composing was not, and from the user's side those are the same thing.
-
-The rule is now about the silence rather than the tool: if a gap would form, say one sentence naming what you are starting, then do it. It applies to anything that takes a moment to run **or** a moment to write, without a list of which tools those are.
-
-#### 😐 The face is a status light
-You read a gaze faster than you read a word, so the head tells you what the assistant is doing before it says anything. It **looks away and holds it while thinking** — brows drawn down, blinking suppressed, the way concentration actually looks — **meets your eyes while listening**, and **lets its lids fall while asleep**. When something appears in the content panel below, it **glances down at it**: a wordless "that landed".
-
-### Talking to it
-
-#### 🎚️ Push-to-talk
-Wake word is hands-free, but in a meeting or a noisy room a key is faster and never mishears. Turn on **⚙ → PUSH-TO-TALK** and the microphone stays **closed** until you hold **Ctrl+Space** — nothing leaves the machine while you are not holding it. Holding the chord also wakes the assistant, so it doubles as a silent alternative to saying the wake word.
-
-On **Windows** the chord is genuinely global: it works while any other application has focus, implemented by polling two virtual-key codes thirty times a second, with **no new dependency** and no message loop. On **macOS and Linux** there is no dependency-free way to read global key state, so the chord is bound inside the window instead — and the app **says so in the log** rather than pretending otherwise.
-
-#### 🔇 It no longer talks itself into replying
-Writing audio to a device returns when the buffer *accepts* the sound, not when the speaker has finished with it — so for a moment after a reply "ends", it is still in the room. Streaming the microphone during that gap is how an assistant hears its own last sentence, decides it was addressed, and answers itself.
-
-MARK LV holds a guard open across that gap, sized from the **device's own reported latency** rather than a guessed constant, so a machine with a large audio buffer gets a longer guard and one with a small buffer is not penalised. The microphone is **not muted** during it: both streams are reduced to band energies and as much of what was just played is subtracted from the microphone as fits, so only your assistant's own voice is dropped — replying the instant it stops still works.
-
-> Interrupting it mid-sentence by voice uses the same machinery. It is a setting, off by default, and works best with headphones: **⚙ → Controls → Camera, wake word**.
-
-### How it understands itself
-
-#### 🪪 It knows what it is, and what it isn't
-Who it is, what machine it runs on, what it can do and **what it cannot do** are assembled from the live system at session start — the configured name, the real OS, the tools actually discovered. Install a plugin and it knows it gained an ability; remove one and it stops claiming it.
-
-The **limits** half is the important one: it knows its sight is a single frame on demand rather than a live feed, that it acts on this machine only, and that anything outside its tool list should be stated plainly instead of improvised.
-
-All prompt wording lives in `core/prompt.txt` with `{tokens}` the app fills in — so you can rewrite the personality without touching Python, and a stray brace in your own wording can't break startup.
-
-### 🩹 Fixes
-* Answers were sometimes **logged and spoken twice** — the Live API re-sends the tail of a transcript across the several turn-completes a tool call produces. Now de-duplicated at both the chunk and the flush level.
-* Asking BT to look at the screen produced **two different answers** — the flow made it speak once *before* the image arrived, so it improvised, and again after. The frame is now attached to the same exchange as its tool result: one turn, one answer, one fewer round trip.
-* Screen captures were **unlabelled**, so a screenshot of this app — which has a face in the middle of it — could be read as a photo of the user. Images now carry their source.
-* On a non-UTF-8 console (cp1254, cp1251, cp932…) the emoji in the status lines **crashed the session on startup**. Streams are reconfigured at launch, so it starts the same way in every locale.
-* The HUD kept rendering the avatar **while the window was hidden or minimised**. It now stops, and resumes mid-motion rather than snapping.
-* Activity-log lines were fixed amber and ignored the theme; they now follow the accent colour.
-* Dependencies had no upper bounds, so the next major release of any of them would break every fresh clone. The load-bearing ones are now capped.
-* The mouth **ran ahead of the words, then behind them**. Three separate faults compounded: each 200 ms of audio only produced 160 ms of mouth shapes, every new batch overwrote the previous one instead of continuing it, and the schedule was anchored to the moment audio was *handed to the device* rather than the moment it becomes *audible*. The mouth now follows one continuous playback clock — measured at **15 ms** of timing error whether the sound card buffers 100 ms or 500 ms.
-* The jaw was driven by the **waveform meter**, which deliberately holds peaks so the bars don't flicker. That hold spanned exactly the consonants the mouth needed to close on. It now reads the audio's own 20 ms levels, so the gaps between words are real gaps.
-* Mouth timing was measured in **frames rather than seconds**, so the same constants meant three different mouths at 60, 30 and 20 fps, and a closure shorter than one frame could vanish entirely. Timing is now in seconds and the mouth is stepped once per 20 ms of audio, not once per repaint.
-* The **brows barely moved** — 6 px of travel on a 250 px head, because the rig weights halved an already small constant. Derived from the anatomy instead: 19 px.
-* The activity log opened with **a dozen lines of plumbing** — one per plugin loaded, plus wake-word and briefing status. The console still carries the full boot transcript; the log now shows your conversation, state changes and anything you have to act on, and nothing else.
-
-> Built on the Mark LI–LIII foundation: the **🧩 Plugin System**, **♾️ Unlimited Sessions**, **🎨 Live Theming**, **🎙️ Wake Word** and **🧩 Self-Describing Skills** are all still here.
-
----
-
-## 🔄 The Foundation Update — in every Mark from LII
-
-These four landed across **Mark LII, LIII, LIV and LV at the same time**, after each of those releases had already shipped. They are not what any one of those versions originally introduced; they are the floor all of them now stand on, so moving up a Mark never costs you something the one below it had.
-
-No new dependencies. No bundled asset files. No hardcoded language, and nothing that assumes one operating system.
-
-### 🧠 A memory that actually remembers
-
-The store was capped at **2,200 characters — the whole memory, not per entry** — because all of it was pasted into the system prompt on every connect, so growing the memory grew every request. When it filled, the oldest entries were deleted and one line was printed to a console nobody reads. An assistant advertised as remembering "projects, preferences and personal context" was in practice a two-page notepad that quietly forgot your sister's name after a few weeks.
-
-Storage and prompt budget are now separate problems:
-
-* **Nothing is deleted.** The cap is a runaway guard normal use never approaches, and if it is ever hit it says so in the activity log instead of on stdout.
-* **The prompt carries a core, not a dump.** Identity in full, then the most recently updated facts, budgeted — measured at **971 characters on a memory holding 62 stored facts.** That is *smaller* than the old whole-store cap, so sessions now connect with fewer tokens than before.
-* **The rest is fetched on demand.** A `recall_memory` tool searches the full store locally — no network, no second model, well under a millisecond.
-
-The part that is easy to get wrong: **a model cannot look something up if it doesn't know the thing exists.** So the prompt also carries an **index of the keys** it had no room for. Without it, "who is Ayşe?" gets "I don't know" while `ayse_sister` sits on disk unread. That index interleaves categories rather than sorting by recency — sorted like the core, a memory with forty preferences pushed the one entry the index existed for off the end.
-
-⚙ → **🧠 MEMORY** shows every stored fact, when it was learned, and a ✕ to forget it. It is stored in `memory/long_term.json` on your machine.
-
-### ↩️ Undo — it can take back what it did
-
-BT moves files, renames them, writes to them and changes your settings. None of that had a way back; if it misheard you, the only remedy was to fix it by hand.
-
-Say **"undo"** — in any language — and it reverses its own last action:
-
-| | |
-|---|---|
-| **Files** | move · rename · create · copy · write · delete · organize desktop |
-| **Settings** | volume · brightness · dark mode |
-
-Three things it deliberately does *not* do:
-
-* **It does not guess.** Settings undo reads the current value *before* changing it. Where a platform won't report that value, nothing is registered — an undo that restores a guess is worse than no undo.
-* **It does not hoard.** Undoing a write means keeping the old contents in memory, so files over 1 MB are excluded and it says so rather than holding a 200 MB log for the session.
-* **It does not delete your files to undo a copy.** The reverse of a copy is removing the copy; the reverse of "create a folder" is removing it *only while it's still empty*.
-
-`organize_desktop` gets special treatment — one command that moves dozens of files, which made it the least reversible thing the assistant could do. It journals every move and puts all of them back in one go, cleaning up the folders it created if they're still empty.
-
-**Undo costs nothing at runtime.** It appends a closure to a list; nothing in it runs unless you ask.
-
-### ⚠️ A confirmation the model can't forge
-
-The old gate read like this:
-
-```python
-if action in _DANGEROUS_ACTIONS:            # {"restart", "shutdown"}
-    confirmed = str(params.get("confirmed", "")).lower()
-```
-
-`confirmed` is a **tool parameter, which means the model fills it in.** Nothing stopped it sending `confirmed=yes` on the first call and nothing checked that a human was ever involved. It was a convention, not a gate. And its coverage was two actions — so `toggle_wifi`, which cuts the assistant's own connection to the Live API and therefore *cannot be asked to undo itself*, went through with no gate at all.
-
-The token is now issued by the interface. Shutdown, restart and WiFi put a banner on the HUD and **return immediately**; the action runs only if you press CONFIRM. Nothing blocks — BT keeps talking while the banner is up — so this is **cheaper than the old gate**, which burned two tool round trips on every power command.
-
-> The split between the two mechanisms is about reversibility, not about how alarming a word sounds. Anything undoable is done at once; only the genuinely irreversible asks. An assistant that checks with you before turning the volume down is one you stop talking to.
-
-### 🎧 It finally asks which microphone
-
-Both audio streams opened with no device argument at all, so they always took whatever the OS called "default" — and on Windows that *moves on its own* the moment you plug a headset in. "BT can't hear me" almost always meant "BT is listening to the webcam".
-
-⚙ → **🎧 AUDIO DEVICES** lets you pick the microphone and the speakers by name. Two things matter more than the dropdown:
-
-**The list is short.** `query_devices()` returns one entry per *device × host API*, not per device — measured on an ordinary Windows machine, **41 entries for what the sound settings show as 4 microphones and 4 speakers.** The same microphone appears four times, under MME, DirectSound, WASAPI and WDM-KS, with nothing to say which is which. That is not a choice, it's a quiz. The picker takes one host API per direction, drops the "Sound Mapper" and "Primary Sound Driver" pseudo-devices that just mean "default", and deduplicates. **41 → 8.**
-
-**Every entry has been measured, not assumed.** The obvious approach is to pick the host API with the nicest names — WASAPI on Windows, which in shared mode **doesn't resample**, so with 16 kHz in and 24 kHz out against 48 kHz hardware every open failed. Adding a rate check and moving to DirectSound passes that test on both sides, and PortAudio's DirectSound **output is a silent sink**: the stream opens, every write returns success in ~0 ms, and not one sample reaches the speakers.
-
-| | write(2.0 s) took | |
-|---|---|---|
-| MME | **2.02 s** | consumed in real time |
-| DirectSound | **0.00 s** | swallowed instantly |
-
-No capability flag reports that. So the app measures it — once per host API per direction, on a background thread at startup, using silence. Two consequences worth stating plainly:
-
-* **Each direction picks its own host API.** On Windows this lands on DirectSound for the microphone and MME for the speakers — a split no amount of reasoning would have produced.
-* **The probe runs in the mode the app actually ships.** DirectSound input passes a callback stream and fails a blocking read; probing the wrong mode rejected a microphone that works perfectly.
-
-Your choice is stored **by name, not by index** — indices shift whenever something is plugged in. If the saved device is gone, it falls back to the system default and says so in the log rather than failing to start.
-
-### 🔗 It stops forgetting the conversation when the connection drops
-
-`session_resumption` was switched on in the config and the handle the server sent back was **never read** — so every reconnect started an empty session. A dropped packet, or simply changing the voice, wiped the conversation. "Unlimited sessions" leaked through exactly this hole.
-
-The handle is captured and replayed now. A network blip, or switching your microphone, keeps the conversation intact.
-
-It is held in memory only, deliberately: writing it to disk would make a fresh launch continue yesterday's chat, which sounds appealing but breaks the session-summary flow — a conversation that never ends never produces a summary, and the "yesterday we talked about…" line in the morning briefing silently disappears. Changing the **voice** also starts clean on purpose, since resuming restores the server's session state and would likely bring the old voice back with it.
-
-### 🩹 Fixes that came with it
-
-* **The assistant could die on a log line.** Status lines carry emoji and arrows (`📤 file_controller → Moved: a.txt → Documents/`). On a non-UTF-8 console — cp1254 on a Turkish Windows, cp1251 on a Russian one, cp932 on a Japanese one — printing one raises `UnicodeEncodeError`, and because that print sits *after* the tool's own `try/except`, it escaped into the receive loop and took the session down.
-* **Every computer command paid for two model round trips.** `computer_settings` made an *entire second Gemini call, inside the tool*, purely to translate the request into one of its own action names — because the declaration only said "The action to perform", so the model rarely filled it in. When that second call failed, the fallback was `description.lower().replace(" ", "_")`, which turns the Turkish for "turn it down" into `sesi_kis` and straight into "Unknown action". The declaration now names all 56 actions and the rest is spelling tolerance handled locally by `difflib` in microseconds. When nothing matches it suggests real action names instead of dead-ending.
-* An unresolvable saved audio device, or one the driver refuses to open, falls back to the system default and says so — on both the microphone and the speakers.
-* A rejected session-resumption handle is dropped after one attempt, so an expired handle can never be replayed on every retry and prevent the reconnect it exists to protect.
-
-
-
----
-
-## 🗺️ Mark Roadmap
-
-| Mark | Focus |
-|---|---|
-| **XLIX** | Auto-start · clipboard intelligence · assistant customization |
-| **L** | Session memory · background monitoring · proactive 2.0 · instant vision |
-| **LI** | Plugin system · affective dialog · proactive audio · unlimited sessions |
-| **LII** | Voice picker · live theming · reactive HUD · recallable memory · undo · real confirmation · audio device picker · session continuity |
-| **LIII** | Wake word · Gemini 3.1 Flash Live · instant acknowledgment · self-describing action/plugin architecture |
-| **LIV** | Holographic avatar · viseme lip-sync · facial acting · face-as-status · push-to-talk · self-echo guard · runtime self-knowledge & limits |
-| *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a Mark never loses them |
-| **LV 1.1** | Chat view · conversation history · tasks, calendar, notes and document search · smart home · routines · interrupt by talking |
-
----
-
 ## ⚡ Quick Start & How to Run
 
 ### Linux Release (Standalone Binary — Recommended)
@@ -309,24 +104,24 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 2. **Download & extract** the release archive:
    ```bash
    sha256sum -c SHA256SUMS.txt
-   tar -xf bt-7274-linux-x86_64.tar.xz
-   cd bt-7274-linux-x86_64
+   tar -xf hexvert-linux-x86_64.tar.xz
+   cd hexvert-linux-x86_64
    ./install.sh
    ```
-   `install.sh` installs the standalone bundle to `~/.local/share/bt-7274/`, links `~/.local/bin/bt-7274`, and creates a `BT-7274.desktop` launcher in `~/.local/share/applications/`.
+   `install.sh` installs the standalone bundle to `~/.local/lib/hexvert/`, links `~/.local/bin/hexvert`, and creates a `Hexvert.desktop` launcher in `~/.local/share/applications/`.
 3. **First launch & API key setup**:
-   - Launch **BT-7274** from your application menu or run `bt-7274` in a terminal.
-   - On first launch, enter your free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) in the setup screen (or set `GEMINI_API_KEY` in `~/.config/bt-7274/.env`).
-   - All user settings, API keys, memory, and logs are stored in `~/.config/bt-7274/`.
+   - Launch **Hexvert** from your application menu or run `hexvert` in a terminal.
+   - On first launch, enter your free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) in the setup screen (or set `GEMINI_API_KEY` in `~/.config/hexvert/.env`).
+   - Settings, keys and long-term memory are in `~/.config/hexvert/`; chats, tasks and notes are in `~/.local/share/hexvert/`.
 
 ### Method 1: Automatic 1-Click Launch (Recommended for Windows)
 1. Clone the repository:
    ```bash
-   git clone https://github.com/helperxpl-prog/bt-7274.git
-   cd bt-7274
+   git clone https://github.com/helperxpl-prog/hexvert.git
+   cd hexvert
    ```
 2. Double-click **`run.bat`**.
-   - It will automatically set up the virtual environment, install requirements, and launch BT-7274 MARK LV.
+   - It will automatically set up the virtual environment, install requirements, and launch Hexvert.
 3. On first launch, enter your free Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) and click **`▸ INITIALISE SYSTEMS`**.
 
 ---
@@ -334,8 +129,8 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 ### Method 2: Manual Setup (Windows, macOS, Linux)
 ```bash
 # 1. Clone repository
-git clone https://github.com/helperxpl-prog/bt-7274.git
-cd bt-7274
+git clone https://github.com/helperxpl-prog/hexvert.git
+cd hexvert
 
 # 2. Create and activate virtual environment
 python -m venv .venv
@@ -347,7 +142,7 @@ source .venv/bin/activate
 # 3. Install OS-tailored dependencies
 python setup.py
 
-# 4. Start BT-7274 MARK LV
+# 4. Start Hexvert
 python main.py
 ```
 
@@ -355,7 +150,7 @@ python main.py
 
 ## 🎙️ How to Use & Voice Commands Reference
 
-You can talk to BT-7274 naturally in **any language** (English, Hindi, Urdu, Kashmiri, etc.) or type in the bottom command input.
+You can talk to Hexvert naturally in **any language** (English, Hindi, Urdu, Kashmiri, etc.) or type in the bottom command input.
 
 ### 🌟 Example Voice Commands
 
@@ -381,16 +176,16 @@ You can talk to BT-7274 naturally in **any language** (English, Hindi, Urdu, Kas
 |---|---|
 | **F1** | Help |
 | **Ctrl+K** | Find any action, setting, skill, routine or recent message |
-| **Esc** | Stop BT talking or working |
-| **Alt+Shift+B** | Show or hide BT from anywhere (changeable in Settings) |
+| **Esc** | Stop Hexvert talking or working |
+| **Alt+Shift+B** | Show or hide Hexvert from anywhere (changeable in Settings) |
 | **F4** or **Alt+Shift+M** | Microphone on or off |
 | **Ctrl+Space** (hold) | Push to talk, when it is on |
 | **Ctrl+B** | Show or hide the side panels |
 | **Ctrl+H** | Past conversations |
-| **Ctrl+Shift+T** | Next Titan |
+| **Ctrl+Shift+T** | Next unit |
 | **F11** | Full screen |
 
-On KDE Plasma these shortcuts work everywhere without setup. Other Wayland desktops ask once whether BT may use its two global ones.
+On KDE Plasma these shortcuts work everywhere without setup. Other Wayland desktops ask once whether Hexvert may use its two global ones.
 Everything else is in **⚙ Settings**, which has a search box.
 
 ---
@@ -401,20 +196,20 @@ Everything else is in **⚙ Settings**, which has a search box.
 | --- | --- |
 | **OS** | Windows 10/11, macOS, or Linux |
 | **Python** | 3.11, 3.12 or 3.13 |
-| **Microphone** | Required for voice interaction (and for the "Hey BT" wake word) |
+| **Microphone** | Required for voice interaction (and for the wake word) |
 | **Speakers** | Required for voice replies |
-| **API Key** | Free Gemini API key (entered on first launch → `~/.config/bt-7274/api_keys.json` on Linux, `config/api_keys.json` on Windows) |
-| **GPU** | **Not required.** The avatar and Ultron reactor are rendered in software |
-| **Wake word** *(optional)* | One-click download from ⚙ → WAKE WORD (`openwakeword`, fully local) |
+| **API Key** | Free Gemini API key (entered on first launch → `~/.config/hexvert/api_keys.json` on Linux, `%APPDATA%\Hexvert\api_keys.json` on Windows) |
+| **GPU** | **Not required.** Everything is drawn in software |
+| **Wake word** *(optional)* | One click in ⚙ → Controls when you run from source (`openwakeword`, fully local). There is no ready-made "Hey Hexvert" model, so the phrase is **"Hey Marvin"**. If you train a model for another phrase, put its `.onnx` file in a `wakeword` folder next to your settings |
 
 ---
 
 ## 🗂️ Project Structure
 
 ```
-Mark LV/
+hexvert/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, tool dispatch
-├── ui.py                     # PyQt6 HUD — Ultron Core, waveform, log panel, settings drawer
+├── ui.py                     # The window: eye, chat, panels and settings
 ├── setup.py                  # OS-aware installer (checks Python & installs dependencies)
 ├── run.bat                   # 1-click Windows launcher
 ├── requirements.txt          # Python dependencies
@@ -429,23 +224,17 @@ Mark LV/
 
 ## 🔒 Your Data & Privacy
 
-BT has no server of its own, no telemetry and no account. Your settings, memory, history, notes and tasks are files on your computer.
+Hexvert has no server of its own, no telemetry and no account. Your settings, memory, history, notes and tasks are files on your computer.
 
-**What leaves your computer:** BT's thinking is done by the AI service you choose. With Gemini, your voice while BT is listening, what you type, and any screenshot, camera picture, file or search result BT needs for an answer are sent to Google under your own API key, and [Google's terms](https://ai.google.dev/gemini-api/terms) apply to them. With a local model such as Ollama, the text stays on your machine. Web search, weather and similar features contact the sites they need. When BT starts it asks GitHub whether a newer version exists; you can switch that off in Settings.
+**What leaves your computer:** Hexvert's thinking is done by the AI service you choose. With Gemini, your voice while Hexvert is listening, what you type, and any screenshot, camera picture, file or search result Hexvert needs for an answer are sent to Google under your own API key, and [Google's terms](https://ai.google.dev/gemini-api/terms) apply to them. With a local model such as Ollama, the text stays on your machine. Web search, weather and similar features contact the sites they need. When Hexvert starts it asks GitHub whether a newer version exists; you can switch that off in Settings.
 
 **What never leaves it on its own:** the wake word is recognised locally, documents are searched locally (only the passages found go to the AI), and notifications are collected only if you switch that on.
 
-- **API keys** are kept on this computer, never in the repository: `~/.config/bt-7274/` on Linux.
-- **Memory** is `~/.config/bt-7274/memory/long_term.json` on Linux.
+- **API keys** are kept on this computer, never in the repository: `~/.config/hexvert/` on Linux.
+- **Memory** is `~/.config/hexvert/memory/long_term.json` on Linux.
 
 ---
 
-## 👤 Connect with the Creator
+## 👤 Credits and licence
 
-⚡ **BT-7274 MARK LV — Vanguard Edition**
-
-⭐ **Star the repository to support the project!**
-
-| Platform | Link |
-| --- | --- |
-| 🐙 GitHub | **[@helperxpl-prog](https://github.com/helperxpl-prog)** |
+Hexvert is made by [@helperxpl-prog](https://github.com/helperxpl-prog) and is based on the **Mark** assistant by [FatihMakes](https://github.com/FatihMakes). Like Mark, it is licensed under [CC BY-NC 4.0](LICENSE): you may use, change and share it with credit, but not commercially.

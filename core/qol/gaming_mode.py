@@ -3,7 +3,7 @@ core/qol/gaming_mode.py — Safe RAM-hog scanner/killer & RTX 3050 Mobile / CPU 
 
 Safety guarantees:
   - Strict `NEVER_KILL_DENYLIST` protects OS/compositor, GPU/audio drivers, active gaming
-    stack, and BT-7274 itself (+ parent PID).
+    stack, and Hexvert itself (+ parent PID).
   - Strict `SAFE_HOG_ALLOWLIST` ensures only known idle background hogs are ever targeted.
   - `dry_run=True` is the default: zero `terminate()` / `kill()` calls during preview.
   - No BIOS/EC fan control writes.
@@ -20,7 +20,7 @@ from typing import Any, Callable, Iterable, Optional
 
 import psutil
 
-log = logging.getLogger("bt7274.qol.gaming_mode")
+log = logging.getLogger("hexvert.qol.gaming_mode")
 
 GPU_TEMP_WARN_C = 85.0
 VRAM_USAGE_WARN_PCT = 90.0
@@ -72,9 +72,9 @@ NEVER_KILL_DENYLIST: frozenset[str] = frozenset(
         "vesktop",
         "discord",
         "discord.exe",
-        # BT-7274 itself
-        "bt-7274",
-        "bt-7274.exe",
+        # Hexvert itself
+        "hexvert",
+        "hexvert.exe",
     }
 )
 
@@ -123,7 +123,7 @@ def _is_denylisted(name: str, pid: int, protected_pids: set[int]) -> bool:
         return True
     if low.startswith("nvidia-"):
         return True
-    if "bt-7274" in low or "bt7274" in low:
+    if "hexvert" in low or "hexvert" in low:
         return True
     return False
 

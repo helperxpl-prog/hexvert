@@ -21,8 +21,9 @@ from PyQt6.QtWidgets import (
 MAX_ITEMS = 200          # older bubbles leave the screen; history keeps them
 _NOTE_LINES = 5          # status lines gathered into one block
 
-_TITAN_NAMES = ("bt-7274", "bt", "ion", "scorch", "northstar", "ronin",
-                "tone", "legion", "monarch", "vanguard")
+# Names an answer can be signed with; the second half is from before version 1.2.
+_UNIT_NAMES = ("hexvert", "prism", "kiln", "quill", "dart", "tempo", "anvil", "loom",
+               "bt", "bt-7274", "vanguard", "ion", "scorch", "northstar", "ronin", "tone", "legion", "monarch")
 _STATUS = {"sys": "note", "err": "error", "error": "error", "wrn": "warn",
            "warn": "warn", "net": "warn", "sys alert": "warn", "file": "file"}
 
@@ -33,7 +34,7 @@ tint: Callable[[str], str] = lambda css: css
 SUGGESTIONS = ("What can you do?", "What's on my screen?", "Remind me in 10 minutes to stretch")
 
 
-def classify(line: str, ai_name: str = "bt") -> tuple[str, str, str]:
+def classify(line: str, ai_name: str = "hexvert") -> tuple[str, str, str]:
     """(kind, speaker, text) for one log line. Kind is you/ai/file/error/warn/note."""
     head, sep, rest = line.partition(":")
     key = head.strip().lower()
@@ -42,7 +43,7 @@ def classify(line: str, ai_name: str = "bt") -> tuple[str, str, str]:
             return "you", "You", rest.strip()
         if key in _STATUS:
             return _STATUS[key], "", rest.strip()
-        if key == ai_name.lower() or key in _TITAN_NAMES:
+        if key == ai_name.lower() or key in _UNIT_NAMES:
             return "ai", head.strip(), rest.strip()
     return "note", "", line.strip()
 
@@ -65,9 +66,9 @@ def split_code(text: str) -> list[tuple[bool, str]]:
 
 def _set_style(w: QWidget, css: str) -> None:
     """Style a widget now, and leave the default-colour version for theme changes."""
-    w.setProperty("_bt_orig_ss", css)
+    w.setProperty("_hexvert_orig_ss", css)
     themed = tint(css)
-    w.setProperty("_bt_last_ss", themed)
+    w.setProperty("_hexvert_last_ss", themed)
     w.setStyleSheet(themed)
 
 
@@ -316,7 +317,7 @@ class ChatView(QScrollArea):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._ai_name_lc = "bt"
+        self._ai_name_lc = "hexvert"
         self._stream_seq = 0
         self._active_stream_id = 0
         self._stream: Optional[_Bubble] = None
@@ -367,7 +368,7 @@ class ChatView(QScrollArea):
 
     clear_log = clear
 
-    def start_stream(self, prefix: str = "BT-7274: ", stream_id: Optional[int] = None) -> int:
+    def start_stream(self, prefix: str = "Hexvert: ", stream_id: Optional[int] = None) -> int:
         if stream_id is None:
             self._stream_seq += 1
             sid = self._stream_seq
@@ -501,7 +502,7 @@ class ChatView(QScrollArea):
             return                       # superseded by a newer reply
         self._finish_stream()
         self._active_stream_id = stream_id
-        name = prefix.strip().rstrip(":").strip() or "BT-7274"
+        name = prefix.strip().rstrip(":").strip() or "Hexvert"
         self._stream = _Bubble("ai", name, "", time.strftime("%H:%M"), streaming=True)
         self._add(self._stream)
 

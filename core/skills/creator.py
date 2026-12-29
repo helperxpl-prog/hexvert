@@ -63,7 +63,7 @@ def _render_skill_md(
 
 def _atomic_write_text(dest: Path, text: str) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".bt_skill_", dir=str(dest.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=".hexvert_skill_", dir=str(dest.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
@@ -229,11 +229,11 @@ def scaffold_skill_template(
     return create_skill(
         name=candidate,
         display_name=candidate.replace("_", " ").title(),
-        description="Describe when BT-7274 should activate this custom skill.",
+        description="Describe when Hexvert should activate this custom skill.",
         triggers=[candidate.replace("_", " ")],
         instructions=(
             "# Instructions\n"
-            "1. State the exact behavior, tone, or checklist BT-7274 should follow.\n"
+            "1. State the exact behavior, tone, or checklist Hexvert should follow.\n"
             "2. Keep responses concise and grounded in verified tool output.\n"
         ),
         allowed_tools=[],

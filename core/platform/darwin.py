@@ -1,5 +1,5 @@
 """
-core/platform/darwin.py — Native macOS OS Adapter for BT-7274.
+core/platform/darwin.py — Native macOS OS Adapter for Hexvert.
 
 Implements the full `PlatformAdapter` contract using native macOS interfaces:
 - App Launching: `open -a` + `/Applications` / `~/Applications` / `/System/Applications` bundle lookup
@@ -34,7 +34,7 @@ from core.platform.base import (
     compress_image_bytes,
 )
 
-log = logging.getLogger("bt7274.platform.darwin")
+log = logging.getLogger("hexvert.platform.darwin")
 
 
 class DarwinPlatformAdapter(PlatformAdapter):
@@ -291,7 +291,7 @@ class DarwinPlatformAdapter(PlatformAdapter):
 
     def get_selected_text(self, fallback_to_clipboard: bool = True) -> str:
         prior = self.get_clipboard_text()
-        sentinel = f"__BT7274_SEL_{time.monotonic_ns()}__"
+        sentinel = f"__Hexvert_SEL_{time.monotonic_ns()}__"
         try:
             if self.set_clipboard_text(sentinel):
                 self.send_keys("cmd", "c")
@@ -474,7 +474,7 @@ class DarwinPlatformAdapter(PlatformAdapter):
         return ActionResult(ok, "Entering sleep mode." if ok else f"Sleep failed: {out}")
 
     def send_notification(self, title: str, message: str, urgency: str = "normal") -> bool:
-        t = (title or "BT-7274").replace('"', '\\"')
+        t = (title or "Hexvert").replace('"', '\\"')
         m = (message or "").replace('"', '\\"')
         ok, _ = self._osascript(f'display notification "{m}" with title "{t}"', timeout=2.0)
         return ok
@@ -487,7 +487,7 @@ class DarwinPlatformAdapter(PlatformAdapter):
         out_path: Optional[Path] = None,
     ) -> tuple[bytes, str]:
         m = (mode or "fullscreen").strip().lower()
-        tmp = out_path or Path(tempfile.gettempdir()) / f"bt_cap_{time.monotonic_ns()}.png"
+        tmp = out_path or Path(tempfile.gettempdir()) / f"hexvert_cap_{time.monotonic_ns()}.png"
         if shutil.which("screencapture"):
             cmd = ["screencapture", "-x", str(tmp)]
             ok, err_out = self._run(cmd, timeout=5.0)
@@ -526,7 +526,7 @@ class DarwinPlatformAdapter(PlatformAdapter):
 
     def create_desktop_shortcut(self, script_path: Path, icon_path: Optional[Path] = None) -> ActionResult:
         desktop = self.get_desktop_dir()
-        app = desktop / "BT-7274.app"
+        app = desktop / "Hexvert.app"
         mac_dir = app / "Contents" / "MacOS"
         res_dir = app / "Contents" / "Resources"
         mac_dir.mkdir(parents=True, exist_ok=True)
@@ -534,7 +534,7 @@ class DarwinPlatformAdapter(PlatformAdapter):
 
         python = Path(sys.executable)
         is_frozen = getattr(sys, "frozen", False)
-        launcher = mac_dir / "BT-7274"
+        launcher = mac_dir / "Hexvert"
         if is_frozen:
             launcher.write_text(f"#!/usr/bin/env bash\nexec \"{python}\" \"$@\"\n", encoding="utf-8")
         else:
@@ -545,9 +545,9 @@ class DarwinPlatformAdapter(PlatformAdapter):
         launcher.chmod(launcher.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
         plist_data: dict[str, object] = {
-            "CFBundleExecutable": "BT-7274",
-            "CFBundleIdentifier": "com.bt.assistant",
-            "CFBundleName": "BT-7274",
+            "CFBundleExecutable": "Hexvert",
+            "CFBundleIdentifier": "com.hexvert.assistant",
+            "CFBundleName": "Hexvert",
             "CFBundlePackageType": "APPL",
             "CFBundleVersion": "1.0",
         }
@@ -563,19 +563,26 @@ class DarwinPlatformAdapter(PlatformAdapter):
         return ActionResult(True, f"Created macOS desktop app launcher at {app}")
 
     def is_autostart_enabled(self) -> bool:
-        return (Path.home() / "Library" / "LaunchAgents" / "com.bt.assistant.plist").exists()
+        return (Path.home() / "Library" / "LaunchAgents" / "com.hexvert.assistant.plist").exists()
 
-    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "BT-7274") -> ActionResult:
+    def _drop_old_autostart(self) -> bool:
+        try:
+            (Path.home() / "Library" / "LaunchAgents" / "com.bt.assistant.plist").unlink()
+            return True
+        except OSError:
+            return False
+
+    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
         plist_dir = Path.home() / "Library" / "LaunchAgents"
         plist_dir.mkdir(parents=True, exist_ok=True)
-        plist = plist_dir / "com.bt.assistant.plist"
+        plist = plist_dir / "com.hexvert.assistant.plist"
         if not enabled:
             plist.unlink(missing_ok=True)
             return ActionResult(True, "macOS auto-start disabled.")
         is_frozen = getattr(sys, "frozen", False)
         prog_args = [str(sys.executable)] if is_frozen else [str(sys.executable), str(script_path)]
         data = {
-            "Label": "com.bt.assistant",
+            "Label": "com.hexvert.assistant",
             "ProgramArguments": prog_args,
             "RunAtLoad": True,
         }
@@ -670,7 +677,7 @@ class DarwinPlatformAdapter(PlatformAdapter):
             "ready": False,
             "backend": "quartz_blocked",
             "message": "macOS Accessibility permission missing for live keystroke injection.",
-            "setup_hint": "Enable BT-7274 in System Settings -> Privacy & Security -> Accessibility.",
+            "setup_hint": "Enable Hexvert in System Settings -> Privacy & Security -> Accessibility.",
         }
 
     def launch_terminal(
@@ -678,7 +685,7 @@ class DarwinPlatformAdapter(PlatformAdapter):
         working_dir: Optional[str] = None,
         preferred: str = "",
         shell: str = "",
-        title: str = "BT-7274 // Ops Terminal",
+        title: str = "Hexvert // Ops Terminal",
     ) -> ActionResult:
         cwd = str(Path(working_dir).expanduser()) if working_dir else str(Path.home())
         if not os.path.isdir(cwd):

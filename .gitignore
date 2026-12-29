@@ -1,4 +1,4 @@
-# ── BT-7274 — what never belongs in the repository ──────────────────────────
+# ── Hexvert — what never belongs in the repository ──────────────────────────
 # Everything listed here is created by the app on first run. A fresh clone with
 # none of it present boots straight to the setup screen, which is the intended
 # first experience — so nothing here needs to be committed, and some of it must
@@ -20,7 +20,7 @@ memory/*.db
 data/*.db
 data/*.ics
 data/voiceprints.json
-data/bt_triggers.json
+data/hexvert_triggers.json
 data/vault/
 config/secrets.enc
 config/.keystore

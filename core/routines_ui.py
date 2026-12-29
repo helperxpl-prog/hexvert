@@ -28,7 +28,7 @@ class RoutinesPage(QWidget):
         lay.setContentsMargins(4, 4, 4, 4)
         lay.setSpacing(8)
         lay.addWidget(self._label("ROUTINES", "#00e5ff", 9, True))
-        lay.addWidget(self._label("Say or type a routine's name and BT does every step in order.", "#e0f7fc", 9))
+        lay.addWidget(self._label("Say or type a routine's name and Hexvert does every step in order.", "#e0f7fc", 9))
 
         self._pick = QComboBox()
         self._pick.setFixedHeight(28)

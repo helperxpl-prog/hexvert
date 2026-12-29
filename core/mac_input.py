@@ -1,5 +1,5 @@
 """
-core/mac_input.py — Native macOS Input & Window Control Backend for BT-7274.
+core/mac_input.py — Native macOS Input & Window Control Backend for Hexvert.
 
 Provides native CoreGraphics / Quartz input simulation via ctypes for macOS,
 handling cursor navigation, mouse clicks, drags, wheel scrolling, and modifier
@@ -16,7 +16,7 @@ import subprocess
 import sys
 from typing import Optional, Tuple
 
-log = logging.getLogger("bt7274.mac_input")
+log = logging.getLogger("hexvert.mac_input")
 
 _IS_MAC = sys.platform == "darwin"
 _CG = None

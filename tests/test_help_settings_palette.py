@@ -26,7 +26,7 @@ class SettingsSearchTests(unittest.TestCase):
         self.addCleanup(ov.deleteLater)
         pages = [i for _g, ps in settings_index.GROUPS for _n, i in ps]
         self.assertEqual(sorted(pages), list(range(ov._stack.count())))
-        ov._ensure_bt_suite_tab()
+        ov._ensure_suite_tab()
         for s in settings_index.SETTINGS:
             page = ov._stack.widget(s.page)
             texts = [w.text().lower() for t in (QLabel, QPushButton, QCheckBox) for w in page.findChildren(t)]
@@ -42,9 +42,9 @@ class PaletteTests(unittest.TestCase):
     def _labels(self):
         return [self.p._list.item(i).text() for i in range(self.p._list.count())]
 
-    def test_visible_names_come_first_and_text_goes_to_bt(self):
+    def test_visible_names_come_first_and_text_goes_to_hexvert(self):
         self.p._filter("volume")
-        self.assertEqual(self._labels(), ["Volume up", "Skill: X", "Ask BT: volume"])
+        self.assertEqual(self._labels(), ["Volume up", "Skill: X", "Ask Hexvert: volume"])
         self.p._filter("webcam")
         self.p._run_selected()
         self.assertEqual(self.ran, [len])

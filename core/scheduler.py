@@ -19,15 +19,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
-log = logging.getLogger("bt7274.scheduler")
+log = logging.getLogger("hexvert.scheduler")
 
 
 def _default_sched_db_path() -> Path:
     try:
         from core.paths import get_user_data_dir
-        return get_user_data_dir() / "data" / "bt_scheduler.db"
+        return get_user_data_dir() / "data" / "hexvert_scheduler.db"
     except Exception:
-        return Path.home() / ".local" / "share" / "bt-7274" / "data" / "bt_scheduler.db"
+        return Path.home() / ".local" / "share" / "hexvert" / "data" / "hexvert_scheduler.db"
 
 
 @dataclass(frozen=True)
@@ -177,7 +177,7 @@ class LocalScheduler:
                 target=self._run_loop,
                 args=(max(0.5, float(poll_s)),),
                 daemon=True,
-                name="bt-scheduler",
+                name="hexvert-scheduler",
             )
             self._thread.start()
 

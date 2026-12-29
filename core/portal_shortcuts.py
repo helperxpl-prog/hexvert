@@ -27,7 +27,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
-log = logging.getLogger("bt7274.portal")
+log = logging.getLogger("hexvert.portal")
 
 _PORTAL = "org.freedesktop.portal.Desktop"
 _PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -370,7 +370,7 @@ class PortalShortcuts:
                 self._tell(w, False, "declined earlier, pick another hotkey in Settings to be asked again")
         elif wanted:
             threading.Thread(target=self._run, args=(generation, wanted),
-                             name="bt-portal-shortcuts", daemon=True).start()
+                             name="hexvert-portal-shortcuts", daemon=True).start()
 
     def _ids(self, wanted: dict[str, _Wanted]) -> str:
         return " ".join(sorted(self.shortcut_id(n, w.chord) for n, w in wanted.items()))
@@ -469,7 +469,7 @@ class PortalShortcuts:
     @staticmethod
     def _request(bus: _Bus, member: str, sig: str, args: Callable[[str], tuple],
                  timeout: float) -> dict:
-        token = f"bt7274_{os.getpid()}_{time.monotonic_ns()}"
+        token = f"hexvert_{os.getpid()}_{time.monotonic_ns()}"
         path = bus.call(_PORTAL, _PORTAL_PATH, _IFACE, member, sig, args(token))[0]
         end = time.monotonic() + timeout
         seen, bus.pending = bus.pending, []

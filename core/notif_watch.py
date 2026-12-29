@@ -17,7 +17,7 @@ from typing import Optional
 
 from core.notif_radar import get_notification_radar
 
-log = logging.getLogger("bt7274.notif_watch")
+log = logging.getLogger("hexvert.notif_watch")
 
 _proc: Optional[subprocess.Popen] = None
 _lock = threading.Lock()
@@ -43,7 +43,7 @@ def parse(line: str) -> Optional[tuple[str, str, str, str]]:
 def _read(proc: subprocess.Popen) -> None:
     for line in proc.stdout:
         got = parse(line)
-        if got and not got[0].lower().startswith("bt-7274"):
+        if got and not got[0].lower().startswith("hexvert"):
             get_notification_radar().ingest(got[0], got[1], got[2], priority=got[3])
 
 
@@ -68,7 +68,7 @@ def set_enabled(on: bool) -> bool:
             except OSError as exc:
                 log.warning("Cannot watch notifications: %s", exc)
                 return False
-            threading.Thread(target=_read, args=(_proc,), daemon=True, name="bt-notifications").start()
+            threading.Thread(target=_read, args=(_proc,), daemon=True, name="hexvert-notifications").start()
         return _proc is not None
 
 

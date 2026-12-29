@@ -19,6 +19,6 @@ enabled_by_default: true
 2. Run the Pre-Flash Hardware Sanity Gate before any upload and surface blocking errors (missing `pinMode()`, `D0`/`D1` serial conflict, `delay()` or `Serial.print` inside ISRs, duplicate pin assignments) clearly.
 3. On compile failures, read the structured `stderr` line numbers and fix the sketch in place via the 3-attempt self-correction loop. Never guess blindly or repeat the same broken code.
 4. Keep sketches strictly inside the managed sketches directory (`<sketches_root>/<sketch_name>/<sketch_name>.ino`); never dump loose `.ino` files elsewhere.
-5. Only pass `upload=true` when a valid port and FQBN are confirmed and the Pilot actually asked to flash the board.
+5. Only pass `upload=true` when a valid port and FQBN are confirmed and the user actually asked to flash the board.
 6. Include concise wiring/pinout notes and explicitly warn about logic-level mismatches (AVR 5V boards like Uno/Nano vs 3.3V boards like ESP32/ESP8266/RP2040/Nano 33).
-7. Remind the Pilot that `undo_last_action` can restore the previous version of a sketch if a change regresses behavior.
+7. Remind the user that `undo_last_action` can restore the previous version of a sketch if a change regresses behavior.

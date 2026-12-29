@@ -39,7 +39,7 @@ _MISSING_INSTALL_HINT = (
 
 
 def default_sketches_root() -> Path:
-    return Path.home() / "Documents" / "BT7274_Sketches"
+    return Path.home() / "Documents" / "Hexvert_Sketches"
 
 
 def find_arduino_cli() -> Optional[str]:

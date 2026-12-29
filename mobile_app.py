@@ -1,5 +1,5 @@
 """
-mobile_app.py — MARK LV — BT-7274 Mobile Edition
+mobile_app.py — Hexvert for phones (an unfinished sketch: no microphone or AI yet)
 Powered by Kivy and Google Gemini Live API
 """
 
@@ -58,8 +58,8 @@ def save_api_key(key: str) -> None:
     cfg_file.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
 
-class UltronMobileCore(Widget):
-    """Voice-reactive Ultron Cybernetic Reactor Core for Mobile HUD."""
+class MobileCore(Widget):
+    """The animated circle."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -108,7 +108,7 @@ class UltronMobileCore(Widget):
 
 class MarkLIVMobileApp(App):
     def build(self):
-        self.title = "BT-7274 — MARK LV"
+        self.title = "Hexvert"
         self.api_key = load_api_key()
 
         # Request Android runtime permissions
@@ -119,7 +119,7 @@ class MarkLIVMobileApp(App):
 
         # Header
         header = BoxLayout(orientation='horizontal', size_hint=(1, 0.08), pos_hint={'top': 1}, padding=[15, 5])
-        title_lbl = Label(text="⚡ [b]BT-7274[/b] — MARK LV", markup=True, color=(0.0, 0.83, 1.0, 1), font_size='18sp')
+        title_lbl = Label(text="⚡ [b]Hexvert[/b]", markup=True, color=(0.0, 0.83, 1.0, 1), font_size='18sp')
         header.add_widget(title_lbl)
 
         settings_btn = Button(text="⚙️", size_hint=(None, 1), width=50, background_color=(0.0, 0.2, 0.3, 0.8))
@@ -128,7 +128,7 @@ class MarkLIVMobileApp(App):
         root.add_widget(header)
 
         # Center Reactor Core
-        self.core = UltronMobileCore(size_hint=(1, 0.45), pos_hint={'center_x': 0.5, 'center_y': 0.62})
+        self.core = MobileCore(size_hint=(1, 0.45), pos_hint={'center_x': 0.5, 'center_y': 0.62})
         root.add_widget(self.core)
 
         # Status Label
@@ -144,7 +144,7 @@ class MarkLIVMobileApp(App):
         # Activity Log Box
         log_scroll = ScrollView(size_hint=(0.9, 0.2), pos_hint={'center_x': 0.5, 'center_y': 0.25})
         self.log_lbl = Label(
-            text="[BT] System initialized. Ready for voice commands.",
+            text="[Hexvert] System initialized. Ready for voice commands.",
             color=(0.7, 0.85, 0.9, 0.9),
             font_size='12sp',
             size_hint_y=None
@@ -224,7 +224,7 @@ class MarkLIVMobileApp(App):
         self.core.state = "STANDBY"
         self.status_lbl.text = "PROCESSING..."
         self.mic_btn.background_color = (0.0, 0.5, 0.7, 1.0)
-        self.log("BT: Processing voice command...")
+        self.log("Hexvert: Processing voice command...")
 
     def log(self, text: str):
         self.log_lbl.text += f"\n{text}"

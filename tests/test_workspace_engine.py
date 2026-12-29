@@ -1,4 +1,4 @@
-"""Tests for BT-7274 Universal Document, Presentation, Spreadsheet, PDF, Backup/Lock,
+"""Tests for Hexvert Universal Document, Presentation, Spreadsheet, PDF, Backup/Lock,
 Cross-App Bridge, Tool Discovery, and HUD File Action Card workflows.
 """
 from __future__ import annotations
@@ -21,23 +21,23 @@ class TestBackupsLocksAndCrossPlatformPaths(unittest.TestCase):
         from core import paths
 
         with tempfile.TemporaryDirectory() as tmp:
-            # Windows -> %APPDATA%\BT-7274\backups
+            # Windows -> %APPDATA%\Hexvert\backups
             with mock.patch.object(paths.sys, "platform", "win32"), \
                  mock.patch.dict(os.environ, {"APPDATA": tmp}, clear=False):
                 bdir = paths.get_backups_dir()
-                self.assertEqual(bdir, Path(tmp) / "BT-7274" / "backups")
+                self.assertEqual(bdir, Path(tmp) / "Hexvert" / "backups")
 
-            # Linux -> ~/.local/share/bt-7274/backups (via XDG_DATA_HOME)
+            # Linux -> ~/.local/share/hexvert/backups (via XDG_DATA_HOME)
             with mock.patch.object(paths.sys, "platform", "linux"), \
                  mock.patch.dict(os.environ, {"XDG_DATA_HOME": tmp}, clear=False):
                 bdir = paths.get_backups_dir()
-                self.assertEqual(bdir, Path(tmp) / "bt-7274" / "backups")
+                self.assertEqual(bdir, Path(tmp) / "hexvert" / "backups")
 
-            # macOS -> ~/Library/Application Support/BT-7274/backups
+            # macOS -> ~/Library/Application Support/Hexvert/backups
             with mock.patch.object(paths.sys, "platform", "darwin"), \
                  mock.patch("core.paths.Path.home", return_value=Path(tmp)):
                 bdir = paths.get_backups_dir()
-                self.assertEqual(bdir, Path(tmp) / "Library" / "Application Support" / "BT-7274" / "backups")
+                self.assertEqual(bdir, Path(tmp) / "Library" / "Application Support" / "Hexvert" / "backups")
 
     def test_backup_create_restore_and_file_lock_guard(self):
         from core.workspace_safety import check_file_lock, create_backup, resolve_safe_write_path, restore_backup
@@ -64,7 +64,7 @@ class TestBackupsLocksAndCrossPlatformPaths(unittest.TestCase):
             self.assertTrue(lst.locked)
             self.assertIn("LibreOffice", lst.reason)
             safe_p, _ = resolve_safe_write_path(doc_p, on_lock="sidecar")
-            self.assertEqual(safe_p.name, "report_bt_edited.docx")
+            self.assertEqual(safe_p.name, "report_hexvert_edited.docx")
             lo_lock.unlink()
 
             # MS Office ~$ owner lock detection
@@ -82,7 +82,7 @@ class TestDocumentEngines(unittest.TestCase):
             p = str(Path(tmp) / "mission.docx")
             c_res = create_docx(
                 p,
-                title="BT-7274 Operations Report",
+                title="Hexvert Operations Report",
                 subtitle="Telemetry Summary",
                 sections=[
                     {"heading": "Overview", "paragraphs": ["Reactor output is NOMINAL."], "bullets": ["Core stable", "Shield 100%"]},
@@ -210,11 +210,11 @@ class TestDocumentEngines(unittest.TestCase):
 
             # CSV <-> XLSX
             csv_p = Path(tmp) / "data.csv"
-            csv_p.write_text("Name,Score\nBT,99\nJack,95\n", encoding="utf-8")
+            csv_p.write_text("Name,Score\nHexvert,99\nJack,95\n", encoding="utf-8")
             xlsx_r = convert_file(str(csv_p), "xlsx")
             self.assertTrue(Path(xlsx_r["path"]).suffix == ".xlsx")
             csv_r = convert_file(xlsx_r["path"], str(Path(tmp) / "roundtrip.csv"))
-            self.assertIn("BT", Path(csv_r["path"]).read_text(encoding="utf-8"))
+            self.assertIn("Hexvert", Path(csv_r["path"]).read_text(encoding="utf-8"))
 
             # Multi-file synthesis & safe folder organization + Undo
             proj = create_project_files(str(Path(tmp) / "inbox"), [
@@ -294,9 +294,9 @@ class TestCrossAppBridgeToolsAndHUD(unittest.TestCase):
         self.assertEqual(ctx.web_app_name, "Google Docs")
         self.assertEqual(ctx.suggested_strategy, "live_typing")
 
-        t_res = type_into_active_app("Hello Pilot")
+        t_res = type_into_active_app("Hello User")
         self.assertTrue(t_res["ok"])
-        self.assertEqual("".join(typed), "Hello Pilot")
+        self.assertEqual("".join(typed), "Hello User")
         fake_adapter.set_clipboard_text.assert_not_called()
 
     def test_all_11_tools_discovered_and_hud_file_card_offscreen(self):

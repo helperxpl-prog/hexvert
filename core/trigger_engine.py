@@ -3,10 +3,10 @@ core/trigger_engine.py — Event-Triggered Automation & "Teach Mode" Recorder.
 
 Complements time-based `core/scheduler.py` with event -> action rules:
   - Triggers: app_launch, window_title, battery_below, charging_changed,
-              focus_start, focus_end, titan_switch, idle_return, device_connected
+              focus_start, focus_end, unit_switch, idle_return, device_connected
   - Per-rule cooldowns prevent runaway loops
   - "Teach Mode" records a short sequence of commands into a reusable rule
-  - Persists cleanly to JSON (`data/bt_triggers.json`)
+  - Persists cleanly to JSON (`data/hexvert_triggers.json`)
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ VALID_EVENTS = (
     "charging_changed",
     "focus_start",
     "focus_end",
-    "titan_switch",
+    "unit_switch",
     "idle_return",
     "device_connected",
 )
@@ -36,7 +36,7 @@ class TriggerRule:
     rule_id: str
     name: str
     event_type: str
-    match_value: str  # substring or numeric threshold (e.g., "blender", "25", "scorch")
+    match_value: str  # substring or numeric threshold (e.g., "blender", "25", "kiln")
     actions: list[str]  # ordered commands or tool invocations
     enabled: bool = True
     cooldown_s: float = 30.0
@@ -47,9 +47,9 @@ class TriggerRule:
 def _default_rules_path() -> Path:
     try:
         from core.paths import get_data_dir
-        return Path(get_data_dir()) / "bt_triggers.json"
+        return Path(get_data_dir()) / "hexvert_triggers.json"
     except Exception:
-        return Path("data") / "bt_triggers.json"
+        return Path("data") / "hexvert_triggers.json"
 
 
 class TriggerEngine:

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tools/calibrate_pinch3.py — 5-second standalone live webcam calibration tool for BT-7274.
+tools/calibrate_pinch3.py — 5-second standalone live webcam calibration tool for Hexvert.
 
-Run while BT-7274 is closed:
-    /home/helperxpl/bt-7274/venv/bin/python /home/helperxpl/bt-7274/tools/calibrate_pinch3.py
+Run while Hexvert is closed:
+    /usr/bin/env python3 tools/calibrate_pinch3.py
 
 Reuses the exact aspect-corrected pixel-space `compute_hand_features` helper from
 `core/vision/point_to_ask.py` to sample 4 real poses (2s each) and print guaranteed
@@ -95,7 +95,7 @@ def main() -> None:
     detector = vision.HandLandmarker.create_from_options(opts)
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
-        print("ERR: Could not open webcam 0 (is BT-7274 closed?).", file=sys.stderr)
+        print("ERR: Could not open webcam 0 (is Hexvert closed?).", file=sys.stderr)
         sys.exit(1)
 
     recorded: dict[str, list[dict[str, float]]] = {}

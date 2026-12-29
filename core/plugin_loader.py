@@ -1,7 +1,7 @@
 """
 Plugin discovery, validation, collision detection, and dispatch.
 
-Discovery runs once (BTLive.__init__ calls discover_plugins()); the resulting
+Discovery runs once (HexvertLive.__init__ calls discover_plugins()); the resulting
 PluginRegistry is cached for the process lifetime. Enable/disable state is re-read
 from config on every call to get_tool_declarations() / run() / list_for_ui(), so
 toggling a plugin does not require restarting the app or re-importing anything.
@@ -255,7 +255,7 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
             pass
 
         known_plugins = [
-            "browser_control", "bt_gestures", "bt_sleep_mode", "bt_tactical_suite",
+            "browser_control", "hand_gestures", "sleep_mode", "desktop_suite",
             "media_control", "vesktop_messenger", "vesktop_reader",
             "whatsappmsg", "window_control"
         ]

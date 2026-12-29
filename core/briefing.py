@@ -2,7 +2,7 @@
 core/briefing.py — Optional Crisp 10-Second Startup / Morning Briefing.
 
 Summarizes: pending/overdue tasks for today, next upcoming reminder,
-battery/thermal status, and active Titan chassis. Fires at most once per day
+battery/thermal status, and active unit. Fires at most once per day
 when enabled (zero spam).
 """
 from __future__ import annotations
@@ -15,18 +15,18 @@ def build_startup_briefing(
     *,
     todo_store=None,
     telemetry_snapshot=None,
-    titan_chassis=None,
+    unit=None,
 ) -> str:
     """Build a concise spoken/display briefing summary."""
     parts: list[str] = []
-    if titan_chassis is None:
+    if unit is None:
         try:
-            from core.titan_modes import get_titan_manager
-            titan_chassis = get_titan_manager().active
+            from core.unit_modes import get_unit_manager
+            unit = get_unit_manager().active
         except Exception:
-            titan_chassis = None
-    if titan_chassis is not None:
-        parts.append(f"{titan_chassis.name} loadout online.")
+            unit = None
+    if unit is not None:
+        parts.append(f"{unit.name} is ready.")
 
     if todo_store is None:
         try:
@@ -78,7 +78,7 @@ def build_startup_briefing(
     except Exception:
         pass
 
-    return " ".join(parts).strip() or "BT-7274 ready, Pilot."
+    return " ".join(parts).strip() or "Hexvert ready."
 
 
 class DailyBriefingGate:

@@ -6,7 +6,7 @@ Classifies the focused window (cached 1.5s) into:
   - `terminal`: exact one-liners (`pacman`/`yay` on EndeavourOS, PowerShell on Windows)
   - `gaming_fullscreen`: hard-blocks non-critical TTS/popups; allows only RTX 3050 thermal/VRAM alerts
   - `browser_reading`: concise summarizer/explainer tone, minimal toolset
-  - `default`: balanced BT-7274 persona + full enabled toolset
+  - `default`: balanced Hexvert persona + full enabled toolset
 
 Respects manual user "Pin Persona" override.
 """
@@ -85,7 +85,7 @@ PERSONA_PROFILES: dict[str, PersonaProfile] = {
     ),
     "default": PersonaProfile(
         name="default",
-        system_prompt_hint="Context: Desktop. Balanced BT-7274 Vanguard tactical assistant.",
+        system_prompt_hint="Context: Desktop. Balanced everyday assistant.",
         allowed_tools=(
             "arduino_list_boards",
             "arduino_compile_and_upload",

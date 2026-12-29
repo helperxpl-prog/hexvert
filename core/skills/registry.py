@@ -21,12 +21,12 @@ from core.skills.loader import (
 )
 from core.skills.models import SkillPackage, SkillStatus
 
-log = logging.getLogger("bt7274.skills.registry")
+log = logging.getLogger("hexvert.skills.registry")
 
 
 def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".bt_skills_", dir=str(path.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=".hexvert_skills_", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)

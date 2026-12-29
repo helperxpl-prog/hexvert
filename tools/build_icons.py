@@ -1,8 +1,8 @@
-"""Regenerate the app icons from config/bt-7274.svg, the logo's single source.
+"""Regenerate the app icons from config/hexvert.svg, the logo's single source.
 
     python tools/build_icons.py
 
-Writes config/bt-7274.png (Linux), .ico (Windows) and .icns (macOS).
+Writes config/hexvert.png (Linux), .ico (Windows) and .icns (macOS).
 """
 from __future__ import annotations
 
@@ -37,15 +37,15 @@ def render(renderer: QSvgRenderer, size: int) -> PIL.Image.Image:
 
 def main() -> int:
     app = QGuiApplication(sys.argv)  # noqa: F841 — QPainter needs one alive
-    renderer = QSvgRenderer(str(CONFIG / "bt-7274.svg"))
+    renderer = QSvgRenderer(str(CONFIG / "hexvert.svg"))
     if not renderer.isValid():
-        print("config/bt-7274.svg is missing or invalid", file=sys.stderr)
+        print("config/hexvert.svg is missing or invalid", file=sys.stderr)
         return 1
-    render(renderer, 512).save(CONFIG / "bt-7274.png", optimize=True)
+    render(renderer, 512).save(CONFIG / "hexvert.png", optimize=True)
     frames = [render(renderer, s) for s in ICO_SIZES]
-    frames[0].save(CONFIG / "bt-7274.ico", format="ICO", append_images=frames[1:],
+    frames[0].save(CONFIG / "hexvert.ico", format="ICO", append_images=frames[1:],
                    sizes=[(s, s) for s in ICO_SIZES])
-    render(renderer, 1024).save(CONFIG / "bt-7274.icns", format="ICNS")
+    render(renderer, 1024).save(CONFIG / "hexvert.icns", format="ICNS")
     return 0
 
 

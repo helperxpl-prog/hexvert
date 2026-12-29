@@ -1,5 +1,5 @@
 """
-core/os_launcher.py — Unified Cross-OS Application Launcher for BT-7274.
+core/os_launcher.py — Unified Cross-OS Application Launcher for Hexvert.
 
 Dispatches strictly on `platform.system()` so OS-specific binaries never leak
 across platforms:
@@ -16,7 +16,7 @@ across platforms:
       `.app` bundle scanner (`/Applications`, `/System/Applications`, `~/Applications`) ->
       `open -a` detached -> `shutil.which` binary detached -> `open` for URLs/files.
 
-All diagnostics log strictly at DEBUG to `bt7274.os_launcher` (zero chat UI spam).
+All diagnostics log strictly at DEBUG to `hexvert.os_launcher` (zero chat UI spam).
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-log = logging.getLogger("bt7274.os_launcher")
+log = logging.getLogger("hexvert.os_launcher")
 
 # Cross-OS fuzzy aliases mapped to ordered candidate names (lowercase)
 APP_ALIASES: dict[str, tuple[str, ...]] = {

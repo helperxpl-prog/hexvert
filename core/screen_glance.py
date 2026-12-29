@@ -1,5 +1,5 @@
 """
-core/screen_glance.py — Cross-Platform Screen Glance & Error Reader for BT-7274.
+core/screen_glance.py — Cross-Platform Screen Glance & Error Reader for Hexvert.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Optional, Tuple
 
 from core.platform import get_platform_adapter
 
-log = logging.getLogger("bt7274.glance")
+log = logging.getLogger("hexvert.glance")
 
 try:
     import PIL.Image
@@ -65,21 +65,21 @@ def diagnose_errors_locally(text: str) -> Optional[Tuple[str, str]]:
             pkg_m = re.search(r"No module named ['\"]?([a-zA-Z0-9_\-]+)['\"]?", err_msg)
             pkg = pkg_m.group(1) if pkg_m else "the missing package"
             return (
-                f"Pilot, detected a Python {err_type}: module '{pkg}' is missing. Install it via pip.",
+                f"Detected a Python {err_type}: module '{pkg}' is missing. Install it via pip.",
                 f"Python {err_type}: {err_msg}\nRecommendation: Run `pip install {pkg}` inside your active virtual environment.",
             )
         if "FileNotFoundError" in err_type:
             return (
-                f"Pilot, detected a FileNotFoundError: {err_msg[:60]}.",
+                f"Detected a FileNotFoundError: {err_msg[:60]}.",
                 f"Python {err_type}: {err_msg}\nCheck file path existence and working directory.",
             )
         if "SyntaxError" in err_type or "IndentationError" in err_type:
             return (
-                f"Pilot, detected a code {err_type}: {err_msg[:60]}.",
+                f"Detected a code {err_type}: {err_msg[:60]}.",
                 f"Python {err_type}: {err_msg}\nCheck indentation and syntax brackets around the indicated line.",
             )
         return (
-            f"Pilot, detected a {err_type}: {err_msg[:75]}.",
+            f"Detected a {err_type}: {err_msg[:75]}.",
             f"Python {err_type}: {err_msg}",
         )
 
@@ -88,20 +88,20 @@ def diagnose_errors_locally(text: str) -> Optional[Tuple[str, str]]:
         cmd_m = re.search(r"([a-zA-Z0-9_\-]+):\s*command not found", text, re.IGNORECASE)
         cmd = cmd_m.group(1) if cmd_m else "command"
         return (
-            f"Pilot, shell indicates '{cmd}' is not recognized on PATH.",
+            f"Shell indicates '{cmd}' is not recognized on PATH.",
             f"Shell Error: '{cmd}' not found. Verify the binary is installed and present on PATH.",
         )
 
     if "permission denied" in text.lower() or "access is denied" in text.lower():
         return (
-            "Pilot, operation failed due to insufficient permissions.",
+            "Operation failed due to insufficient permissions.",
             "Permission / Access Denied: Verify file permissions or elevated privileges.",
         )
 
     # 3. Segmentation faults / Crashes
     if "segmentation fault" in text.lower() or "core dumped" in text.lower():
         return (
-            "Pilot, detected a critical Segmentation Fault or process crash in memory.",
+            "Detected a critical Segmentation Fault or process crash in memory.",
             "Crash: Segmentation fault (core dumped). Check memory bounds or native library dependencies.",
         )
 
@@ -110,21 +110,21 @@ def diagnose_errors_locally(text: str) -> Optional[Tuple[str, str]]:
     if http_m:
         code, status = http_m.group(1), http_m.group(2).strip()
         return (
-            f"Pilot, detected an HTTP {code} {status} network response.",
+            f"Detected an HTTP {code} {status} network response.",
             f"Network Response: HTTP {code} ({status}). Check credentials, endpoints, or upstream service.",
         )
 
     # 5. Git Conflicts
     if "conflict" in text.lower() and ("merge conflict" in text.lower() or "automatic merge failed" in text.lower()):
         return (
-            "Pilot, Git detected merge conflicts. Resolve conflicting markers before committing.",
+            "Git detected merge conflicts. Resolve conflicting markers before committing.",
             "Git Merge Conflict: Unresolved markers detected.",
         )
 
     # 6. Pacman / Package Manager Lock
     if "db.lck" in text.lower() or "unable to lock database" in text.lower():
         return (
-            "Pilot, package database is locked. Another package manager instance may be active.",
+            "Package database is locked. Another package manager instance may be active.",
             "Database Lock: Wait for active package operation or inspect /var/lib/pacman/db.lck.",
         )
 
@@ -135,12 +135,12 @@ def execute_screen_glance(user_query: str = "") -> Tuple[str, str]:
     """Capture screen/window, analyze visible text/errors, and return (speech_response, log_detail)."""
     img = capture_glance_image(active_window_only=True)
     if img is None:
-        return "Optic glance failed, Pilot. Unable to capture display buffer.", "ERR: Screen capture failed."
+        return "Optic glance failed. Unable to capture display buffer.", "ERR: Screen capture failed."
 
     extracted = extract_screen_text(img)
     if not extracted:
         return (
-            "Pilot, display capture complete, but OCR could not extract text (Tesseract may not be installed).",
+            "Display capture complete, but OCR could not extract text (Tesseract may not be installed).",
             "SYS: Screen captured — 0 legible text tokens.",
         )
 
@@ -152,6 +152,6 @@ def execute_screen_glance(user_query: str = "") -> Tuple[str, str]:
     lines = [l.strip() for l in extracted.splitlines() if l.strip()]
     sample = " ".join(lines[:6])[:180]
     return (
-        f"Optic glance complete, Pilot. Display content begins: '{sample}'.",
+        f"Optic glance complete. Display content begins: '{sample}'.",
         f"OPTIC GLANCE RECOGNITION ({len(lines)} lines detected):\n" + "\n".join(lines[:12]),
     )

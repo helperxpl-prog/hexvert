@@ -1,7 +1,7 @@
 """
 core/tools/retry_loop.py — Strict 3-Attempt LLM Tool Self-Correction Loop.
 
-Default backend is BT-7274's `AIRouter` (Gemini 3 Flash / `gemini-3-flash-preview`),
+Default backend is Hexvert's `AIRouter` (Gemini 3 Flash / `gemini-3-flash-preview`),
 with a pluggable `model_call(messages, tools)` hook for OpenAI-compatible/Ollama
 fallbacks and deterministic mocked unit tests.
 """
@@ -17,7 +17,7 @@ from core.ai_router import AIRouter
 from core.tools.router import ToolResult, ToolRouter, build_default_router
 from core.tools.schemas import to_gemini_function_declarations
 
-log = logging.getLogger("bt7274.tools.retry_loop")
+log = logging.getLogger("hexvert.tools.retry_loop")
 
 MAX_ATTEMPTS = 3
 _BACKOFF_SECONDS = (0.5, 1.0, 2.0)
@@ -41,7 +41,7 @@ def _is_rate_limit_error(exc: Exception) -> bool:
 
 
 def _default_model_call(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
-    """Call BT-7274's active AIRouter (Gemini 3 Flash by default) and return normalized response."""
+    """Call Hexvert's active AIRouter (Gemini 3 Flash by default) and return normalized response."""
     router = AIRouter()
     content_parts: list[str] = []
     tool_calls: list[dict[str, Any]] = []

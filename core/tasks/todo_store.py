@@ -1,7 +1,7 @@
 """
 core/tasks/todo_store.py — Local SQLite To-Do List & Recurring Reminder Engine.
 
-Stored strictly on-device in ``data/bt_tasks.db`` (cross-OS safe on Linux & Windows).
+Stored strictly on-device in ``data/hexvert_tasks.db`` (cross-OS safe on Linux & Windows).
 Supports:
   - Priority levels: ``low``, ``normal``, ``high``, ``critical``
   - Statuses: ``pending``, ``done``, ``snoozed``
@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-log = logging.getLogger("bt7274.tasks.todo")
+log = logging.getLogger("hexvert.tasks.todo")
 
 VALID_PRIORITIES: tuple[str, ...] = ("low", "normal", "high", "critical")
 VALID_STATUSES: tuple[str, ...] = ("pending", "done", "snoozed")
@@ -34,9 +34,9 @@ _CUSTOM_REC_RE = re.compile(r"^\s*(?:every\s+)?(\d+)\s*([mhdw])\s*$", re.I)
 def _default_tasks_db_path() -> Path:
     try:
         from core.paths import get_user_data_dir
-        return get_user_data_dir() / "data" / "bt_tasks.db"
+        return get_user_data_dir() / "data" / "hexvert_tasks.db"
     except Exception:
-        return Path.home() / ".local" / "share" / "bt-7274" / "data" / "bt_tasks.db"
+        return Path.home() / ".local" / "share" / "hexvert" / "data" / "hexvert_tasks.db"
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ class TaskItem:
     due_at: Optional[str]
     recurrence: str
     tags: tuple[str, ...]
-    linked_titan: str
+    linked_unit: str
     created_at: str
     completed_at: Optional[str]
     reminded_at: Optional[str]
@@ -229,7 +229,7 @@ class TodoStore:
                         due_at TEXT,
                         recurrence TEXT NOT NULL DEFAULT 'none',
                         tags_json TEXT NOT NULL DEFAULT '[]',
-                        linked_titan TEXT NOT NULL DEFAULT '',
+                        linked_unit TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         completed_at TEXT,
                         reminded_at TEXT
@@ -255,7 +255,7 @@ class TodoStore:
             due_at=row[5],
             recurrence=str(row[6] or "none"),
             tags=tags,
-            linked_titan=str(row[8] or ""),
+            linked_unit=str(row[8] or ""),
             created_at=str(row[9]),
             completed_at=row[10],
             reminded_at=row[11],
@@ -270,7 +270,7 @@ class TodoStore:
         recurrence: str = "none",
         tags: Optional[Sequence[str]] = None,
         notes: Optional[str] = None,
-        linked_titan: str = "",
+        linked_unit: str = "",
     ) -> TaskItem:
         clean_title = str(title or "").strip()
         if not clean_title:
@@ -288,10 +288,10 @@ class TodoStore:
             try:
                 cur = conn.execute(
                     """
-                    INSERT INTO tasks (title, notes, priority, status, due_at, recurrence, tags_json, linked_titan, created_at)
+                    INSERT INTO tasks (title, notes, priority, status, due_at, recurrence, tags_json, linked_unit, created_at)
                     VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)
                     """,
-                    (clean_title, str(notes or ""), prio, due_clean, rec, json.dumps(tag_list), str(linked_titan or ""), created),
+                    (clean_title, str(notes or ""), prio, due_clean, rec, json.dumps(tag_list), str(linked_unit or ""), created),
                 )
                 conn.commit()
                 row = conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -524,7 +524,7 @@ class TodoStore:
                 target=self._run_loop,
                 args=(max(1.0, float(poll_s)),),
                 daemon=True,
-                name="bt-todo-reminders",
+                name="hexvert-todo-reminders",
             )
             self._thread.start()
 
@@ -586,7 +586,7 @@ def delete_task(task_id_or_title) -> dict:
 
     def _bring_back() -> str:
         store.add_task(item.title, due_at=item.due_at, priority=item.priority, recurrence=item.recurrence,
-                       tags=item.tags, notes=item.notes, linked_titan=item.linked_titan)
+                       tags=item.tags, notes=item.notes, linked_unit=item.linked_unit)
         return f"Task '{item.title}' is back."
 
     push_undo(f"deleted the task '{item.title}'", _bring_back)

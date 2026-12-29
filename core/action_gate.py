@@ -132,11 +132,11 @@ def check(name: str, args: dict, run: Callable[[], str]) -> Optional[str]:
         return confirm.request(key=name, title=f"Upload to the board on {_text(args, 'port') or 'the serial port'}",
                                detail=_text(args, "code")[:1500], run=run)
 
-    if (name == "bt_tactical_suite" and _text(args, "action").lower() == "wifi"
+    if (name == "desktop_suite" and _text(args, "action").lower() == "wifi"
             and _text(args, "target").lower() not in ("on", "enable", "status")):
         return confirm.request(
             key="wifi", title="Switch WiFi off",
-            detail="BT loses its connection and cannot switch it back on by voice.", run=run)
+            detail="Hexvert loses its connection and cannot switch it back on by voice.", run=run)
 
     # A plugin whose name says it is destructive (delete_file, shutdown, …).
     if name not in _MESSAGE_TOOLS and classify_action_risk(name) is RiskLevel.DESTRUCTIVE:

@@ -48,7 +48,7 @@ def _default_output_dir() -> Path:
         from memory.config_manager import get_workspace_output_dir
         d = Path(get_workspace_output_dir())
     except Exception:
-        d = Path.home() / "Documents" / "BT-7274"
+        d = Path.home() / "Documents" / "Hexvert"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -57,7 +57,7 @@ def _sanitize_filename(name: str) -> str:
     """Strip characters forbidden across Windows/macOS/Linux filenames and trailing dots/spaces."""
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", (name or ""))
     cleaned = cleaned.rstrip(". ")
-    return cleaned or "bt_code"
+    return cleaned or "hexvert_code"
 
 
 def _resolve_save_path(output_path: str, language: str) -> Path:
@@ -82,11 +82,11 @@ def _resolve_save_path(output_path: str, language: str) -> Path:
             sanitized = Path(*root_parts, *tail_parts) if tail_parts else Path(*root_parts)
         else:
             tail_parts = [_sanitize_filename(part) for part in parts if part not in ("", ".")]
-            sanitized = base_dir.joinpath(*tail_parts) if tail_parts else (base_dir / f"bt_code{ext}")
+            sanitized = base_dir.joinpath(*tail_parts) if tail_parts else (base_dir / f"hexvert_code{ext}")
         if not sanitized.suffix:
             sanitized = sanitized.with_suffix(ext)
         return sanitized
-    return base_dir / f"bt_code{ext}"
+    return base_dir / f"hexvert_code{ext}"
 
 
 def _read_file(file_path: str) -> tuple[str, str]:
@@ -142,7 +142,7 @@ def _has_error(output: str) -> bool:
 def _take_screenshot() -> Path | None:
     try:
         import pyautogui
-        screenshot_path = Path.home() / "Desktop" / f"bt_debug_{int(time.time())}.png"
+        screenshot_path = Path.home() / "Desktop" / f"hexvert_debug_{int(time.time())}.png"
         screenshot = pyautogui.screenshot()
         screenshot.save(str(screenshot_path))
         print(f"[Code] 📸 Screenshot: {screenshot_path}")

@@ -4,7 +4,7 @@ core/task_worker.py — Non-Blocking Multi-Step Background Task Queue & Audit Tr
 Multi-step jobs (deep web research, multi-file scans, report generation) run on
 background worker threads so the live voice loop and PyQt6 UI never block.
 Provides:
-  - Immediate spoken ack (`"Copy that, Pilot. Running that in the background."`)
+  - Immediate spoken ack (`"Copy that. Running that in the background."`)
   - Live task status, progress step (0.0–1.0), and cooperative cancellation
   - Searchable audit trail of executed tool calls
   - Completion announcements routed through `speech_stack` / `can_speak_now()`
@@ -20,9 +20,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
-log = logging.getLogger("bt7274.task_worker")
+log = logging.getLogger("hexvert.task_worker")
 
-BG_ACK_LINE = "Copy that, Pilot. Running that in the background."
+BG_ACK_LINE = "Copy that. Running that in the background."
 
 
 class TaskStatus(str, Enum):
@@ -151,7 +151,7 @@ class BackgroundTaskWorker:
                 except Exception:
                     pass
 
-        threading.Thread(target=_runner, daemon=True, name=f"bt-bg-task-{tid}").start()
+        threading.Thread(target=_runner, daemon=True, name=f"hexvert-bg-task-{tid}").start()
         return tid, BG_ACK_LINE
 
     def cancel(self, task_id: str) -> bool:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-BT-7274 Windows Standalone Build Script
-Compiles BT-7274 into a standalone Windows executable distribution without bundling secrets,
+Hexvert Windows Standalone Build Script
+Compiles Hexvert into a standalone Windows executable distribution without bundling secrets,
 .venv, or cache directories, and without leaving raw .py source files exposed.
 
 Usage:
@@ -21,9 +21,9 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent
 BUILD_DIR = ROOT_DIR / "build"
 DIST_DIR = ROOT_DIR / "dist"
-APP_NAME = "BT-7274"
+APP_NAME = "Hexvert"
 APP_DIST = DIST_DIR / APP_NAME
-ICON_PATH = ROOT_DIR / "config" / "bt-7274.ico"
+ICON_PATH = ROOT_DIR / "config" / "hexvert.ico"
 
 
 def log(msg: str):
@@ -148,7 +148,7 @@ def build_with_nuitka() -> bool:
         log("Nuitka build failed.")
         return False
 
-    # Nuitka creates dist/main.dist -> rename to dist/BT-7274
+    # Nuitka creates dist/main.dist -> rename to dist/Hexvert
     nuitka_out = DIST_DIR / "main.dist"
     if nuitka_out.exists():
         if APP_DIST.exists():
@@ -207,8 +207,8 @@ def build_with_pyinstaller() -> bool:
         "--hidden-import=core.permissions",
         "--hidden-import=core.privacy",
         "--hidden-import=core.fast_commands",
-        "--hidden-import=core.titan_modes",
-        "--hidden-import=core.titan_optics",
+        "--hidden-import=core.unit_modes",
+        "--hidden-import=core.unit_optics",
         "--hidden-import=core.memory_store",
         "--hidden-import=core.adaptive_memory",
         "--hidden-import=core.comms_bridge",
@@ -221,13 +221,13 @@ def build_with_pyinstaller() -> bool:
         "--hidden-import=core.session_scribe",
         "--hidden-import=core.voiceprint",
         "--hidden-import=core.dictation",
-        "--hidden-import=core.titan_voices",
+        "--hidden-import=core.unit_voices",
         "--hidden-import=core.resilience_tuner",
         "--hidden-import=core.notif_radar",
         "--hidden-import=core.trace_telemetry",
-        "--hidden-import=core.titan_chimes",
+        "--hidden-import=core.unit_chimes",
         "--hidden-import=core.audio_loopback",
-        "--hidden-import=core.bt_suite_tab",
+        "--hidden-import=core.suite_tab",
         "--hidden-import=core.file_rag",
         "--hidden-import=core.task_worker",
         "--hidden-import=core.telemetry",
@@ -236,7 +236,7 @@ def build_with_pyinstaller() -> bool:
         "--hidden-import=core.mcp_client",
         "--hidden-import=core.tasks.todo_store",
         "--hidden-import=core.tasks_ui",
-        "--hidden-import=core.titan_switcher_ui",
+        "--hidden-import=core.unit_switcher_ui",
         "--hidden-import=core.qol_ui",
         "--hidden-import=core.focus_timer",
         "--hidden-import=core.notes",
@@ -287,7 +287,7 @@ def build_with_pyinstaller() -> bool:
         "--hidden-import=core.workspace_engine",
         "--hidden-import=core.cross_app_bridge",
         "--hidden-import=core.camera_manager",
-        "--hidden-import=core.pilot_verifier",
+        "--hidden-import=core.owner_verifier",
         "--hidden-import=core.media_controller",
         "--hidden-import=core.presence_monitor",
         "--hidden-import=core.memory_engine",
@@ -314,12 +314,12 @@ def build_with_pyinstaller() -> bool:
         "--collect-all=mediapipe",
     ]
 
-    # Bundle built-in declarative SKILL.md packages (user skills stay in %APPDATA%\BT-7274\skills)
+    # Bundle built-in declarative SKILL.md packages (user skills stay in %APPDATA%\Hexvert\skills)
     _builtin_skills_dir = ROOT_DIR / "core" / "skills" / "builtin_skills"
     if _builtin_skills_dir.exists():
         cmd.append(f"--add-data={_builtin_skills_dir}{os.pathsep}core/skills/builtin_skills")
 
-    # Bundle Pilot Lock ONNX models (YuNet face detector + SFace recognizer) for both --onefile and --onedir
+    # Bundle Owner Lock ONNX models (YuNet face detector + SFace recognizer) for both --onefile and --onedir
     for _model_name in (
         "face_detection_yunet_2023mar.onnx",
         "face_recognition_sface_2021dec.onnx",
@@ -328,7 +328,7 @@ def build_with_pyinstaller() -> bool:
         if _model_file.exists():
             cmd.append(f"--add-data={_model_file}{os.pathsep}config")
         else:
-            log(f"WARNING: Pilot Lock model missing: {_model_file}")
+            log(f"WARNING: Owner Lock model missing: {_model_file}")
 
     # Ensure OpenCV Haar cascade XML for Auto-Pause presence detection is explicitly bundled
     try:
@@ -444,15 +444,15 @@ def sanitize_distribution():
     if not landmarker_model.exists():
         log(f"WARNING: Gesture tracking model missing from dist: {landmarker_model}")
 
-    for pilot_model_name in (
+    for owner_model_name in (
         "face_detection_yunet_2023mar.onnx",
         "face_recognition_sface_2021dec.onnx",
     ):
-        pilot_model = APP_DIST / "config" / pilot_model_name
-        if pilot_model.exists():
-            log(f"Verified Pilot Lock model: {pilot_model_name}")
+        owner_model = APP_DIST / "config" / owner_model_name
+        if owner_model.exists():
+            log(f"Verified Owner Lock model: {owner_model_name}")
         else:
-            log(f"WARNING: Pilot Lock model missing from dist: {pilot_model}")
+            log(f"WARNING: Owner Lock model missing from dist: {owner_model}")
 
     for secret_name in ("api_keys.json", "secrets.enc", ".keystore", "long_term.json"):
         for leaked in APP_DIST.rglob(secret_name):
@@ -477,7 +477,7 @@ def sanitize_distribution():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build BT-7274 standalone Windows distribution.")
+    parser = argparse.ArgumentParser(description="Build Hexvert standalone Windows distribution.")
     parser.add_argument("--compiler", choices=["pyinstaller", "nuitka", "auto"], default="pyinstaller",
                         help="Compiler to use (defaults to pyinstaller)")
     parser.add_argument("--clean", action="store_true", help="Clean build directories before starting")

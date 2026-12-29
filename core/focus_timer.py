@@ -1,7 +1,7 @@
 """
-core/focus_timer.py — Task-Linked Focus / Pomodoro Timer for BT-7274.
+core/focus_timer.py — Task-Linked Focus / Pomodoro Timer for Hexvert.
 
-Drives a subtle progress arc around the Titan optic or compact header pill
+Drives a subtle progress arc around the unit optic or compact header pill
 (never replaces the live Media Player widget) and optionally activates DND.
 """
 from __future__ import annotations

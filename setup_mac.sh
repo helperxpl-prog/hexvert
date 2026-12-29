@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# SRS // BT-7274 Vanguard-Class Titan AI Assistant (macOS Setup Script)
-# Protocol 3: Protect the Pilot
+# Hexvert Voice Assistant (macOS Setup Script)
 # ==============================================================================
 set -e
 
@@ -9,8 +8,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
 echo "======================================================================"
-echo "   SRS // BT-7274 Automated macOS Setup"
-echo "   Vanguard-Class Neural Link Environment Installer"
+echo "   Hexvert Automated macOS Setup"
+echo "   Installs everything the app needs"
 echo "======================================================================"
 echo ""
 
@@ -65,15 +64,15 @@ echo "[3/4] Installing dependencies from requirements.txt..."
 # 4. Permissions check & summary
 echo ""
 echo "[4/4] Verifying environment & permissions..."
-chmod +x "$DIR/start_bt_mac.sh" "$DIR/BT-7274.command" 2>/dev/null || true
+chmod +x "$DIR/start_mac.sh" "$DIR/Hexvert.command" 2>/dev/null || true
 
 echo ""
 echo "======================================================================"
-echo "   BT-7274 macOS SETUP COMPLETE!"
+echo "   Hexvert macOS SETUP COMPLETE!"
 echo "======================================================================"
-echo "   To launch BT-7274 on macOS:"
-echo "     1. Terminal:        ./start_bt_mac.sh"
-echo "     2. Finder:          Double-click 'BT-7274.command'"
+echo "   To launch Hexvert on macOS:"
+echo "     1. Terminal:        ./start_mac.sh"
+echo "     2. Finder:          Double-click 'Hexvert.command'"
 echo ""
 echo "   macOS Permission Notice:"
 echo "     - Accessibility:    Required for mouse gesture control and hotkeys"

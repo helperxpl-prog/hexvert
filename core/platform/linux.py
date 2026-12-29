@@ -28,7 +28,7 @@ from core.platform.base import (
     compress_image_bytes,
 )
 
-log = logging.getLogger("bt7274.platform.linux")
+log = logging.getLogger("hexvert.platform.linux")
 
 _TERMINAL_FALLBACKS = (
     "konsole",
@@ -384,7 +384,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
                     continue
                 pname = str(proc.info.get("name") or "").lower()
                 cmdline = " ".join(proc.info.get("cmdline") or []).lower()
-                if "bt-7274" in cmdline or "main.py" in cmdline:
+                if "hexvert" in cmdline or "main.py" in cmdline:
                     continue
                 if any(c in pname or (len(c) >= 4 and c in cmdline) for c in candidates):
                     proc.terminate()
@@ -739,7 +739,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
                     self._dnd_dbus_iface = iface
                     if enabled:
                         if self._dnd_inhibit_cookie is None:
-                            reply = iface.call("Inhibit", "bt-7274", "BT-7274 Protocol 2 Focus Mode", {})
+                            reply = iface.call("Inhibit", "hexvert", "Focus mode", {})
                             args = reply.arguments()
                             if args and isinstance(args[0], int):
                                 self._dnd_inhibit_cookie = args[0]
@@ -1193,18 +1193,18 @@ class LinuxPlatformAdapter(PlatformAdapter):
             exec_line = f'"{python}"' if is_frozen else f'"{python}" "{script_path}"'
             work_dir = python.parent if is_frozen else script_path.parent
             icon_line = f"Icon={icon_path}\n" if (icon_path and icon_path.exists()) else ""
-            desk = desktop / "BT-7274.desktop"
+            desk = desktop / "Hexvert.desktop"
             desk.write_text(
                 "[Desktop Entry]\n"
                 "Version=1.0\n"
-                "Name=BT-7274\n"
-                "GenericName=Vanguard-Class AI Assistant\n"
+                "Name=Hexvert\n"
+                "GenericName=Voice assistant\n"
                 f"Exec={exec_line}\n"
                 f"Path={work_dir}\n"
                 "Type=Application\n"
                 "Terminal=false\n"
                 "StartupNotify=true\n"
-                "StartupWMClass=bt-7274\n"
+                "StartupWMClass=hexvert\n"
                 "Categories=Utility;\n"
                 + icon_line,
                 encoding="utf-8",
@@ -1215,13 +1215,20 @@ class LinuxPlatformAdapter(PlatformAdapter):
             return ActionResult(False, f"Desktop shortcut failed: {exc}")
 
     def is_autostart_enabled(self) -> bool:
-        return (Path.home() / ".config" / "autostart" / "bt-7274.desktop").exists()
+        return (Path.home() / ".config" / "autostart" / "hexvert.desktop").exists()
 
-    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "BT-7274") -> ActionResult:
+    def _drop_old_autostart(self) -> bool:
+        try:
+            (Path.home() / ".config" / "autostart" / "bt-7274.desktop").unlink()
+            return True
+        except OSError:
+            return False
+
+    def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
         try:
             desk_dir = Path.home() / ".config" / "autostart"
             desk_dir.mkdir(parents=True, exist_ok=True)
-            desk = desk_dir / "bt-7274.desktop"
+            desk = desk_dir / "hexvert.desktop"
             if not enabled:
                 desk.unlink(missing_ok=True)
                 return ActionResult(True, "Auto-start disabled.")
@@ -1421,7 +1428,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
         working_dir: Optional[str] = None,
         preferred: str = "",
         shell: str = "",
-        title: str = "BT-7274 // Ops Terminal",
+        title: str = "Hexvert // Ops Terminal",
     ) -> ActionResult:
         cwd = str(Path(working_dir).expanduser()) if working_dir else os.getcwd()
         if not os.path.isdir(cwd):

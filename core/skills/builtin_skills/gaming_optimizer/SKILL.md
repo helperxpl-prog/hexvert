@@ -21,5 +21,5 @@ enabled_by_default: true
    - VRAM usage **>= 90%**: recommend cutting texture/shadow quality or closing GPU-accelerated overlays.
    - Report Linux CPU package temp (`k10temp`/`Tctl`) when available.
 3. Never attempt BIOS/EC fan-control writes (locked on Pavilion Gaming ECs).
-4. Respect the never-kill denylist (compositor, PipeWire, Steam, Proton, Discord/Vesktop, BT-7274).
-5. Remind the Pilot that `undo_last_action` stores relaunch metadata for safely closed background apps.
+4. Respect the never-kill denylist (compositor, PipeWire, Steam, Proton, Discord/Vesktop, Hexvert).
+5. Remind the user that `undo_last_action` stores relaunch metadata for safely closed background apps.

@@ -1,36 +1,36 @@
 """
-core/titan_switcher_ui.py — One-Click Titan Header Switcher Button & 2×4 Loadout Popover.
+core/unit_switcher_ui.py — One-Click unit Header Switcher Button & 2×4 Mode Popover.
 
-- Left-click: sleek 2×4 visual loadout popover with all 8 Titans (mini optic,
+- Left-click: sleek 2×4 visual mode popover with all 8 units (mini optic,
   accent swatch, name, 3-word role tag).
-- Right-click / middle-click (or `Ctrl+Shift+T`): cycle immediately to next Titan.
-- Tooltip: active Titan role, voice rate, and hotkey hint.
+- Right-click / middle-click (or `Ctrl+Shift+T`): cycle immediately to next unit.
+- Tooltip: active unit role, voice rate, and hotkey hint.
 """
 from __future__ import annotations
 
 from typing import Callable, Optional
 
-from core.titan_modes import TITAN_LOADOUTS, TITAN_ORDER, get_titan, get_titan_manager
-from core.titan_optics import TitanOpticWidget
+from core.unit_modes import UNITS, UNIT_ORDER, get_unit, get_unit_manager
+from core.unit_optics import UnitOpticWidget
 
 SHORT_ROLES: dict[str, str] = {
-    "vanguard": "Balanced Co-Pilot",
-    "ion": "Precision & Cite",
-    "scorch": "Debug & Critique",
-    "northstar": "Research & Tutor",
-    "ronin": "Speed & Exec",
-    "tone": "Track & Schedule",
-    "legion": "Heavy Sustained",
-    "monarch": "Adaptive Upgrade",
+    "hexvert": "Everyday",
+    "prism": "Research & Proof",
+    "kiln": "Debug & Review",
+    "quill": "Study & Explain",
+    "dart": "Fast Actions",
+    "tempo": "Plan & Track",
+    "anvil": "Big Builds",
+    "loom": "Memory & Habits",
 }
 
 
-def next_titan_id(current_id: str) -> str:
-    """Return the next Titan chassis ID in canonical order (wraps around)."""
-    cur = (current_id or "vanguard").strip().lower()
-    if cur not in TITAN_ORDER:
-        return TITAN_ORDER[0]
-    return TITAN_ORDER[(TITAN_ORDER.index(cur) + 1) % len(TITAN_ORDER)]
+def next_unit_id(current_id: str) -> str:
+    """Return the next unit ID in canonical order (wraps around)."""
+    cur = (current_id or "hexvert").strip().lower()
+    if cur not in UNIT_ORDER:
+        return UNIT_ORDER[0]
+    return UNIT_ORDER[(UNIT_ORDER.index(cur) + 1) % len(UNIT_ORDER)]
 
 
 try:
@@ -52,10 +52,10 @@ except Exception:
     QPushButton = object  # type: ignore[assignment,misc]
 
 if _QT_OK:
-    class TitanLoadoutPopover(QWidget):  # type: ignore[misc]
-        """Compact 2×4 visual Titan loadout chooser."""
+    class UnitPopover(QWidget):  # type: ignore[misc]
+        """Compact 2×4 visual unit mode chooser."""
 
-        titan_selected = pyqtSignal(str)
+        unit_selected = pyqtSignal(str)
 
         def __init__(self, parent=None) -> None:
             super().__init__(parent)
@@ -63,8 +63,8 @@ if _QT_OK:
             grid = QGridLayout(self)
             grid.setContentsMargins(8, 8, 8, 8)
             grid.setSpacing(6)
-            for idx, tid in enumerate(TITAN_ORDER):
-                ch = TITAN_LOADOUTS[tid]
+            for idx, tid in enumerate(UNIT_ORDER):
+                ch = UNITS[tid]
                 card = QPushButton()
                 card.setFixedSize(166, 62)
                 card.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -76,7 +76,7 @@ if _QT_OK:
                 cl = QHBoxLayout(card)
                 cl.setContentsMargins(6, 4, 6, 4)
                 cl.setSpacing(6)
-                cl.addWidget(TitanOpticWidget(tid, size=34))
+                cl.addWidget(UnitOpticWidget(tid, size=34))
                 txt = QVBoxLayout()
                 txt.setSpacing(1)
                 nm = QLabel(ch.name.upper())
@@ -88,31 +88,31 @@ if _QT_OK:
                 txt.addWidget(nm)
                 txt.addWidget(rl)
                 cl.addLayout(txt, 1)
-                card.clicked.connect(lambda _c, t=tid: (self.titan_selected.emit(t), self.hide()))
+                card.clicked.connect(lambda _c, t=tid: (self.unit_selected.emit(t), self.hide()))
                 grid.addWidget(card, idx // 4, idx % 4)
             self._apply_bg()
 
         def _apply_bg(self) -> None:
-            pal = get_titan_manager().active.palette
-            self.setStyleSheet(f"TitanLoadoutPopover {{ background: {pal.bg}; border: 1px solid {pal.border}; border-radius: 8px; }}")
+            pal = get_unit_manager().active.palette
+            self.setStyleSheet(f"UnitPopover {{ background: {pal.bg}; border: 1px solid {pal.border}; border-radius: 8px; }}")
 
-    class TitanSwitcherButton(QPushButton):  # type: ignore[misc]
+    class UnitSwitcherButton(QPushButton):  # type: ignore[misc]
         """Dedicated header pill: mini SVG optic + short callsign, left-click popover, right/middle cycle."""
 
         def __init__(self, *, on_switch: Optional[Callable[[str], None]] = None, parent=None) -> None:
             super().__init__(parent)
             self._on_switch = on_switch
-            self._popover = TitanLoadoutPopover(None)
-            self._popover.titan_selected.connect(self._select_titan)
+            self._popover = UnitPopover(None)
+            self._popover.unit_selected.connect(self._select_unit)
             self.setFixedHeight(22)
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.sync_active()
 
         def sync_active(self) -> None:
-            ch = get_titan_manager().active
+            ch = get_unit_manager().active
             self.setText(f"◈ {ch.name.upper()}")
             self.setToolTip(
-                f"{ch.callsign} — {ch.role}\n"
+                f"{ch.badge_text} — {ch.role}\n"
                 f"Voice rate: {ch.voice_rate:.2f}x  •  Right-click / Ctrl+Shift+T to cycle"
             )
             self.setStyleSheet(
@@ -123,15 +123,15 @@ if _QT_OK:
             )
 
         def cycle_next(self) -> str:
-            nxt = next_titan_id(get_titan_manager().active_id)
-            self._select_titan(nxt)
+            nxt = next_unit_id(get_unit_manager().active_id)
+            self._select_unit(nxt)
             return nxt
 
-        def _select_titan(self, titan_id: str) -> None:
-            get_titan_manager().switch(titan_id, persist=True)
+        def _select_unit(self, unit_id: str) -> None:
+            get_unit_manager().switch(unit_id, persist=True)
             self.sync_active()
             if self._on_switch is not None:
-                self._on_switch(titan_id)
+                self._on_switch(unit_id)
 
         def mousePressEvent(self, event) -> None:
             if event.button() in (Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
@@ -144,18 +144,18 @@ if _QT_OK:
             self._popover.show()
             event.accept()
 else:
-    class TitanLoadoutPopover:  # type: ignore[no-redef]
+    class UnitPopover:  # type: ignore[no-redef]
         def __init__(self, **_kw) -> None:
             pass
 
-    class TitanSwitcherButton:  # type: ignore[no-redef]
+    class UnitSwitcherButton:  # type: ignore[no-redef]
         def __init__(self, **_kw) -> None:
             pass
 
 
 __all__ = [
     "SHORT_ROLES",
-    "TitanLoadoutPopover",
-    "TitanSwitcherButton",
-    "next_titan_id",
+    "UnitPopover",
+    "UnitSwitcherButton",
+    "next_unit_id",
 ]

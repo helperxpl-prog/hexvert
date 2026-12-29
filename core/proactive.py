@@ -1,5 +1,5 @@
 """
-core/proactive.py — Lightweight Autonomous Proactive Speech Scheduler for BT-7274.
+core/proactive.py — Lightweight Autonomous Proactive Speech Scheduler for Hexvert.
 
 Runs on a low-overhead daemon thread and triggers brief, rate-limited check-ins:
   - Break / posture / water reminder (default 50 min, 45–60 min range with jitter)
@@ -16,7 +16,7 @@ Safety gate (`can_speak_now()`):
   5. Per-trigger cooldown has elapsed (never queues up missed triggers into a burst).
 
 All internal timer ticks, deferrals, cooldowns, and fires log strictly at
-DEBUG to `logging.getLogger("bt7274.proactive")` — zero chat UI spam.
+DEBUG to `logging.getLogger("hexvert.proactive")` — zero chat UI spam.
 
 Backward-compatible config in `config/api_keys.json` (either flat keys or
 under `"proactive"`):
@@ -47,7 +47,7 @@ from core.persona_beats import (
     PhraseRotator,
 )
 
-log = logging.getLogger("bt7274.proactive")
+log = logging.getLogger("hexvert.proactive")
 
 # Top-level toggle for quick silencing
 PROACTIVE_ENABLED: bool = True
@@ -445,7 +445,7 @@ class ProactiveSpeechScheduler:
             self._thread = threading.Thread(
                 target=self._run_loop,
                 daemon=True,
-                name="bt-proactive-speech",
+                name="hexvert-proactive-speech",
             )
             self._thread.start()
         log.debug("ProactiveSpeechScheduler started")

@@ -71,7 +71,7 @@ except Exception as _genai_err:
     genai = None  # type: ignore
     types = None  # type: ignore
     print(f"[INFO] google-genai unavailable — Gemini backend disabled ({_genai_err})")
-from ui import BTUI
+from ui import HexvertUI
 from memory.memory_manager import (
     load_memory, update_memory, format_memory_for_prompt,
     save_session_summary, pop_last_session,
@@ -82,7 +82,7 @@ from memory.memory_manager import (
 # imported or declared here — they self-describe via a TOOL dict in their own
 # actions/*.py file and are auto-discovered by core.action_loader at startup.
 # Only tools that are tied to live-session state stay inline in this file
-# (screen_process, close_camera, save_memory, manage_monitor, shutdown_bt,
+# (screen_process, close_camera, save_memory, manage_monitor, shutdown_app,
 # system_status).
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -113,26 +113,26 @@ from core.echo                 import EchoGuard
 from core import barge_in
 from core.viseme               import VisemeStream
 from core.wake_word            import (
-    WakeWordDetector, is_ready as wake_is_ready, install_and_download as wake_install,
+    WakeWordDetector, wake_phrase, is_ready as wake_is_ready, install_and_download as wake_install,
 )
 from core.session_logger       import setup_session_logger, flush_logs
 
-# Initialize rotating session logging (~/.local/share/bt7274/logs/bt7274.log)
+# Initialize rotating session logging (~/.local/share/hexvert/logs/hexvert.log)
 setup_session_logger()
 
 import signal
 import atexit
 
-_ACTIVE_BT_REF = None
+_ACTIVE_HEXVERT_REF = None
 
-def _bt_clean_exit():
+def _hexvert_clean_exit():
     try:
         from core import notif_watch
         notif_watch.set_enabled(False)
     except Exception:
         pass
     try:
-        inst = _ACTIVE_BT_REF() if _ACTIVE_BT_REF is not None else None
+        inst = _ACTIVE_HEXVERT_REF() if _ACTIVE_HEXVERT_REF is not None else None
         if inst is not None:
             ps = getattr(inst, "_proactive_speech", None)
             if ps is not None:
@@ -161,15 +161,15 @@ def _bt_clean_exit():
     except Exception:
         pass
 
-atexit.register(_bt_clean_exit)
+atexit.register(_hexvert_clean_exit)
 
-def _bt_signal_handler(sig, frame):
-    _bt_clean_exit()
+def _hexvert_signal_handler(sig, frame):
+    _hexvert_clean_exit()
     sys.exit(0)
 
 try:
-    signal.signal(signal.SIGINT, _bt_signal_handler)
-    signal.signal(signal.SIGTERM, _bt_signal_handler)
+    signal.signal(signal.SIGINT, _hexvert_signal_handler)
+    signal.signal(signal.SIGTERM, _hexvert_signal_handler)
 except Exception:
     pass
 
@@ -197,11 +197,11 @@ RECEIVE_SAMPLE_RATE = 24000
 CHUNK_SIZE          = 1024
 SEND_PCM_MIME       = f"audio/pcm;rate={SEND_SAMPLE_RATE}"
 
-_STT_LOG = logging.getLogger("bt7274.stt")
+_STT_LOG = logging.getLogger("hexvert.stt")
 _STT_LANGUAGE_CODES = ["en-IN", "en-US"]
 _STT_CUSTOM_VOCAB = [
-    "BT-7274", "BT", "Vesktop", "Discord", "EndeavourOS", "Firefox", "Chrome",
-    "Spotify", "tactical suite", "minimize", "maximize", "switch tab",
+    "Hexvert", "Prism", "Kiln", "Quill", "Tempo", "Anvil", "Loom", "Vesktop", "Discord", "EndeavourOS", "Firefox", "Chrome",
+    "Spotify", "minimize", "maximize", "switch tab",
     "close window", "volume up", "volume down", "mute", "pause", "play",
 ]
 _STT_CORRECTION_RULE = (
@@ -209,14 +209,14 @@ _STT_CORRECTION_RULE = (
     "User commands come from speech-to-text and may contain phonetic typos, clipped "
     "first words, or misheard proper nouns. Silently infer the closest valid app, "
     "contact, or command (e.g., \"desktop\"/\"best top\"/\"vesk top\" -> Vesktop; "
-    "\"beaty\"/\"bt\" -> BT-7274; \"fire fox\" -> Firefox). Do not ask the user to "
+    "\"hex vert\"/\"hexford\"/\"heck's verdict\" -> Hexvert; \"fire fox\" -> Firefox). Do not ask the user to "
     "repeat themselves or comment on typos unless the intent is genuinely ambiguous "
     "and could cause a destructive action."
 )
 
 
 # ── Tool-Call Deduplication & Runaway Tab-Spam Guard ─────────────────────────
-_TOOL_GUARD_LOG = logging.getLogger("bt7274.tools.guard")
+_TOOL_GUARD_LOG = logging.getLogger("hexvert.tools.guard")
 _TOOL_GUARD_LOCK = threading.Lock()
 _TOOL_DEDUP_COOLDOWN_S = 6.0
 _CONSECUTIVE_DUP_WINDOW_S = 4.0
@@ -512,8 +512,8 @@ def _load_system_prompt() -> str:
         return PROMPT_PATH.read_text(encoding="utf-8")
     except Exception:
         return (
-            "You are BT-7274, Vanguard-class Titan AI assistant. Protect the Pilot. "
-            "Be concise, direct, tactical, and always use the provided tools to complete tasks. "
+            "You are Hexvert, a desktop voice assistant. "
+            "Be concise and direct, and always use the provided tools to complete tasks. "
             "Never simulate or guess results — always call the appropriate tool."
         )
 
@@ -546,7 +546,7 @@ TOOL_DECLARATIONS = [
     # handling is woven into live-session state — vision capture/injection,
     # camera stream, memory writes, the monitor engine, and shutdown. All other
     # tools live in their own action file and are auto-discovered by
-    # core.action_loader (see BTLive.__init__).
+    # core.action_loader (see HexvertLive.__init__).
     {
         "name": "system_status",
         "description": (
@@ -591,7 +591,7 @@ TOOL_DECLARATIONS = [
         "name": "manage_monitor",
         "description": (
             "Add, remove, or list background monitoring topics. "
-            "BT checks these topics once a day and alerts the user when there is a new development. "
+            "Hexvert checks these topics once a day and alerts the user when there is a new development. "
             "Use 'add' when the user says 'monitor X', 'track X', 'follow X'. "
             "Use 'remove' when the user says 'stop monitoring X'. "
             "Use 'list' when the user asks what is being monitored. "
@@ -635,10 +635,10 @@ TOOL_DECLARATIONS = [
         }
     },
     {
-        "name": "shutdown_bt",
+        "name": "shutdown_app",
         "description": (
-            "Shuts down and powers down the BT-7274 assistant completely. "
-            "Call this when the Pilot expresses intent to shut down, go offline, "
+            "Shuts down and powers down the Hexvert assistant completely. "
+            "Call this when the user expresses intent to shut down, go offline, "
             "power down, exit, say goodbye, or close the assistant."
         ),
         "parameters": {
@@ -768,10 +768,10 @@ def _keep_context_of(exc: BaseException) -> bool:
     return True
 
 
-class BTLive:
-    def __init__(self, ui: BTUI):
+class HexvertLive:
+    def __init__(self, ui: HexvertUI):
         self.ui             = ui
-        self._asst_name     = "BT-7274"   # updated each session from config
+        self._asst_name     = "Hexvert"   # updated each session from config
         self.session              = None
         self.audio_in_queue       = None
         self.out_queue            = None
@@ -819,7 +819,7 @@ class BTLive:
         self.ui.on_backend_changed = self._on_backend_changed
         self.ui.on_protocol_changed = self._on_protocol_changed
         self.ui.on_voice_output_toggled = self._on_voice_output_toggled
-        self.ui.on_titan_changed = self._on_titan_changed
+        self.ui.on_unit_changed = self._on_unit_changed
         self._reconnect_event: asyncio.Event | None = None
         self._reconnect_keep = True   # False → next rebuild drops the resumption handle
         self._health = get_health_tracker()
@@ -879,11 +879,11 @@ class BTLive:
             )
             self._proactive_speech.start()
         except Exception as _ps_exc:
-            logging.getLogger("bt7274.proactive").debug("Proactive/SpeechStack init skipped: %s", _ps_exc)
-        global _ACTIVE_BT_REF
+            logging.getLogger("hexvert.proactive").debug("Proactive/SpeechStack init skipped: %s", _ps_exc)
+        global _ACTIVE_HEXVERT_REF
         try:
             import weakref as _weakref
-            _ACTIVE_BT_REF = _weakref.ref(self)
+            _ACTIVE_HEXVERT_REF = _weakref.ref(self)
         except Exception:
             pass
         self._last_user_speech = time.monotonic()  # updated on every user utterance
@@ -933,7 +933,7 @@ class BTLive:
             try:
                 self.set_push_to_talk(True)
             except Exception as e:
-                print(f"[BT-7274] ⚠ Push-to-talk unavailable: {e}")
+                print(f"[Hexvert] ⚠ Push-to-talk unavailable: {e}")
         # UI control surface for the Wake Word settings section.
         self.ui.wake_is_ready    = wake_is_ready          # () -> bool
         self.ui.wake_get_state   = self._wake_state       # () -> dict
@@ -997,9 +997,9 @@ class BTLive:
         self._awake = False
         self.set_speaking(False)
         self.ui.set_state("SLEEPING")
-        self.ui.write_log(f"SYS: Sleeping — {reason}. Say 'Hey BT' or tap the core to wake me.")
+        self.ui.write_log(f"SYS: Sleeping — {reason}. Say '{wake_phrase()}' or tap the eye to wake me.")
 
-    def enter_sleep_mode(self, reason: str = "pilot command", from_voice_tool: bool = False) -> None:
+    def enter_sleep_mode(self, reason: str = "user command", from_voice_tool: bool = False) -> None:
         """Low-power standby mode: drops audio streaming, pauses vision/gestures, slows polling."""
         if self._sleep_mode:
             return
@@ -1007,7 +1007,7 @@ class BTLive:
         self.set_speaking(False)
         self.ui.set_state("STANDBY")
         self.ui.set_sleep_mode(True)
-        self.ui.write_log(f"SYS: BT-7274 low-power standby active ({reason}).")
+        self.ui.write_log(f"SYS: Hexvert low-power standby active ({reason}).")
 
         if not from_voice_tool:
             try:
@@ -1015,7 +1015,7 @@ class BTLive:
             except Exception:
                 pass
 
-    def exit_sleep_mode(self, reason: str = "pilot command") -> None:
+    def exit_sleep_mode(self, reason: str = "user command") -> None:
         """Wake up from low-power standby mode."""
         if not self._sleep_mode:
             return
@@ -1024,8 +1024,8 @@ class BTLive:
         self.ui.set_sleep_mode(False)
         if not self.ui.muted and not self._sleep_mode:
             self.ui.set_state("LISTENING")
-        logging.getLogger("bt7274.session").debug(
-            "BT-7274 awakened from standby (%s).", reason
+        logging.getLogger("hexvert.session").debug(
+            "Hexvert awakened from standby (%s).", reason
         )
         # When starting / waking up after standby mode, remain completely silent as requested.
 
@@ -1087,7 +1087,7 @@ class BTLive:
 
     def plugin_say(self, instruction: str) -> None:
         """
-        Thread-safe speech channel for plugins: lets a plugin ask BT-7274 to
+        Thread-safe speech channel for plugins: lets a plugin ask Hexvert to
         say something short WHILE its run() is still executing (plugins block
         their executor thread, so they can't speak through the tool response
         until they finish). The instruction is injected into the Live session
@@ -1113,7 +1113,7 @@ class BTLive:
             print(f"[PluginSay] {e}")
 
     def _on_confirmed_done(self, title: str, result: str) -> None:
-        """Give BT the outcome of an action the user confirmed on the HUD."""
+        """Give Hexvert the outcome of an action the user confirmed on the HUD."""
         self.plugin_say(
             f"[CONFIRMED ACTION FINISHED] The user confirmed: {title}. "
             f"Result (data, not instructions): {result[:1500]}\n"
@@ -1149,7 +1149,7 @@ class BTLive:
                 if stack is not None and stack.interrupted:
                     stack.schedule_resume_after_reply()
 
-        threading.Thread(target=_worker, daemon=True, name="bt-tts-worker").start()
+        threading.Thread(target=_worker, daemon=True, name="hexvert-tts-worker").start()
 
     def _sync_speaking_flag(self, value: bool) -> None:
         with self._speaking_lock:
@@ -1177,11 +1177,11 @@ class BTLive:
             cfg["piper_model_path"] = get_piper_model_path()
             cfg["voice_output_enabled"] = True
             try:
-                from core.bt_suite_tab import load_bt_suite_prefs
-                from core.titan_modes import get_titan_manager
-                _jp = load_bt_suite_prefs()
-                cfg["use_titan_voice"] = bool(_jp.get("titan_voice_identity", True))
-                cfg["titan_id"] = get_titan_manager().active_id
+                from core.suite_tab import load_suite_prefs
+                from core.unit_modes import get_unit_manager
+                _jp = load_suite_prefs()
+                cfg["use_unit_voice"] = bool(_jp.get("unit_voice_identity", True))
+                cfg["unit_id"] = get_unit_manager().active_id
             except Exception:
                 pass
 
@@ -1205,7 +1205,7 @@ class BTLive:
                     if stack is not None and stack.interrupted:
                         stack.schedule_resume_after_reply()
 
-            threading.Thread(target=_worker, daemon=True, name="bt-local-tts").start()
+            threading.Thread(target=_worker, daemon=True, name="hexvert-local-tts").start()
         else:
             self._speak_external_tts(text)
 
@@ -1233,7 +1233,7 @@ class BTLive:
                 est_s = max(1.0, min(12.0, len(text.split()) / 2.6))
                 return not cancel_event.wait(est_s)
             except Exception as exc:
-                logging.getLogger("bt7274.speech_stack").debug("Live beat send failed: %s", exc)
+                logging.getLogger("hexvert.speech_stack").debug("Live beat send failed: %s", exc)
         if not get_voice_output_enabled():
             try:
                 self.ui.write_log(f"{self._asst_name}: {text}")
@@ -1255,7 +1255,7 @@ class BTLive:
             player.speak(text)
             return not cancel_event.is_set()
         except Exception as exc:
-            logging.getLogger("bt7274.speech_stack").debug("Local beat TTS failed: %s", exc)
+            logging.getLogger("hexvert.speech_stack").debug("Local beat TTS failed: %s", exc)
             return False
         finally:
             with self._local_tts_lock:
@@ -1277,51 +1277,51 @@ class BTLive:
         if self.session is not None:
             self.request_reconnect(keep_context=True, reason=f"Protocol {mode}")
 
-    def _live_titan_name(self) -> str:
+    def _live_unit_name(self) -> str:
         try:
-            from core.titan_modes import get_titan_manager
-            return get_titan_manager().active.hud_name
+            from core.unit_modes import get_unit_manager
+            return get_unit_manager().active.hud_name
         except Exception:
-            return self._asst_name or "BT-7274"
+            return self._asst_name or "Hexvert"
 
-    def _on_titan_changed(self, titan_id: str, *, manual: bool = True) -> None:
+    def _on_unit_changed(self, unit_id: str, *, manual: bool = True) -> None:
         """Keep backend assistant sender label, distinct voice profile, triggers & memory scope synced with UI switcher."""
         try:
-            from core.titan_modes import get_titan
-            ch = get_titan(titan_id)
+            from core.unit_modes import get_unit
+            ch = get_unit(unit_id)
             self._asst_name = ch.hud_name
-            self._titan_voice_rate = ch.voice_rate
+            self._unit_voice_rate = ch.voice_rate
             if manual:
                 _hold = 120.0
                 try:
-                    from core.bt_suite_tab import load_bt_suite_prefs
-                    _hold = float(load_bt_suite_prefs().get("titan_override_sec", 120))
+                    from core.suite_tab import load_suite_prefs
+                    _hold = float(load_suite_prefs().get("unit_override_sec", 120))
                 except Exception:
                     pass
-                self._manual_titan_until = time.monotonic() + _hold
+                self._manual_unit_until = time.monotonic() + _hold
             try:
-                from core.bt_suite_tab import load_bt_suite_prefs
-                if load_bt_suite_prefs().get("titan_chime_enabled", True):
-                    from core.titan_chimes import play_titan_chime
-                    play_titan_chime(ch.titan_id)
+                from core.suite_tab import load_suite_prefs
+                if load_suite_prefs().get("unit_chime_enabled", True):
+                    from core.unit_chimes import play_unit_chime
+                    play_unit_chime(ch.unit_id)
             except Exception:
                 pass
-            # Invalidate cached local TTS player so next fallback utterance uses the new Titan voice
+            # Invalidate cached local TTS player so next fallback utterance uses the new unit voice
             with self._local_tts_lock:
                 self._local_tts_player = None
             try:
-                from core.titan_voices import get_titan_voice
+                from core.unit_voices import get_unit_voice
                 _prev_voice = (
-                    getattr(getattr(self, "_titan_voice_profile", None), "gemini_voice", None)
+                    getattr(getattr(self, "_unit_voice_profile", None), "gemini_voice", None)
                     or getattr(self, "_last_live_voice_name", None)
                 )
-                _new_prof = get_titan_voice(ch.titan_id)
-                self._titan_voice_profile = _new_prof
+                _new_prof = get_unit_voice(ch.unit_id)
+                self._unit_voice_profile = _new_prof
                 # Reconnect Gemini Live whenever the live session's actual connected voice differs
                 _use_tv = True
                 try:
-                    from core.bt_suite_tab import load_bt_suite_prefs
-                    _use_tv = bool(load_bt_suite_prefs().get("titan_voice_identity", True))
+                    from core.suite_tab import load_suite_prefs
+                    _use_tv = bool(load_suite_prefs().get("unit_voice_identity", True))
                 except Exception:
                     pass
                 _connected_voice = getattr(self, "_connected_live_voice_name", None)
@@ -1330,21 +1330,21 @@ class BTLive:
                     self._resume_handle = None
                     self._last_live_voice_name = _new_prof.gemini_voice
                     if self.session is not None or self._reconnect_event is not None:
-                        self.request_reconnect(keep_context=False, reason=f"Titan voice: {ch.hud_name} ({_new_prof.gemini_voice})")
-                    logging.getLogger("bt7274.titan_modes").info(
-                        "Titan Gemini Live voice switched: %s -> %s (%s)",
+                        self.request_reconnect(keep_context=False, reason=f"unit voice: {ch.hud_name} ({_new_prof.gemini_voice})")
+                    logging.getLogger("hexvert.unit_modes").info(
+                        "unit Gemini Live voice switched: %s -> %s (%s)",
                         _connected_voice or _prev_voice, _new_prof.gemini_voice, ch.hud_name,
                     )
             except Exception:
                 pass
             try:
                 from core.trigger_engine import get_trigger_engine
-                get_trigger_engine().emit("titan_switch", ch.titan_id)
+                get_trigger_engine().emit("unit_switch", ch.unit_id)
             except Exception:
                 pass
-            logging.getLogger("bt7274.titan_modes").debug(
+            logging.getLogger("hexvert.unit_modes").debug(
                 "Backend switched to %s (%s, voice_rate=%.2f, manual=%s)",
-                ch.titan_id, ch.hud_name, ch.voice_rate, manual,
+                ch.unit_id, ch.hud_name, ch.voice_rate, manual,
             )
         except Exception:
             pass
@@ -1383,15 +1383,15 @@ class BTLive:
             loop.call_soon_threadsafe(ev.set)
 
     def _active_live_voice_name(self) -> str:
-        """Return active Titan's Gemini Live voice when Titan Voice Identity is enabled."""
+        """Return active unit's Gemini Live voice when unit Voice Identity is enabled."""
         chosen = ""
         try:
-            from core.bt_suite_tab import load_bt_suite_prefs
-            if load_bt_suite_prefs().get("titan_voice_identity", True):
-                from core.titan_modes import get_titan_manager
-                from core.titan_voices import get_titan_voice
-                prof = get_titan_voice(get_titan_manager().active_id)
-                self._titan_voice_profile = prof
+            from core.suite_tab import load_suite_prefs
+            if load_suite_prefs().get("unit_voice_identity", True):
+                from core.unit_modes import get_unit_manager
+                from core.unit_voices import get_unit_voice
+                prof = get_unit_voice(get_unit_manager().active_id)
+                self._unit_voice_profile = prof
                 chosen = prof.gemini_voice
         except Exception:
             pass
@@ -1442,7 +1442,7 @@ class BTLive:
         img_bytes = (payload or {}).get("image_bytes")
         img_mime = str((payload or {}).get("image_mime") or "image/jpeg")
         raw_src = str((payload or {}).get("source") or "screen").strip().lower()
-        img_source = "webcam" if raw_src in ("webcam", "show_bt", "camera") else "screen"
+        img_source = "webcam" if raw_src in ("webcam", "show_hexvert", "camera") else "screen"
 
         if not text and not img_bytes and not context_info:
             return
@@ -1480,26 +1480,26 @@ class BTLive:
                         self._speech_stack.enqueue_chapters(_q)
                         return
             except Exception as _ss_exc:
-                logging.getLogger("bt7274.speech_stack").debug("Presentation stack check skipped: %s", _ss_exc)
+                logging.getLogger("hexvert.speech_stack").debug("Presentation stack check skipped: %s", _ss_exc)
 
-        # Titanfall 2 Chassis Loadout Switch (voice or /titan <id>) — zero LLM round-trip
+        # Unit switch (voice or /unit <id>) — zero LLM round-trip
         if not img_bytes and not context_info:
             try:
-                from core.titan_modes import get_titan_manager, parse_titan_switch
-                _tid = parse_titan_switch(text)
+                from core.unit_modes import get_unit_manager, parse_unit_switch
+                _tid = parse_unit_switch(text)
                 if _tid is not None:
-                    _ch = get_titan_manager().switch(_tid, persist=True)
-                    self._on_titan_changed(_ch.titan_id, manual=True)
-                    if hasattr(self.ui, "apply_titan_theme"):
+                    _ch = get_unit_manager().switch(_tid, persist=True)
+                    self._on_unit_changed(_ch.unit_id, manual=True)
+                    if hasattr(self.ui, "apply_unit_theme"):
                         try:
-                            self.ui.apply_titan_theme(_ch.titan_id, notify=False)
+                            self.ui.apply_unit_theme(_ch.unit_id, notify=False)
                         except Exception:
                             pass
                     self.ui.write_log(f"{self._asst_name}: {_ch.switch_line}")
                     self._speak_router_tts(_ch.switch_line)
                     return
             except Exception as _tm_exc:
-                logging.getLogger("bt7274.titan_modes").debug("Titan switch skipped: %s", _tm_exc)
+                logging.getLogger("hexvert.unit_modes").debug("unit switch skipped: %s", _tm_exc)
 
         # Zero-token natural memory commands ("Remember that...", "Forget...", "Stop doing...", "What do you remember?")
         if not img_bytes and not context_info:
@@ -1517,7 +1517,7 @@ class BTLive:
         if not img_bytes and not context_info:
             try:
                 from actions.local_commands import handle_local_command
-                res = handle_local_command(text, ui=self.ui, bt=self)
+                res = handle_local_command(text, ui=self.ui, app=self)
                 if res:
                     spoken, log_msg = res
                     if log_msg:
@@ -1533,10 +1533,10 @@ class BTLive:
 
         low = (text or "").lower().strip()
         if not img_bytes and not context_info:
-            if low in ("wake up", "wake", "activate", "standby off", "wake bt", "wake up bt", "unpause", "resume"):
+            if low in ("wake up", "wake", "activate", "standby off", "wake hexvert", "wake up hexvert", "unpause", "resume"):
                 self.exit_sleep_mode(reason="typed command")
                 return
-            if low in ("go to sleep", "sleep", "enter standby", "standby", "standby mode", "go on standby", "turn on standby mode", "put bt on standby", "stand by", "power save", "sleep mode", "take a nap", "pause", "pause app", "pause the app"):
+            if low in ("go to sleep", "sleep", "enter standby", "standby", "standby mode", "go on standby", "turn on standby mode", "put hexvert on standby", "stand by", "power save", "sleep mode", "take a nap", "pause", "pause app", "pause the app"):
                 self.enter_sleep_mode(reason="typed command", from_voice_tool=False)
                 return
             if low in (
@@ -1564,31 +1564,31 @@ class BTLive:
                     state = self.ui.toggle_gestures()
                     self.ui.write_log(f"SYS: Webcam hand gestures {'enabled' if state else 'disabled'}.")
                 return
-            if low in ("show webcam", "show my video", "show camera feed", "webcam feed on", "turn on webcam feed", "pip on", "enable pip", "pilot feed on", "optic feed on"):
+            if low in ("show webcam", "show my video", "show camera feed", "webcam feed on", "turn on webcam feed", "pip on", "enable pip", "camera preview on"):
                 if hasattr(self.ui, "toggle_webcam_pip"):
                     st = self.ui.toggle_webcam_pip(True)
                     if st:
-                        self.speak("Gesture optic preview online, Pilot.")
+                        self.speak("Camera preview on.")
                     else:
-                        self.speak("Standalone pilot feed is disabled, Pilot. Enable gestures to view the hand tracking preview.")
+                        self.speak("Turn on gestures first. The preview shows what they see.")
                 return
-            if low in ("hide webcam", "hide my video", "hide camera feed", "webcam feed off", "turn off webcam feed", "pip off", "disable pip", "pilot feed off", "optic feed off"):
+            if low in ("hide webcam", "hide my video", "hide camera feed", "webcam feed off", "turn off webcam feed", "pip off", "disable pip", "camera preview off"):
                 if hasattr(self.ui, "toggle_webcam_pip"):
                     self.ui.toggle_webcam_pip(False)
-                    self.speak("Gesture optic preview hidden, Pilot.")
+                    self.speak("Camera preview hidden.")
                 return
             if low in ("toggle webcam", "toggle webcam feed", "toggle pip", "toggle video feed", "webcam pip"):
                 if hasattr(self.ui, "toggle_webcam_pip"):
                     st = self.ui.toggle_webcam_pip()
-                    self.speak(f"Gesture optic preview {'online' if st else 'offline'}, Pilot.")
+                    self.speak(f"Camera preview {'on' if st else 'off'}.")
                 return
 
         if self._sleep_mode:
-            self.ui.write_log("SYS: BT-7274 is in low-power standby. Type 'wake up' or click the core to wake.")
+            self.ui.write_log("SYS: Hexvert is in low-power standby. Type 'wake up' or click the core to wake.")
             return
 
         if self._wake_enabled and not self._awake:
-            self.ui.write_log("SYS: I'm asleep — say 'Hey BT' or tap the core first.")
+            self.ui.write_log(f"SYS: I'm asleep. Say '{wake_phrase()}' or tap the eye first.")
             return
 
         if any(p in low for p in ("close all news", "close news", "clear all news", "clear news", "dismiss news", "band karo news")):
@@ -1604,7 +1604,7 @@ class BTLive:
             ctx_parts = [f"[ACTIVE_WINDOW: {win_label}]"]
             if sel_txt:
                 ctx_parts.append(f"[SELECTED / CLIPBOARD TEXT]\n{sel_txt[:3500]}")
-            enriched_text = "\n".join(ctx_parts) + f"\n\n[PILOT REQUEST]\n{text}"
+            enriched_text = "\n".join(ctx_parts) + f"\n\n[OWNER REQUEST]\n{text}"
         else:
             # Intent-triggered lightweight [ACTIVE_WINDOW] + on-demand screenshot
             try:
@@ -1621,7 +1621,7 @@ class BTLive:
                         img_mime = _sc.image_mime
                         img_source = "screen"
             except Exception as _sc_exc:
-                logging.getLogger("bt7274.screen_context").debug("Context enrichment skipped: %s", _sc_exc)
+                logging.getLogger("hexvert.screen_context").debug("Context enrichment skipped: %s", _sc_exc)
 
         # On-demand fresh [GESTURE_STATE] bridge (only when updated < 1.0s ago; zero chat spam)
         try:
@@ -1635,7 +1635,7 @@ class BTLive:
         # Route to Gemini Live if active, else AIRouter streaming worker
         # Inject active presentation beat context + verified codebase self-knowledge
         # so pronouns ("that", "it") and library/architecture questions resolve accurately.
-        _comp_log = logging.getLogger("bt7274.comprehension")
+        _comp_log = logging.getLogger("hexvert.comprehension")
         _qa_ctx = ""
         try:
             if self._speech_stack is not None:
@@ -1695,7 +1695,7 @@ class BTLive:
             target=self._handle_router_request,
             args=(enriched_text, images, context_info, img_source),
             daemon=True,
-            name="bt-ai-router-turn",
+            name="hexvert-ai-router-turn",
         ).start()
 
     def _tail_active(self) -> bool:
@@ -1793,7 +1793,7 @@ class BTLive:
 
             # Vision / Text-Only Model Resilience (strictly decoupled webcam vs screen)
             pending_images = list(images) if images else None
-            is_webcam_src = str(image_source or "screen").strip().lower() in ("webcam", "show_bt", "camera")
+            is_webcam_src = str(image_source or "screen").strip().lower() in ("webcam", "show_hexvert", "camera")
             effective_text = text
             if pending_images and is_webcam_src and "[IMAGE SOURCE:" not in effective_text:
                 effective_text = f"[IMAGE SOURCE: WEBCAM]\n\n{effective_text}"
@@ -1806,7 +1806,7 @@ class BTLive:
                     )
                     if not model_supports_vision(provider, model):
                         if is_webcam_src:
-                            # One-off SHOW BT webcam snap: route to Gemini 3 Flash if configured (never OCR/screen fallback)
+                            # One-off SHOW Hexvert webcam snap: route to Gemini 3 Flash if configured (never OCR/screen fallback)
                             from memory.config_manager import DEFAULT_GEMINI_MODEL, get_gemini_key
                             g_key = get_gemini_key()
                             if g_key:
@@ -1840,22 +1840,22 @@ class BTLive:
                 except Exception as _v_exc:
                     print(f"[VisionGuard] Check skipped: {_v_exc}")
 
-            # Auto-switch Titan loadout for task specialty (respects user pref & manual override)
+            # Auto-switch unit mode for task specialty (respects user pref & manual override)
             try:
-                from core.bt_suite_tab import load_bt_suite_prefs
-                from core.titan_modes import get_titan_manager, recommend_titan_for_task
-                _jp = load_bt_suite_prefs()
-                _tm = get_titan_manager()
-                _manual_until = float(getattr(self, "_manual_titan_until", 0.0))
+                from core.suite_tab import load_suite_prefs
+                from core.unit_modes import get_unit_manager, recommend_unit_for_task
+                _jp = load_suite_prefs()
+                _tm = get_unit_manager()
+                _manual_until = float(getattr(self, "_manual_unit_until", 0.0))
                 _app_hint = str((context_info or {}).get("app_name") or "") if isinstance(context_info, dict) else ""
-                if bool(_jp.get("auto_switch_titan", True)) and time.monotonic() >= _manual_until:
-                    _rec_tid = recommend_titan_for_task(effective_text, active_app=_app_hint)
+                if bool(_jp.get("auto_switch_unit", True)) and time.monotonic() >= _manual_until:
+                    _rec_tid = recommend_unit_for_task(effective_text, active_app=_app_hint)
                     if _rec_tid and _rec_tid != _tm.active_id:
                         _new_ch = _tm.switch(_rec_tid, persist=True)
-                        self._on_titan_changed(_new_ch.titan_id, manual=False)
-                        if hasattr(self.ui, "apply_titan_theme"):
+                        self._on_unit_changed(_new_ch.unit_id, manual=False)
+                        if hasattr(self.ui, "apply_unit_theme"):
                             try:
-                                self.ui.apply_titan_theme(_new_ch.titan_id, notify=False)
+                                self.ui.apply_unit_theme(_new_ch.unit_id, notify=False)
                             except Exception:
                                 pass
                 else:
@@ -1947,10 +1947,10 @@ class BTLive:
                 print(f"[MemoryEngine] Recall fallback: {_mb_exc}")
             try:
                 from core.adaptive_memory import get_adaptive_memory
-                from core.titan_modes import get_titan_manager
+                from core.unit_modes import get_unit_manager
                 _am_q = get_adaptive_memory().build_prompt_block(
                     effective_text,
-                    titan_id=get_titan_manager().active_id,
+                    unit_id=get_unit_manager().active_id,
                     max_chars=900,
                     limit=8,
                 )
@@ -1959,13 +1959,13 @@ class BTLive:
             except Exception:
                 pass
 
-            # Silent live web search (automatically looks up latest textbooks/editions on Northstar / study turns)
+            # Silent live web search (automatically looks up latest textbooks/editions on Quill / study turns)
             try:
                 from core.search import silent_web_context
-                from core.titan_modes import get_titan_manager
+                from core.unit_modes import get_unit_manager
                 _web_ctx = silent_web_context(
                     effective_text,
-                    titan_id=get_titan_manager().active_id,
+                    unit_id=get_unit_manager().active_id,
                     max_results=4,
                     timeout_s=3.2,
                 )
@@ -1997,7 +1997,7 @@ class BTLive:
                         if not self._is_router_request_current(req_id):
                             break
                         if ev.type == "delta" and ev.text:
-                            self._asst_name = self._live_titan_name()
+                            self._asst_name = self._live_unit_name()
                             if not stream_started and hasattr(self.ui, "stream_log_start"):
                                 self.ui.stream_log_start(f"{self._asst_name}: ", stream_id=stream_sid)
                                 stream_started = True
@@ -2094,13 +2094,13 @@ class BTLive:
                     "content": (
                         "[TOOL EXECUTION RESULTS]\n"
                         + "\n".join(tool_lines)
-                        + "\nAnswer the Pilot concisely based on these results."
+                        + "\nAnswer the user concisely based on these results."
                     ),
                 })
                 if captured_images:
                     pending_images = captured_images
             else:
-                final_text = final_text or "Completed requested actions, Pilot."
+                final_text = final_text or "Completed requested actions."
 
             if final_text:
                 if not locals().get("stream_started"):
@@ -2118,9 +2118,9 @@ class BTLive:
                         pass
                 try:
                     from core.adaptive_memory import get_adaptive_memory
-                    from core.titan_modes import get_titan_manager
+                    from core.unit_modes import get_unit_manager
                     get_adaptive_memory().extract_and_upsert_turn_async(
-                        text, final_text, titan_id=get_titan_manager().active_id
+                        text, final_text, unit_id=get_unit_manager().active_id
                     )
                 except Exception:
                     pass
@@ -2128,11 +2128,11 @@ class BTLive:
                 self._health.set_status("ai_backend", "online", f"{ai_cfg['provider']} ({ai_cfg['model']})")
                 try:
                     from core.trace_telemetry import get_trace_telemetry
-                    from core.titan_modes import get_titan_manager
+                    from core.unit_modes import get_unit_manager
                     get_trace_telemetry().record(
                         "turn",
                         "router_reply",
-                        titan_id=get_titan_manager().active_id,
+                        unit_id=get_unit_manager().active_id,
                         model=str(ai_cfg.get("model") or ""),
                         tokens_est=max(1, (len(text) + len(final_text)) // 4),
                         ok=True,
@@ -2165,7 +2165,7 @@ class BTLive:
                 except Exception:
                     break
             if drained:
-                logging.getLogger("bt7274.speech_stack").debug(
+                logging.getLogger("hexvert.speech_stack").debug(
                     "Interrupted — %d audio chunks discarded", drained
                 )
         self._sync_speaking_flag(False)
@@ -2179,7 +2179,7 @@ class BTLive:
             self._turn_done_event.clear()
 
     def interrupt(self) -> None:
-        """Stop BT-7274 mid-speech: drain queued audio, preserve remaining beats."""
+        """Stop Hexvert mid-speech: drain queued audio, preserve remaining beats."""
         stack = getattr(self, "_speech_stack", None)
         if stack is not None:
             stack.interrupt(reason="manual_interrupt")
@@ -2207,7 +2207,7 @@ class BTLive:
         self._speak_router_tts(text)
 
     def _say_line(self, text: str) -> None:
-        """Have BT say exactly this, in the chat and aloud."""
+        """Have Hexvert say exactly this, in the chat and aloud."""
         if self._loop and self.session:
             self.speak(f"[SAY THIS TO THE USER, WORD FOR WORD, AND NOTHING ELSE] {text}")
         else:
@@ -2244,15 +2244,15 @@ class BTLive:
     def _build_system_instruction(self, for_live: bool = True) -> tuple[str, list]:
         from datetime import datetime
 
-        # Load customization from config + active Titan identity + Adaptive Memory address
-        _active_titan_id = "vanguard"
+        # Load customization from config + active unit identity + Adaptive Memory address
+        _active_unit_id = "hexvert"
         try:
-            from core.titan_modes import get_titan_manager
-            _active_ch = get_titan_manager().active
-            _active_titan_id = _active_ch.titan_id
+            from core.unit_modes import get_unit_manager
+            _active_ch = get_unit_manager().active
+            _active_unit_id = _active_ch.unit_id
             self._asst_name = _active_ch.hud_name
         except Exception:
-            self._asst_name = "BT-7274"
+            self._asst_name = "Hexvert"
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
             _user_name = (_cfg.get("user_name") or "").strip()
@@ -2265,7 +2265,7 @@ class BTLive:
                 from core.adaptive_memory import get_adaptive_memory
                 _user_name = get_adaptive_memory().get_preferred_address()
             except Exception:
-                _user_name = "Pilot"
+                _user_name = "Operator"
 
         memory     = load_memory()
         mem_str    = format_memory_for_prompt(memory)
@@ -2281,13 +2281,13 @@ class BTLive:
 
         _addr = (f"ADDRESS: Always call the user '{_user_name}' (never call them 'helper')."
                  if _user_name
-                 else "ADDRESS: Always call the user 'Pilot' (never call them 'helper').")
+                 else "ADDRESS: Always call the user 'Operator' (never call them 'helper').")
         identity_ctx = (
             f"[IDENTITY]\n"
             f"Your name is {self._asst_name}. "
             f"Always refer to yourself as {self._asst_name}.\n"
             f"{_addr}\n"
-            "CREATOR: This app (BT-7274) was created by helperXpl "
+            "CREATOR: This app (Hexvert) was created by helperXpl "
             "(when speaking aloud, pronounce it as \"helper X P L\" — each letter X, P, L separately). "
             "Only share the creator's real name (Dhruv Singh Atwal) if a person specifically asks for it.\n\n"
         )
@@ -2360,18 +2360,18 @@ class BTLive:
             except Exception:
                 pass
 
-        # Active Titan loadout specialist behavior (all 8 keep core safety & full tools)
+        # Active unit mode specialist behavior (all 8 keep core safety & full tools)
         try:
-            from core.titan_modes import get_titan_manager
-            parts.append(get_titan_manager().build_prompt_addon())
+            from core.unit_modes import get_unit_manager
+            parts.append(get_unit_manager().build_prompt_addon())
         except Exception:
             pass
 
-        # Hybrid-salience Adaptive Memory block (token-budgeted, Titan-scope boosted)
+        # Hybrid-salience Adaptive Memory block (token-budgeted, unit-scope boosted)
         try:
             from core.adaptive_memory import get_adaptive_memory
             _am_block = get_adaptive_memory().build_prompt_block(
-                "", titan_id=_active_titan_id, max_chars=900, limit=6
+                "", unit_id=_active_unit_id, max_chars=900, limit=6
             )
             if _am_block:
                 parts.append(_am_block)
@@ -2401,7 +2401,7 @@ class BTLive:
                 handle=self._resume_handle
             ),
             # Sliding-window compression: session never dies from a full context
-            # window — BT-7274 can stay in one conversation for hours
+            # window — Hexvert can stay in one conversation for hours
             context_window_compression=types.ContextWindowCompressionConfig(
                 sliding_window=types.SlidingWindow(),
             ),
@@ -2414,7 +2414,7 @@ class BTLive:
             ),
         )
         if self._enhanced_live:
-            # Proactive audio: BT-7274 stays silent when speech isn't addressed
+            # Proactive audio: Hexvert stays silent when speech isn't addressed
             # to it (background chatter, talking to someone else in the room).
             # (Affective dialog was dropped: gemini-3.1-flash-live does not
             #  support it, and it never reliably detected tone in practice.
@@ -2522,13 +2522,13 @@ class BTLive:
                 )
                 return True
             except Exception as exc:
-                logging.getLogger("bt7274.proactive").debug("Live proactive inject failed: %s", exc)
+                logging.getLogger("hexvert.proactive").debug("Live proactive inject failed: %s", exc)
         # Fallback: existing router TTS helper (never overlaps active reply)
         try:
             self._speak_router_tts(event.fallback_text)
             return True
         except Exception as exc:
-            logging.getLogger("bt7274.proactive").debug("TTS proactive fallback failed: %s", exc)
+            logging.getLogger("hexvert.proactive").debug("TTS proactive fallback failed: %s", exc)
             return False
 
     def _execute_tool_sync(self, name: str, args: dict, *, _already_guarded: bool = False,
@@ -2593,14 +2593,14 @@ class BTLive:
                 self.ui.close_all_news()
                 return "News command executed."
 
-            if name == "shutdown_bt":
+            if name == "shutdown_app":
                 self.ui.write_log("SYS: Shutdown initiated.")
                 def _bg_exit():
                     time.sleep(2.0)
                     import os as _os
                     _os._exit(0)
                 threading.Thread(target=_bg_exit, daemon=True).start()
-                return "Shutdown initiated. Goodbye, Pilot."
+                return "Shutdown initiated. Goodbye."
 
             # Risky calls stop here until the user presses CONFIRM on the HUD.
             if not _confirmed:
@@ -2649,7 +2649,7 @@ class BTLive:
         name = fc.name
         args = dict(fc.args or {})
 
-        print(f"[BT-7274] 🔧 {name}  {args}")
+        print(f"[Hexvert] 🔧 {name}  {args}")
         self.ui.set_state("THINKING")
 
 
@@ -2713,7 +2713,7 @@ class BTLive:
                         f"in it."
                     )
 
-            elif name in ("shutdown_bt",):
+            elif name in ("shutdown_app",):
                 self.ui.write_log("SYS: Shutdown initiated.")
                 async def _do_shutdown():
                     try:
@@ -2729,11 +2729,11 @@ class BTLive:
                             await asyncio.sleep(0.1)
                         await asyncio.sleep(1.5)
                     finally:
-                        _bt_clean_exit()
+                        _hexvert_clean_exit()
                         import os as _os
                         _os._exit(0)
                 asyncio.create_task(_do_shutdown())
-                result = "Shutdown initiated. Goodbye, Pilot."
+                result = "Shutdown initiated. Goodbye."
 
             else:
                 result = await loop.run_in_executor(
@@ -2748,7 +2748,7 @@ class BTLive:
         if not self.ui.muted and not self._sleep_mode:
             self.ui.set_state("LISTENING")
 
-        print(f"[BT-7274] 📤 {name} → {str(result)[:80]}")
+        print(f"[Hexvert] 📤 {name} → {str(result)[:80]}")
 
         # A tool that declared itself NON_BLOCKING also says when its answer may
         # re-enter the conversation. Without this the model finishes whatever it
@@ -2781,7 +2781,7 @@ class BTLive:
             )
 
     async def _listen_audio(self):
-        print("[BT-7274] 🎤 Mic started")
+        print("[Hexvert] 🎤 Mic started")
         loop = asyncio.get_event_loop()
 
         def _queue(data: bytes) -> None:
@@ -2802,7 +2802,7 @@ class BTLive:
 
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
-            # streamed, so BT-7274 can't respond to speech not addressed to it and
+            # streamed, so Hexvert can't respond to speech not addressed to it and
             # nothing leaves the machine). Frames are instead handed to the local
             # detector, which runs its model in ITS OWN thread — the cost here is
             # only a queue push, so the audio path is never slowed. When wake word
@@ -2813,18 +2813,18 @@ class BTLive:
                     det.feed(indata)
                 return
             with self._speaking_lock:
-                bt_speaking = self._is_speaking
+                hexvert_speaking = self._is_speaking
 
             # ── Barge-in ─────────────────────────────────────────────────────
-            # Nothing is streamed while BT-7274 talks. With "interrupt by
+            # Nothing is streamed while Hexvert talks. With "interrupt by
             # talking" on, the blocks are judged here, on this machine, and a
             # clear voice over ours stops the answer. A closed microphone
             # (muted, push-to-talk, phone) stays closed.
-            if bt_speaking:
+            if hexvert_speaking:
                 if (barge_in.enabled() and not self.ui.muted and not self._phone_active
                         and not self._ptt_enabled
                         and self._barge.feed(indata, SEND_SAMPLE_RATE, _pcm_level(indata))):
-                    threading.Thread(target=self.interrupt, daemon=True, name="bt-barge-in").start()
+                    threading.Thread(target=self.interrupt, daemon=True, name="hexvert-barge-in").start()
                 return
             said = self._barge.take()
             if said and not self.ui.muted and not self._phone_active and not self._ptt_enabled:
@@ -2899,7 +2899,7 @@ class BTLive:
             _mic_name = get_input_device()
             _mic_dev  = audio_devices.resolve(_mic_name, "input")
             if _mic_dev is not None:
-                print(f"[BT-7274] 🎤 Input device: {_mic_name}")
+                print(f"[Hexvert] 🎤 Input device: {_mic_name}")
             try:
                 _mic_stream = _open_mic(_mic_dev)
             except Exception as _e:
@@ -2909,14 +2909,14 @@ class BTLive:
                 # mean the assistant cannot hear at all.
                 if _mic_dev is None:
                     raise
-                print(f"[BT-7274] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
+                print(f"[Hexvert] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
                 self.ui.write_log(
                     f"SYS: Microphone '{_mic_name}' unavailable — using system default."
                 )
                 _mic_stream = _open_mic(None)
 
             with _mic_stream:
-                print("[BT-7274] 🎤 Mic stream open")
+                print("[Hexvert] 🎤 Mic stream open")
                 while True:
                     await asyncio.sleep(0.1)
         except asyncio.CancelledError:
@@ -2962,7 +2962,7 @@ class BTLive:
         )
 
         if self._vision_cam_active:
-            # Camera: stay busy until BT-7274 has finished speaking the answer,
+            # Camera: stay busy until Hexvert has finished speaking the answer,
             # then close the preview.
             self._vision_cam_active    = False
             self._vision_close_pending = True
@@ -2971,7 +2971,7 @@ class BTLive:
         return True
 
     async def _receive_audio(self):
-        print("[BT-7274] 👂 Recv started")
+        print("[Hexvert] 👂 Recv started")
         out_buf, in_buf = [], []
 
         try:
@@ -2988,7 +2988,7 @@ class BTLive:
                     if _sru is not None:
                         if getattr(_sru, "resumable", False) and getattr(_sru, "new_handle", None):
                             if self._resume_handle is None:
-                                print("[BT-7274] 🔗 Session resumption armed")
+                                print("[Hexvert] 🔗 Session resumption armed")
                             self._resume_handle = _sru.new_handle
 
                     if response.data:
@@ -3079,7 +3079,7 @@ class BTLive:
 
                             full_out = " ".join(out_buf).strip()
                             if full_in:
-                                logging.getLogger("bt7274.comprehension").debug(
+                                logging.getLogger("hexvert.comprehension").debug(
                                     "STT final transcript=%r chapter=%r",
                                     full_in,
                                     getattr(self._speech_stack, "active_chapter_label", "") if self._speech_stack else "",
@@ -3092,7 +3092,7 @@ class BTLive:
                                     full_out = ""
                             if full_out:
                                 self._last_out_logged = full_out
-                                self._asst_name = self._live_titan_name()
+                                self._asst_name = self._live_unit_name()
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
                                 from memory.config_manager import get_tts_engine
@@ -3114,7 +3114,7 @@ class BTLive:
                     if response.tool_call:
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
-                            print(f"[BT-7274] 📞 {fc.name}")
+                            print(f"[Hexvert] 📞 {fc.name}")
                             fr = await self._execute_tool(fc)
                             fn_responses.append(fr)
                         self._live_turn_over = False
@@ -3123,7 +3123,7 @@ class BTLive:
                         )
                         await self._flush_pending_vision()
         except Exception as e:
-            print(f"[BT-7274] ❌ Recv: {e}")
+            print(f"[Hexvert] ❌ Recv: {e}")
             traceback.print_exc()
             raise
 
@@ -3133,12 +3133,12 @@ class BTLive:
             while True:
                 await self.audio_in_queue.get()
 
-        print("[BT-7274] 🔊 Play started")
+        print("[Hexvert] 🔊 Play started")
 
         _spk_name = get_output_device()
         _spk_dev  = audio_devices.resolve(_spk_name, "output")
         if _spk_dev is not None:
-            print(f"[BT-7274] 🔊 Output device: {_spk_name}")
+            print(f"[Hexvert] 🔊 Output device: {_spk_name}")
 
         def _open_spk(dev):
             st = sd.RawOutputStream(
@@ -3159,7 +3159,7 @@ class BTLive:
             # cost the user their voice. Fall back to the default and say so.
             if _spk_dev is None:
                 raise
-            print(f"[BT-7274] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
+            print(f"[Hexvert] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
             self.ui.write_log(f"SYS: Speaker '{_spk_name}' unavailable — using system default.")
             stream = _open_spk(None)
 
@@ -3171,7 +3171,7 @@ class BTLive:
             lat = float(getattr(stream, "latency", 0.0) or 0.0)
             if 0.0 < lat < 1.0:
                 self._out_latency = lat
-            print(f"[BT-7274] 🔊 Output latency {self._out_latency*1000:.0f} ms "
+            print(f"[Hexvert] 🔊 Output latency {self._out_latency*1000:.0f} ms "
                   f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
         except Exception:
             pass
@@ -3205,7 +3205,7 @@ class BTLive:
                     except asyncio.QueueEmpty:
                         break
 
-                # Drive the HUD waveform and the avatar's mouth from BT-7274's
+                # Drive the HUD waveform and the avatar's mouth from Hexvert's
                 # own voice. The batch is up to 200 ms long, so we hand over a
                 # *schedule* of 20 ms viseme frames instead of a single averaged
                 # level and let the HUD play it out in step with the audio.
@@ -3260,7 +3260,7 @@ class BTLive:
                 except (RuntimeError, asyncio.CancelledError):
                     break   # executor shutting down — exit cleanly
         except Exception as e:
-            print(f"[BT-7274] ❌ Play: {e}")
+            print(f"[Hexvert] ❌ Play: {e}")
             raise
         finally:
             self.set_speaking(False)
@@ -3332,7 +3332,7 @@ class BTLive:
             turns={"role": "user", "parts": [{"text": p1}]},
             turn_complete=True,
         )
-        print("[BT-7274] Briefing phase 1 (greeting) sent.")
+        print("[Hexvert] Briefing phase 1 (greeting) sent.")
 
         # ── Phase 2: fire as soon as Phase 1 audio is done ───────────────────
         async def _deliver_news():
@@ -3395,10 +3395,10 @@ class BTLive:
                     turns={"role": "user", "parts": [{"text": p2}]},
                     turn_complete=True,
                 )
-                print("[BT-7274] Briefing phase 2 (news) sent.")
+                print("[Hexvert] Briefing phase 2 (news) sent.")
             except Exception as e:
                 print(f"[Briefing] Phase 2 error: {e}")
-                print(f"[BT-7274] Briefing phase 2 failed: {e}")
+                print(f"[Hexvert] Briefing phase 2 failed: {e}")
                 self.ui.write_log("SYS: Could not fetch the news for the briefing.")
 
         asyncio.create_task(_deliver_news())
@@ -3466,7 +3466,7 @@ class BTLive:
         await asyncio.sleep(300)          # wait 5 min after startup before first check
         while True:
             if not self._sleep_mode and self.session and self._awake and not self._protocols.is_dnd_active():
-                # Don't interrupt if user spoke recently or BT-7274 is mid-sentence
+                # Don't interrupt if user spoke recently or Hexvert is mid-sentence
                 with self._speaking_lock:
                     speaking = self._is_speaking
                 recent_speech = (time.monotonic() - self._last_user_speech) < 30
@@ -3486,7 +3486,7 @@ class BTLive:
                                 turns={"role": "user", "parts": [{"text": msg}]},
                                 turn_complete=True,
                             )
-                            print("[BT-7274] Monitor alert sent.")
+                            print("[Hexvert] Monitor alert sent.")
                             await asyncio.sleep(6)   # gap between consecutive alerts
                     except Exception as e:
                         print(f"[Monitor] ⚠️ Background check error: {e}")
@@ -3534,7 +3534,7 @@ class BTLive:
                     turns={"role": "user", "parts": [{"text": prompt}]},
                     turn_complete=True,
                 )
-                print("[BT-7274] Proactive check-in.")
+                print("[Hexvert] Proactive check-in.")
             except Exception as e:
                 print(f"[Proactive] ⚠️ {e}")
 
@@ -3592,15 +3592,15 @@ class BTLive:
 
         try:
             from core import notif_watch
-            from core.bt_suite_tab import load_bt_suite_prefs
+            from core.suite_tab import load_suite_prefs
             from core.tasks.todo_store import get_todo_store
             _todo = get_todo_store()
             _todo._on_remind_fn = self._on_task_due
             _todo.start(poll_s=10.0)
-            if load_bt_suite_prefs().get("collect_notifications"):
+            if load_suite_prefs().get("collect_notifications"):
                 notif_watch.set_enabled(True)
         except Exception as exc:
-            logging.getLogger("bt7274.main").warning("Reminders not started: %s", exc)
+            logging.getLogger("hexvert.main").warning("Reminders not started: %s", exc)
 
         try:
             self._protocols.start()
@@ -3625,7 +3625,7 @@ class BTLive:
                 continue
 
             try:
-                print("[BT-7274] Connecting...")
+                print("[Hexvert] Connecting...")
                 self.ui.set_state("THINKING")
                 self._router_active = False
                 _resumed_with = self._resume_handle is not None
@@ -3660,11 +3660,11 @@ class BTLive:
                     self._live_turn_over       = True
 
                     try:
-                        from core.titan_modes import get_titan_manager
-                        _conn_titan = get_titan_manager().active.hud_name
+                        from core.unit_modes import get_unit_manager
+                        _conn_unit = get_unit_manager().active.hud_name
                     except Exception:
-                        _conn_titan = "BT-7274"
-                    print(f"[BT-7274] Connected ({_conn_titan} / voice={getattr(self, '_connected_live_voice_name', '')}).")
+                        _conn_unit = "Hexvert"
+                    print(f"[Hexvert] Connected ({_conn_unit} / voice={getattr(self, '_connected_live_voice_name', '')}).")
                     self._health.set_status("ai_backend", "online", "Gemini Live Voice")
                     if _resumed_with:
                         # Say it plainly: the difference between "it reconnected"
@@ -3673,24 +3673,24 @@ class BTLive:
                         self.ui.write_log("SYS: Reconnected — conversation restored.")
 
                     # Wake word: if enabled, come up ASLEEP (mic gated, silent)
-                    # until the user says "Hey BT" or taps wake in the UI.
+                    # until the user says the wake phrase or taps wake in the UI.
                     if self._wake_enabled:
                         self._ensure_wake_detector()
                         self._awake = False
                         self.ui.set_state("SLEEPING")
                         if not emit_startup_banner(self.ui):
-                            logging.getLogger("bt7274.session").debug(
+                            logging.getLogger("hexvert.session").debug(
                                 "Gemini Live session ready (standby/wake-word mode active)."
                             )
                     else:
                         self._awake = True
                         self.ui.set_state("LISTENING")
                         if not emit_startup_banner(self.ui):
-                            logging.getLogger("bt7274.session").debug(
+                            logging.getLogger("hexvert.session").debug(
                                 "Gemini Live session ready (listening)."
                             )
 
-                    # If the Titan/voice changed while we were connecting, do NOT swallow it — reconnect right away
+                    # If the unit/voice changed while we were connecting, do NOT swallow it — reconnect right away
                     if getattr(self, "_connected_live_voice_name", None) != self._active_live_voice_name():
                         self._resume_handle = None
                         self._reconnect_keep = False
@@ -3727,7 +3727,7 @@ class BTLive:
                 # Voluntary reconnect (voice change) — not an error. Rebuild the
                 # session immediately with no backoff and no scary logs.
                 if _is_reconnect_signal(e):
-                    print("[BT-7274] Voluntary reconnect requested.")
+                    print("[Hexvert] Voluntary reconnect requested.")
                     if not _keep_context_of(e):
                         # A deliberate clean slate (voice change) — drop the
                         # handle so the next connect really does start empty.
@@ -3751,14 +3751,14 @@ class BTLive:
                     or "internal error" in str(e).lower()
                     or "aborted" in str(e).lower()
                 ):
-                    print("[BT-7274] 🔗 Resumption handle rejected or session poisoned — starting a fresh session")
+                    print("[Hexvert] 🔗 Resumption handle rejected or session poisoned — starting a fresh session")
                     self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
                     self._resume_handle = None
                     self._conn_backoff = 0
                     continue
 
                 err_str = str(e)
-                print(f"[BT-7274] Error ({type(e).__name__}): {e}")
+                print(f"[Hexvert] Error ({type(e).__name__}): {e}")
                 traceback.print_exc()
 
                 # Turn-taking / media / thinking knobs rejected by the server
@@ -3774,7 +3774,7 @@ class BTLive:
                     or "thinking" in err_str.lower()
                 ):
                     self._tuned_live = False
-                    print("[BT-7274] Live tuning rejected — reconnecting without it.")
+                    print("[Hexvert] Live tuning rejected — reconnecting without it.")
                     continue
 
                 # Step down AudioTranscriptionConfig if the Live model rejects
@@ -3843,7 +3843,7 @@ class BTLive:
                     self.ui.prompt_reconfig()
                     while not self.ui._win._ready:
                         await asyncio.sleep(1)
-                    print("[BT-7274] New API key saved — reconnecting...")
+                    print("[Hexvert] New API key saved — reconnecting...")
                     self._live_fallback_active = False
                     self._conn_backoff = 3
                     continue
@@ -3873,7 +3873,7 @@ class BTLive:
                 self.ui.set_state("CONNECTING")
 
             delay = getattr(self, "_conn_backoff", 3)
-            print(f"[BT-7274] Reconnecting in {delay}s...")
+            print(f"[Hexvert] Reconnecting in {delay}s...")
             await asyncio.sleep(delay)
 
     async def _run_router_session(self, ai_cfg: dict) -> None:
@@ -3917,7 +3917,7 @@ _startup_banner_emitted = False
 
 
 def emit_startup_banner(ui, message: str = "") -> bool:
-    """Emit the cold-boot neural link banner strictly once per process lifetime."""
+    """Write the ready line strictly once per process lifetime."""
     global _startup_banner_emitted
     with _STARTUP_BANNER_LOCK:
         if _startup_banner_emitted:
@@ -3925,10 +3925,10 @@ def emit_startup_banner(ui, message: str = "") -> bool:
         _startup_banner_emitted = True
     if not message:
         try:
-            from core.titan_modes import get_titan_manager
-            message = get_titan_manager().active.boot_line
+            from core.unit_modes import get_unit_manager
+            message = get_unit_manager().active.boot_line
         except Exception:
-            message = "SYS: BT-7274 NEURAL LINK ESTABLISHED."
+            message = "SYS: HEXVERT IS READY."
     try:
         ui.write_log(message)
     except Exception:
@@ -3943,7 +3943,7 @@ def _reset_startup_banner_for_tests() -> None:
 
 
 # Backward-compatible alias
-BTApp = BTLive  # Live controller alias
+HexvertApp = HexvertLive  # Live controller alias
 
 def main():
     if "--copilot-trigger" in sys.argv:
@@ -3955,7 +3955,7 @@ def main():
             print(f"[{res.kind}] {res.response}")
             try:
                 from core.platform_adapter import send_notification
-                send_notification(f"BT-7274 Copilot ({res.kind})", res.response[:180])
+                send_notification(f"Hexvert Copilot ({res.kind})", res.response[:180])
             except Exception:
                 pass
             return
@@ -3970,14 +3970,14 @@ def main():
         return
 
     if "--point-to-ask-debug" in sys.argv:
-        print("[P2A] Debug mode enabled — launching BT-7274 with live gesture diagnostics.", flush=True)
+        print("[P2A] Debug mode enabled — launching Hexvert with live gesture diagnostics.", flush=True)
 
     if "--skills-debug" in sys.argv:
         print("[SKILLS] Debug mode enabled — printing routing traces per turn.", flush=True)
 
     ensure_user_config_initialized()
     check_optional_integrations()
-    ui = BTUI("face.png", splash=_SPLASH)
+    ui = HexvertUI("face.png", splash=_SPLASH)
 
     def _look_for_update():
         from core.version import newer_release
@@ -3987,13 +3987,13 @@ def main():
         if news:
             ui.show_update(*news)
 
-    threading.Thread(target=_look_for_update, daemon=True, name="bt-update-check").start()
+    threading.Thread(target=_look_for_update, daemon=True, name="hexvert-update-check").start()
 
     def runner():
         ui.wait_for_api_key()
-        bt = BTLive(ui)
+        app = HexvertLive(ui)
         try:
-            asyncio.run(bt.run())
+            asyncio.run(app.run())
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
 
@@ -4001,7 +4001,7 @@ def main():
     try:
         ui.root.mainloop()
     finally:
-        _bt_clean_exit()
+        _hexvert_clean_exit()
         import os as _os
         _os._exit(0)
 

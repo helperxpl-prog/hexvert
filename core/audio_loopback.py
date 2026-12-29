@@ -16,7 +16,7 @@ import sys
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-log = logging.getLogger("bt7274.audio_loopback")
+log = logging.getLogger("hexvert.audio_loopback")
 
 
 @dataclass(frozen=True)

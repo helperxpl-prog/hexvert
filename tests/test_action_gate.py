@@ -21,7 +21,7 @@ class ReadOnlyClassifierTests(unittest.TestCase):
             "journalctl --vacuum-size=1M", "journalctl --rotate", "find . -fprintf out x",
             "find . -delete", "sed -n '1w out' in", "rg --pre ./x foo", "ss -K dst 1.2.3.4",
             "systemctl --user stop status", "brew services stop x",
-            "cat ~/.config/bt-7274/api_keys.json", "cat ~/.ssh/id_ed25519", "cat /proc/self/environ",
+            "cat ~/.config/hexvert/api_keys.json", "cat ~/.ssh/id_ed25519", "cat /proc/self/environ",
             "printenv", "printenv GEMINI_API_KEY",
         ):
             self.assertFalse(classify_command(cmd).readonly_safe, cmd)

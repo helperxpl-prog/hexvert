@@ -1,4 +1,4 @@
-"""Cross-platform, non-blocking OS media player controller for BT-7274.
+"""Cross-platform, non-blocking OS media player controller for Hexvert.
 
 Public API (identical on Linux, Windows, and macOS):
     - MediaState dataclass
@@ -259,7 +259,7 @@ class _ArtworkCache:
                 try:
                     req = urllib.request.Request(
                         art_url,
-                        headers={"User-Agent": "BT-7274-MediaPlayer/1.0"},
+                        headers={"User-Agent": "Hexvert-MediaPlayer/1.0"},
                     )
                     with urllib.request.urlopen(req, timeout=_ART_TIMEOUT) as resp:
                         data = resp.read(_ART_MAX_BYTES + 1)
@@ -280,7 +280,7 @@ class _ArtworkCache:
                     with self._lock:
                         self._inflight.discard(art_url)
 
-            threading.Thread(target=_fetch, name="bt-art-fetch", daemon=True).start()
+            threading.Thread(target=_fetch, name="hexvert-art-fetch", daemon=True).start()
         return None
 
 
@@ -871,7 +871,7 @@ class _WindowsSMTCBackend:
                 except Exception:
                     pass
 
-        t = threading.Thread(target=_runner, name="bt-smtc-async", daemon=True)
+        t = threading.Thread(target=_runner, name="hexvert-smtc-async", daemon=True)
         t.start()
         t.join(timeout=timeout + 0.5)
         if "value" in result:

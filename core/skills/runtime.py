@@ -11,7 +11,7 @@ from core.skills.models import SkillPackage, SkillRuntimeContext
 from core.skills.registry import SkillRegistry, get_default_registry
 from core.skills.router import MAX_STACKED_SKILLS, route_skills
 
-log = logging.getLogger("bt7274.skills.runtime")
+log = logging.getLogger("hexvert.skills.runtime")
 
 ALWAYS_SAFE_CORE_TOOLS: frozenset[str] = frozenset(
     {
@@ -42,7 +42,7 @@ def build_active_instructions(active_skills: Iterable[SkillPackage]) -> str:
             continue
         header = f"[ACTIVE SKILL: {skill.metadata.display_name} ({skill.name}) v{skill.metadata.version}]"
         if skill.metadata.requires_confirm:
-            header += "\n[CONFIRMATION REQUIRED: Ask the Pilot to confirm before executing mutating tool calls.]"
+            header += "\n[CONFIRMATION REQUIRED: Ask the user to confirm before executing mutating tool calls.]"
         blocks.append(f"{header}\n{body}")
     return "\n\n".join(blocks)
 

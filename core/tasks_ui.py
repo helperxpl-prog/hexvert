@@ -1,7 +1,7 @@
 """
 core/tasks_ui.py — Collapsible Tasks Drawer & Reminder Banner (PyQt6).
 
-Uses active Titan semantic palette tokens from `core.titan_modes`.
+Uses active unit semantic palette tokens from `core.unit_modes`.
 Headless/import-safe when PyQt6 is unavailable.
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from core.tasks.todo_store import TaskItem, TodoStore, cycle_priority, get_todo_store
-from core.titan_modes import get_titan_manager
+from core.unit_modes import get_unit_manager
 
 try:
     from PyQt6.QtCore import Qt, pyqtSignal
@@ -139,7 +139,7 @@ if _QT_OK:
             self.refresh()
 
         def apply_theme(self) -> None:
-            pal = get_titan_manager().active.palette
+            pal = get_unit_manager().active.palette
             self.setStyleSheet(
                 f"QWidget {{ background: {pal.bg}; color: {pal.text}; border: 1px solid {pal.border}; }}"
                 f"QLineEdit {{ background: {pal.surface}; color: {pal.text}; border: 1px solid {pal.border}; padding: 3px 6px; border-radius: 4px; }}"
@@ -176,7 +176,7 @@ if _QT_OK:
 
         def showEvent(self, event) -> None:     # noqa: N802
             super().showEvent(event)
-            self.refresh()      # BT may have changed the list meanwhile
+            self.refresh()      # Hexvert may have changed the list meanwhile
 
         def _clear_done(self) -> None:
             self._store.clear_completed()

@@ -114,7 +114,7 @@ class MissionControl:
                 "active": asdict(mission),
                 "recent": [asdict(m) for m in self._recent[-10:]],
             }
-            fd, tmp_name = tempfile.mkstemp(prefix=".bt_mc_", dir=str(self.checkpoint_path.parent))
+            fd, tmp_name = tempfile.mkstemp(prefix=".hexvert_mc_", dir=str(self.checkpoint_path.parent))
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     json.dump(data, fh, indent=2, ensure_ascii=False)
@@ -218,7 +218,7 @@ class MissionControl:
             self._save_checkpoint(mission)
             self._emit_update(mission, "completed")
 
-        t = threading.Thread(target=_runner, name=f"bt-mission-{mid}", daemon=True)
+        t = threading.Thread(target=_runner, name=f"hexvert-mission-{mid}", daemon=True)
         self._worker = t
         t.start()
         return mission

@@ -86,7 +86,7 @@ class TestScrollDownGesture(unittest.TestCase):
         with mock.patch("core.gesture_tracker.sys.platform", "linux"), mock.patch(
             "core.gesture_tracker.subprocess.run",
             return_value=SimpleNamespace(returncode=0, stderr=b""),
-        ) as mock_run, self.assertLogs("bt7274.gestures", level=logging.DEBUG) as cm:
+        ) as mock_run, self.assertLogs("hexvert.gestures", level=logging.DEBUG) as cm:
             tracker._send_scroll(-1)
 
         mock_run.assert_called_once()
@@ -116,7 +116,7 @@ class TestScrollDownGesture(unittest.TestCase):
                 pts[tip] = SimpleNamespace(x=x, y=0.72, z=0.0)
             return pts
 
-        with self.assertLogs("bt7274.gestures", level=logging.DEBUG) as cm:
+        with self.assertLogs("hexvert.gestures", level=logging.DEBUG) as cm:
             tracker._process_hand_landmarks(_peace(0.30), 640, 640)
             tracker._last_scroll_time = 0.0
             tracker._process_hand_landmarks(_peace(0.36), 640, 640)  # dy = +0.06 > 0.010 => DOWN

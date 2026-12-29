@@ -11,7 +11,7 @@ Abort actions (executed immediately):
 1. Set lock-free / event-based abort flag halting LiveTyper mid-character.
 2. Release any stuck modifier keys (Shift, Ctrl, Alt, Super/Cmd) via OS adapter.
 3. Cancel any pending auto-Enter countdown or active TerminalAgent loop.
-4. Notify HUD listeners and log "Execution aborted by Pilot".
+4. Notify HUD listeners and log "Execution aborted by the user".
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import threading
 import time
 from typing import Callable, Optional
 
-log = logging.getLogger("bt7274.kill_switch")
+log = logging.getLogger("hexvert.kill_switch")
 
 DEFAULT_KILL_HOTKEY = "Ctrl+Shift+X"
 DOUBLE_ESC_WINDOW_S = 0.50
@@ -120,7 +120,7 @@ class KillSwitch:
     def notify_escape_press(self) -> bool:
         """Called on Escape key press from Qt window or global listener.
 
-        Only triggers when BT-7274 is actively typing or running a task
+        Only triggers when Hexvert is actively typing or running a task
         (`self._active` is True), so pressing Esc twice while idle never fires.
         Returns True if rapid double-Esc triggered an immediate abort.
         """
@@ -139,7 +139,7 @@ class KillSwitch:
             return True
         return False
 
-    def trigger(self, reason: str = "Pilot stop button") -> None:
+    def trigger(self, reason: str = "User stop button") -> None:
         """Immediately halt live typing/agent loops, release modifiers, and log abort."""
         clean_reason = (reason or "Emergency stop").strip()
         with self._lock:
@@ -167,7 +167,7 @@ class KillSwitch:
             if "esc" in clean_reason.lower():
                 self._emit_log("Typing stopped (Esc x2)")
             else:
-                self._emit_log(f"Execution aborted by Pilot ({clean_reason}).")
+                self._emit_log(f"Execution aborted by the user ({clean_reason}).")
 
     def update_hotkey(self, new_chord: str) -> str:
         self._kill_hotkey = (new_chord or DEFAULT_KILL_HOTKEY).strip()
@@ -186,7 +186,7 @@ class KillSwitch:
 
         if sys_name == "windows":
             self._scope = "global_win32"
-            t = threading.Thread(target=self._win32_loop, name="bt-killswitch-win", daemon=True)
+            t = threading.Thread(target=self._win32_loop, name="hexvert-killswitch-win", daemon=True)
             self._listener_thread = t
             t.start()
             return self._scope
@@ -200,7 +200,7 @@ class KillSwitch:
             )
             if is_wl and self._evdev_available():
                 self._scope = "global_evdev"
-                t = threading.Thread(target=self._evdev_loop, name="bt-killswitch-evdev", daemon=True)
+                t = threading.Thread(target=self._evdev_loop, name="hexvert-killswitch-evdev", daemon=True)
                 self._listener_thread = t
                 t.start()
                 return self._scope
@@ -208,7 +208,7 @@ class KillSwitch:
                 try:
                     import Xlib  # noqa: F401
                     self._scope = "xwayland_plus_hud" if is_wl else "global_x11"
-                    t = threading.Thread(target=self._x11_loop, name="bt-killswitch-x11", daemon=True)
+                    t = threading.Thread(target=self._x11_loop, name="hexvert-killswitch-x11", daemon=True)
                     self._listener_thread = t
                     t.start()
                     return self._scope
@@ -216,14 +216,14 @@ class KillSwitch:
                     pass
             if self._evdev_available():
                 self._scope = "global_evdev"
-                t = threading.Thread(target=self._evdev_loop, name="bt-killswitch-evdev", daemon=True)
+                t = threading.Thread(target=self._evdev_loop, name="hexvert-killswitch-evdev", daemon=True)
                 self._listener_thread = t
                 t.start()
                 return self._scope
 
         if sys_name == "darwin":
             self._scope = "hud_plus_quartz"
-            t = threading.Thread(target=self._darwin_loop, name="bt-killswitch-mac", daemon=True)
+            t = threading.Thread(target=self._darwin_loop, name="hexvert-killswitch-mac", daemon=True)
             self._listener_thread = t
             t.start()
             return self._scope

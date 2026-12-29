@@ -1,4 +1,4 @@
-"""tests/test_barge_in.py — Interrupting BT by talking."""
+"""tests/test_barge_in.py — Interrupting Hexvert by talking."""
 import os
 import unittest
 from unittest import mock
@@ -13,7 +13,7 @@ from core.echo import EchoGuard
 
 SR_MIC, SR_OUT, BLOCK = 16000, 24000, 1024
 DT = BLOCK / SR_MIC
-BT, USER = (110, (500, 1500, 2500)), (210, (850, 2900, 5200))
+Hexvert, USER = (110, (500, 1500, 2500)), (210, (850, 2900, 5200))
 
 
 def voice(kind, sr, t0, n, amp):
@@ -28,15 +28,15 @@ def voice(kind, sr, t0, n, amp):
 
 
 def talk(seconds, *, echo, user_from=None, noise=0.0008):
-    """Play BT's voice, with `echo` of it in the microphone. When did it fire?"""
+    """Play Hexvert's voice, with `echo` of it in the microphone. When did it fire?"""
     guard = EchoGuard()
     barge, clock, rng = BargeIn(guard), [0.0], np.random.default_rng(1)
     with mock.patch("core.echo.time.monotonic", side_effect=lambda: clock[0]):
         for i in range(int(seconds / DT)):
             clock[0] = i * DT
-            out = voice(BT, SR_OUT, clock[0], int(SR_OUT * DT), 0.4)
+            out = voice(Hexvert, SR_OUT, clock[0], int(SR_OUT * DT), 0.4)
             guard.note_output(out, SR_OUT, 0.6)
-            mic = voice(BT, SR_MIC, clock[0], BLOCK, 0.4).astype(float) * echo
+            mic = voice(Hexvert, SR_MIC, clock[0], BLOCK, 0.4).astype(float) * echo
             mic += rng.normal(0, noise * 32767, BLOCK)
             if user_from is not None and clock[0] >= user_from:
                 mic += voice(USER, SR_MIC, clock[0], BLOCK, 0.3)
@@ -48,7 +48,7 @@ def talk(seconds, *, echo, user_from=None, noise=0.0008):
 
 
 class BargeInTests(unittest.TestCase):
-    def test_bt_alone_never_interrupts_itself(self):
+    def test_hexvert_alone_never_interrupts_itself(self):
         for echo in (0.0, 0.05, 0.3, 0.8):
             self.assertIsNone(talk(12, echo=echo)[0], echo)
 
@@ -86,11 +86,11 @@ class BargeInTests(unittest.TestCase):
 
 
 class InterruptedTurnTests(unittest.TestCase):
-    """Stopping BT must not swallow the answer after the one that was stopped."""
+    """Stopping Hexvert must not swallow the answer after the one that was stopped."""
 
     def _live(self, over, tool=0):
         import main
-        live = main.BTLive.__new__(main.BTLive)
+        live = main.HexvertLive.__new__(main.HexvertLive)
         live._live_turn_over, live._in_tool_call = over, tool
         live._local_tts_lock = mock.MagicMock()
         live._local_tts_player = live.audio_in_queue = live._turn_done_event = None

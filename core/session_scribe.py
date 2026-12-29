@@ -163,7 +163,7 @@ class SessionScribe:
                     f"Meetings/{started.strftime('%Y-%m-%d')}_{slug}",
                     markdown,
                     title=title,
-                    tags=["meeting", "scribe", "bt7274"],
+                    tags=["meeting", "scribe", "hexvert"],
                 )
 
         return ScribeSummary(

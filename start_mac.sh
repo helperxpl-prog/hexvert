@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# SRS // BT-7274 Vanguard-Class Titan AI Assistant (macOS Launcher)
-# Protocol 3: Protect the Pilot
+# Hexvert Voice Assistant (macOS Launcher)
 # ==============================================================================
 set -e
 
@@ -9,9 +8,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
 echo "======================================================================"
-echo "   SRS // BT-7274 Vanguard-Class Titan AI Assistant (macOS)"
+echo "   Hexvert Voice Assistant (macOS)"
 echo "   Platform: Darwin ($(uname -m))"
-echo "   Protocol 3: Protect the Pilot"
 echo "======================================================================"
 echo ""
 
@@ -55,8 +53,8 @@ except Exception as e:
     pass
 " 2>/dev/null || true
 
-# 3. Launch BT-7274
+# 3. Launch Hexvert
 echo ""
-echo "[SYS] Initializing Titan Neural Link & Vanguard HUD..."
+echo "[SYS] Starting Hexvert..."
 echo "======================================================================"
 exec "$PY_BIN" "$DIR/main.py" "$@"

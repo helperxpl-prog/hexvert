@@ -38,7 +38,7 @@ from core.platform_adapter import (
 )
 from core.vision.screen_capture import compress_pil_image, is_blank_frame
 
-log = logging.getLogger("bt7274.vision.point_to_ask")
+log = logging.getLogger("hexvert.vision.point_to_ask")
 
 MIN_BOX_SIZE_PX = 24
 MICRO_MOVE_DEADZONE_PX = 3.0
@@ -560,7 +560,7 @@ def _grab_fullscreen_spectacle_and_crop(rect: CropRect, monitor: MonitorBounds) 
 
     tmp_path = ""
     try:
-        fd, tmp_path = tempfile.mkstemp(prefix="bt7274_p2a_", suffix=".png")
+        fd, tmp_path = tempfile.mkstemp(prefix="hexvert_p2a_", suffix=".png")
         os.close(fd)
         proc = subprocess.run(
             [spectacle, "-b", "-n", "-f", "-o", tmp_path],

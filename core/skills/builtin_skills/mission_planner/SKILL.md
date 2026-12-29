@@ -20,6 +20,6 @@ enabled_by_default: true
    - Objective (short imperative title)
    - Tool or skill required (check `list_available_skills` / `load_skill` when specialized rules help)
    - Verification check proving completion
-3. Flag any destructive, hardware-flashing, or irreversible step so the Pilot can pause/review before execution.
+3. Flag any destructive, hardware-flashing, or irreversible step so the user can pause/review before execution.
 4. Keep rollback clean by pairing file/sketch/config changes with **Undo Ledger** checkpoints (`undo_last_action`).
 5. Support Pause, Resume, and Cancel cleanly — stop immediately on a non-retryable failure instead of looping blindly.

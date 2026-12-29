@@ -135,7 +135,7 @@ def kwin_shares_keys(mods: list[str]) -> bool:
 
 class GlobalHotkeyManager:
     """
-    Cross-platform global hotkey manager to summon/toggle the BT-7274 HUD.
+    Cross-platform global hotkey manager to summon/toggle the Hexvert HUD.
 
     - Windows: native Win32 `RegisterHotKey` message loop on a daemon thread.
     - Linux X11: native `python3-xlib` `XGrabKey` on the root window.
@@ -337,7 +337,7 @@ class GlobalHotkeyManager:
                 except Exception:
                     pass
 
-        self._thread = threading.Thread(target=_win_loop, name="bt-global-hotkey-win", daemon=True)
+        self._thread = threading.Thread(target=_win_loop, name="hexvert-global-hotkey-win", daemon=True)
         self._thread.start()
         ready_ev.wait(timeout=1.5)
         return bool(status_box["ok"]), str(status_box["msg"] or "Windows hotkey init timeout")
@@ -421,7 +421,7 @@ class GlobalHotkeyManager:
                     except Exception:
                         pass
 
-        self._thread = threading.Thread(target=_x11_loop, name="bt-global-hotkey-x11", daemon=True)
+        self._thread = threading.Thread(target=_x11_loop, name="hexvert-global-hotkey-x11", daemon=True)
         self._thread.start()
         ready_ev.wait(timeout=1.5)
         return bool(status_box["ok"]), str(status_box["msg"] or "X11 hotkey init timeout")

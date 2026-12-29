@@ -1,5 +1,5 @@
 """
-core/sound_cues.py — Cross-platform tactile sci-fi UI sound cues for BT-7274.
+core/sound_cues.py — Cross-platform tactile sci-fi UI sound cues for Hexvert.
 
 Plays lightweight bundled WAV assets from `config/sounds/` non-blockingly on
 both Windows (`winsound` / `sounddevice`) and Linux (`sounddevice` / `pw-play` /
@@ -155,4 +155,4 @@ def play_cue(kind: str = "hud_open") -> None:
         except Exception:
             pass
 
-    threading.Thread(target=_worker, daemon=True, name=f"bt-cue-{cue}").start()
+    threading.Thread(target=_worker, daemon=True, name=f"hexvert-cue-{cue}").start()
