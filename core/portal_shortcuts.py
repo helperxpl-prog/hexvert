@@ -386,8 +386,8 @@ class PortalShortcuts:
     @staticmethod
     def _save_declined(ids: str) -> None:
         try:
-            from memory.config_manager import _patch_config
-            _patch_config(portal_shortcuts_declined=ids)
+            from memory.config_manager import change_settings
+            change_settings(portal_shortcuts_declined=ids)
         except Exception:
             pass
 

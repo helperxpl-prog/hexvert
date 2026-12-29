@@ -15,7 +15,7 @@ def screen_picture() -> tuple[bytes, str]:
 
 def _camera_number() -> int:
     """The camera chosen in the settings; the first one found if none was chosen, which is then remembered."""
-    from memory.config_manager import load_api_keys, update_api_keys
+    from memory.config_manager import load_api_keys, save_camera_index
     chosen = load_api_keys().get("camera_index")
     if chosen is not None:
         return int(chosen)
@@ -24,7 +24,7 @@ def _camera_number() -> int:
     if not cameras:
         raise RuntimeError("No camera was found.")
     number = int(cameras[0]["index"])
-    update_api_keys({"camera_index": number})
+    save_camera_index(number)
     return number
 
 

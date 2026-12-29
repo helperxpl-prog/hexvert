@@ -557,9 +557,9 @@ class TestHotkeyProtocolsHealthAudio(unittest.TestCase):
     def test_schema_sanitizer_and_api_key_normalization(self):
         from core.tool_host import clean_schema, load_actions
         from core import gemini
-        from memory.config_manager import _clean_api_key
+        from memory.config_manager import clean_key
 
-        self.assertEqual(_clean_api_key('  "AQ.Ab8TestKey123"\n '), "AQ.Ab8TestKey123")
+        self.assertEqual(clean_key('  "AQ.Ab8TestKey123"\n '), "AQ.Ab8TestKey123")
 
         raw = {"type": "OBJECT", "properties": {"rows": {"type": "ARRAY", "items": {"type": "ARRAY"}}}}
         sanitized = clean_schema(raw)
