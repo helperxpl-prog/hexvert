@@ -2,13 +2,10 @@
 core/briefing.py — Optional Crisp 10-Second Startup / Morning Briefing.
 
 Summarizes: pending/overdue tasks for today, next upcoming reminder,
-battery/thermal status, and active unit. Fires at most once per day
-when enabled (zero spam).
+battery/thermal status, and active unit. main.py gives it at the first
+start of the day when it is switched on.
 """
 from __future__ import annotations
-
-import datetime as _dt
-from typing import Optional
 
 
 def build_startup_briefing(
@@ -81,21 +78,4 @@ def build_startup_briefing(
     return " ".join(parts).strip() or "Hexvert ready."
 
 
-class DailyBriefingGate:
-    """Ensures optional startup briefing runs at most once per calendar day."""
-
-    def __init__(self, *, enabled: bool = False) -> None:
-        self.enabled = bool(enabled)
-        self._last_date: Optional[_dt.date] = None
-
-    def should_fire_today(self, today: Optional[_dt.date] = None) -> bool:
-        if not self.enabled:
-            return False
-        d = today or _dt.date.today()
-        if self._last_date == d:
-            return False
-        self._last_date = d
-        return True
-
-
-__all__ = ["DailyBriefingGate", "build_startup_briefing"]
+__all__ = ["build_startup_briefing"]

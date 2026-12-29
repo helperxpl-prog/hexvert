@@ -111,6 +111,7 @@ get_voice_output_enabled, save_voice_output_enabled = _switch("voice_output_enab
 get_sound_cues_enabled, save_sound_cues_enabled = _switch("sound_cues_enabled", True)
 get_update_check_enabled, save_update_check_enabled = _switch("update_check_enabled", True)
 get_brief_enabled, save_brief_enabled = _switch("morning_brief_enabled", True)
+get_last_brief, save_last_brief = _text("last_morning_brief")        # the day it was given last, such as 2026-12-29
 get_owner_lock_enabled, save_owner_lock_enabled = _switch("owner_lock_enabled", True)   # gestures only from the first face
 get_thinking_enabled, _ = _switch("thinking_enabled", False)        # thinking first makes spoken answers late
 get_proactive_audio_enabled, _ = _switch("proactive_audio", True)   # the model may ignore talk that is not meant for it
