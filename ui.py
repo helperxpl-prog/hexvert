@@ -4599,11 +4599,11 @@ class SetupOverlay(QWidget):
         self._diag_lbl.setStyleSheet("color: #00ff88; background: transparent;")
 
     def _run_test_connection(self):
-        from memory.config_manager import _clean_api_key, get_provider_api_key
+        from memory.config_manager import clean_key, get_provider_api_key
         p = self._provider_combo.currentData() or "gemini"
         model = self._model_combo.currentText().strip()
         url = self._url_input.text().strip()
-        key = _clean_api_key(self._key_input.text())
+        key = clean_key(self._key_input.text())
         if not key:
             key = get_provider_api_key(p)
         else:
@@ -4632,10 +4632,10 @@ class SetupOverlay(QWidget):
             self._diag_lbl.setStyleSheet("color: #ff4d6d; background: transparent;")
 
     def _submit(self):
-        from memory.config_manager import PROVIDER_DEFAULTS, _clean_api_key, get_provider_api_key
+        from memory.config_manager import PROVIDER_DEFAULTS, clean_key, get_provider_api_key
         p = self._provider_combo.currentData() or "gemini"
         meta = PROVIDER_DEFAULTS.get(p, PROVIDER_DEFAULTS["gemini"])
-        key = _clean_api_key(self._key_input.text()) or get_provider_api_key(p)
+        key = clean_key(self._key_input.text()) or get_provider_api_key(p)
         model = self._model_combo.currentText().strip()
         url = self._url_input.text().strip() or meta.get("base_url", "")
 
@@ -5475,11 +5475,11 @@ class CustomizeOverlay(QWidget):
             self._ai_model_combo.setCurrentText(srv["models"][0])
 
     def _ai_run_test(self):
-        from memory.config_manager import _clean_api_key, get_provider_api_key
+        from memory.config_manager import clean_key, get_provider_api_key
         p = self._ai_provider_combo.currentData() or "gemini"
         model = self._ai_model_combo.currentText().strip()
         url = self._ai_url_input.text().strip()
-        key = _clean_api_key(self._ai_key_input.text())
+        key = clean_key(self._ai_key_input.text())
         if not key:
             key = get_provider_api_key(p)
         else:
@@ -9313,8 +9313,8 @@ class MainWindow(QMainWindow):
             return
         self._apply_view()
         try:
-            from memory.config_manager import _patch_config
-            _patch_config(full_view=self._full_view)
+            from memory.config_manager import change_settings
+            change_settings(full_view=self._full_view)
         except Exception as exc:
             print(f"[View] Not saved: {exc}")
 
@@ -9367,8 +9367,8 @@ class MainWindow(QMainWindow):
 
     def _on_notes_toggled(self, on: bool) -> None:
         self._log.set_notes_visible(on)
-        from memory.config_manager import _patch_config
-        _patch_config(chat_status_lines=bool(on))
+        from memory.config_manager import change_settings
+        change_settings(chat_status_lines=bool(on))
 
     def _save_chat_message(self, role: str, name: str, text: str) -> None:
         from core import chat_store
@@ -12466,14 +12466,14 @@ class MainWindow(QMainWindow):
                 voice_changed = True
 
         try:
-            from memory.config_manager import _patch_config
+            from memory.config_manager import change_settings
             patch = {
                 "assistant_name": self._assistant_name,
                 "user_name": user_name.strip(),
             }
             if ui_color:
                 patch["ui_color"] = ui_color.strip().lower()
-            _patch_config(**patch)
+            change_settings(**patch)
             self._log.append_log(f"SYS: Identity updated — {display}")
             if color_changed:
                 self._log.append_log(f"SYS: UI colour applied — {ui_color}")

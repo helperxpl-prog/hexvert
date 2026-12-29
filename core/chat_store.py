@@ -167,8 +167,8 @@ def saving_enabled() -> bool:
 
 
 def set_saving_enabled(on: bool) -> None:
-    from memory.config_manager import _patch_config
-    _patch_config(save_chats=bool(on))
+    from memory.config_manager import change_settings
+    change_settings(save_chats=bool(on))
 
 
 __all__ = ["ChatMessage", "ChatSession", "ChatStore", "get_chat_store",
