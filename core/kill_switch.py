@@ -26,6 +26,7 @@ log = logging.getLogger("hexvert.kill_switch")
 
 DEFAULT_KILL_HOTKEY = "Ctrl+Shift+X"
 DOUBLE_ESC_WINDOW_S = 0.50
+SAME_PRESS_S = 0.02             # closer together, it is one press that the window and the listener both report
 
 
 class KillSwitch:
@@ -124,14 +125,14 @@ class KillSwitch:
         (`self._active` is True), so pressing Esc twice while idle never fires.
         Returns True if rapid double-Esc triggered an immediate abort.
         """
-        now = time.monotonic()
+        now = time.perf_counter()               # time.monotonic only moves every 16 ms on Windows, so it could take two quick taps for one
         with self._lock:
             if not self._active:
                 self._last_esc_tap = 0.0
                 return False
             delta = now - self._last_esc_tap
             self._last_esc_tap = now
-        if 0.02 <= delta <= DOUBLE_ESC_WINDOW_S:
+        if SAME_PRESS_S <= delta <= DOUBLE_ESC_WINDOW_S:
             # Reset tap timer so a 3rd Esc starts a fresh window rather than double-firing
             with self._lock:
                 self._last_esc_tap = 0.0
@@ -260,10 +261,12 @@ class KillSwitch:
 
         prev_esc = False
         prev_chord = False
+        user32.GetAsyncKeyState(vk_esc)         # forget a tap from before
         while not self._listener_stop.is_set():
             try:
-                esc_down = bool(user32.GetAsyncKeyState(vk_esc) & 0x8000)
-                if esc_down and not prev_esc:
+                state = user32.GetAsyncKeyState(vk_esc)
+                esc_down = bool(state & 0x8000)
+                if (esc_down or state & 1) and not prev_esc:        # 1: it was tapped and let go since the last look
                     self.notify_escape_press()
                 prev_esc = esc_down
 
