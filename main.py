@@ -360,86 +360,33 @@ def _pcm_visemes(samples, sr: int = 24000):
         return []
 
 
-def _describe_tools(declarations) -> str:
-    """One line per capability, straight from the live tool declarations.
-
-    Derived rather than written down: the action and plugin registries are
-    discovered at startup, so whatever the user has installed is what the model
-    is told it can do. Adding a plugin extends this by itself, and removing one
-    stops the model from claiming an ability it no longer has.
-    """
-    lines = []
-    for d in declarations or ():
-        try:
-            name = d.get("name") if isinstance(d, dict) else getattr(d, "name", None)
-            desc = (d.get("description") if isinstance(d, dict)
-                    else getattr(d, "description", "")) or ""
-        except Exception:
-            continue
-        if not name:
-            continue
-        desc = " ".join(str(desc).split())
-        lines.append(f"- {name}: {desc[:300]}" if desc else f"- {name}")
-    return "\n".join(lines)
-
-
-def _describe_limits(has_vision: bool, has_mic: bool) -> str:
-    """The other half of self-knowledge: what is out of reach, and why.
-
-    Derived from how the program is actually built, not from a list of refusals.
-    A model that knows its boundaries stops improvising around them, and stating
-    them as architecture rather than as rules keeps the answer honest in any
-    language.
-    """
-    out = [
-        "- Anything not listed above is outside your reach. Say so in one clause "
-        "and offer the nearest thing you can actually do — never mime an action "
-        "you cannot take, and never report a result you did not get.",
-        "- You act on this machine only. You cannot reach the user's other "
-        "devices, accounts or hardware except through the tools listed above.",
-        "- You remember what is in the memory block and what has been said this "
-        "session. Anything else you were told before is gone unless it was saved.",
-    ]
-    if has_vision:
-        out.append(
-            "- Your sight is not continuous. You see nothing until you call a "
-            "vision tool, and then only that single frame at that moment — you "
-            "cannot watch, monitor or notice something changing on screen.")
-    else:
-        out.append("- You have no sight at all in this build.")
-    if has_mic:
-        out.append(
-            "- You hear nothing while the microphone is muted, and you cannot "
-            "unmute it yourself.")
-    return "\n".join(out)
-
-
-def _render_prompt(template: str, values: dict) -> str:
-    """Fill {tokens} in the prompt template.
-
-    A plain replace rather than str.format: the file is meant to be edited by
-    hand, and a stray brace in someone's own wording must never take the app
-    down at startup.
-    """
-    out = template or ""
-    for key, val in values.items():
-        out = out.replace("{" + key + "}", str(val))
-    return out
+def _limits(can_see: bool, can_hear: bool) -> str:
+    """What this build cannot do, for the prompt."""
+    lines = ["You can only act on this computer, through your tools. Other devices and accounts are out of reach unless "
+             "a tool is made for them.",
+             "You know what is in your memory and what was said since you started; nothing else from earlier talks."]
+    lines.append("You see one picture at a time, when you ask for it with a tool. You cannot watch or notice changes."
+                 if can_see else "You cannot see the screen or the camera.")
+    if can_hear:
+        lines.append("While the microphone is muted you hear nothing, and only the user can unmute it.")
+    return "\n".join(f"- {line}" for line in lines)
 
 
 def _get_api_key() -> str:
     return get_gemini_key() or ""
 
 
-def _load_system_prompt() -> str:
+def _instructions(**values: str) -> str:
+    """The prompt file with its {names} filled in. Other braces in it stay as they are."""
     try:
-        return PROMPT_PATH.read_text(encoding="utf-8")
-    except Exception:
-        return (
-            "You are Hexvert, a desktop voice assistant. "
-            "Be concise and direct, and always use the provided tools to complete tasks. "
-            "Never simulate or guess results — always call the appropriate tool."
-        )
+        text = PROMPT_PATH.read_text(encoding="utf-8")
+    except OSError:
+        text = ("You are {assistant_name}, an assistant on this computer. Do what the user asks with your tools, and "
+                "report only what their results say.\n{limits}")
+    for name, value in values.items():
+        text = text.replace("{" + name + "}", value)
+    return text
+
 
 _CTRL_RE = re.compile(r"<ctrl\d+>", re.IGNORECASE)
 
@@ -1955,7 +1902,6 @@ class HexvertLive:
 
         memory     = load_memory()
         mem_str    = format_memory_for_prompt(memory)
-        sys_prompt = _load_system_prompt()
 
         now      = datetime.now()
         time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
@@ -1979,17 +1925,11 @@ class HexvertLive:
         )
 
         _all_decls = self.tools.declarations()
-        _names = {(d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
-                  for d in _all_decls}
-        sys_prompt = _render_prompt(sys_prompt, {
-            "assistant_name": self._asst_name,
-            "platform": f"{_platform.system()} {_platform.release()}".strip(),
-            "capabilities": _describe_tools(_all_decls),
-            "limits": _describe_limits(
-                has_vision="screen_process" in _names,
-                has_mic=bool(for_live and sd is not None),
-            ),
-        })
+        sys_prompt = _instructions(
+            assistant_name=self._asst_name,
+            platform=f"{_platform.system()} {_platform.release()}".strip(),
+            limits=_limits(can_see=True, can_hear=bool(for_live and sd is not None)),
+        )
 
         parts = [time_ctx, identity_ctx]
         if mem_str:

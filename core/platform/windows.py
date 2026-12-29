@@ -165,7 +165,9 @@ _WIN_VK: dict[str, int] = {
     "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73,
     "f5": 0x74, "f6": 0x75, "f7": 0x76, "f8": 0x77,
     "f9": 0x78, "f10": 0x79, "f11": 0x7A, "f12": 0x7B,
-    "slash": 0xBF, "/": 0xBF,
+    "slash": 0xBF, "/": 0xBF, "=": 0xBB, "equal": 0xBB, "-": 0xBD, "minus": 0xBD, ",": 0xBC, "comma": 0xBC,
+    ".": 0xBE, "period": 0xBE, "[": 0xDB, "]": 0xDD, ";": 0xBA, "'": 0xDE, "`": 0xC0, "\\": 0xDC,
+    "insert": 0x2D, "printscreen": 0x2C, "capslock": 0x14, "menu": 0x5D,
     "media_next": 0xB0, "media_prev": 0xB1, "media_stop": 0xB2, "media_play_pause": 0xB3,
     "volume_mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF,
 }
@@ -1297,8 +1299,6 @@ class WindowsPlatformAdapter(PlatformAdapter):
         for k in flat:
             if k in _WIN_VK:
                 vks.append(_WIN_VK[k])
-            elif k.isdigit():
-                vks.append(int(k))
             else:
                 vks = []
                 break
@@ -1337,8 +1337,13 @@ class WindowsPlatformAdapter(PlatformAdapter):
                 KEYEVENTF_UNICODE = 0x0004
                 KEYEVENTF_KEYUP = 0x0002
                 events: list[tuple[int, int, int]] = []
-                for ch in text:
-                    code = ord(ch)
+                units = text.encode("utf-16-le")
+                for low, high in zip(units[::2], units[1::2]):
+                    code = low | high << 8
+                    if code in (0x0A, 0x09):        # Enter and Tab are keys, not characters
+                        vk = 0x0D if code == 0x0A else 0x09
+                        events += [(vk, 0, 0), (vk, 0, KEYEVENTF_KEYUP)]
+                        continue
                     events.append((0, code, KEYEVENTF_UNICODE))
                     events.append((0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
                     if len(events) >= 64:

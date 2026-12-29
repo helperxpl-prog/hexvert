@@ -46,6 +46,13 @@ class ToolError(Exception):
     """The tool could not do what was asked. The message says why, for the model."""
 
 
+_NEXT = {
+    FAILED: "This has not happened. If the reason may have passed, call the tool again now, before you answer. If "
+            "something else can do it, use that. Otherwise tell the user what did not work.",
+    WAITING: "This has not happened yet. Say out loud now, in one sentence, what the user needs to confirm on screen.",
+}
+
+
 @dataclass
 class Outcome:
     status: str
@@ -56,7 +63,10 @@ class Outcome:
         return self.status != FAILED
 
     def for_model(self) -> dict:
-        return {"status": self.status, "result": self.text}
+        answer = {"status": self.status, "result": self.text}
+        if self.status in _NEXT:
+            answer["next"] = _NEXT[self.status]
+        return answer
 
 
 def judge(text: Any) -> Outcome:
