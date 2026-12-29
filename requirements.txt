@@ -34,7 +34,7 @@ send2trash>=1.8,<3
 
 # The computer
 psutil>=5.9,<8
-vosk>=0.3.45,<0.4              # hears "Hey Hexvert"; its model comes with one click in Settings
+vosk>=0.3.44,<0.4              # hears "Hey Hexvert"; its model comes with one click in Settings. 0.3.44 is the last one for the Mac
 pyperclip>=1.8,<2
 cryptography>=42,<50            # the store for keys and passwords
 nvidia-ml-py>=12                # NVIDIA temperature and load
