@@ -3,8 +3,10 @@ plugins/vesktop_messenger.py — Cross-platform Discord/Vesktop messenger plugin
 """
 from __future__ import annotations
 
+import json
 import time
 
+from core.paths import get_user_config_dir
 from core.platform import get_platform_adapter
 from core.tool_host import ToolError, worked
 
@@ -37,10 +39,14 @@ PLUGIN = {
     },
 }
 
-ALIASES = {
-    "senetix": "@senetixgaming",
-    "senetixgaming": "@senetixgaming",
-}
+
+def _nicknames() -> dict[str, str]:
+    """The user's own short names for friends, from discord_nicknames.json in the settings folder: {"sam": "@sam_plays"}."""
+    try:
+        names = json.loads((get_user_config_dir() / "discord_nicknames.json").read_text(encoding="utf-8"))
+        return {str(short).strip().lower(): str(name).strip() for short, name in names.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def _ensure_discord_focused(adapter) -> tuple[bool, str]:
@@ -78,7 +84,7 @@ def run(parameters: dict, **kwargs) -> str:
 
         use_quick_switcher = raw_recipient and raw_recipient.lower() not in ("current", "here", "this", "active")
         if use_quick_switcher:
-            target = ALIASES.get(raw_recipient.lower(), raw_recipient)
+            target = _nicknames().get(raw_recipient.lower()) or raw_recipient
             if not target.startswith(("@", "#", "!")):
                 target = f"@{target}"
             worked(adapter.send_keys("ctrl", "k"))
