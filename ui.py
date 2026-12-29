@@ -3768,8 +3768,9 @@ class CustomizeOverlay(QWidget):
         painter.setPen(QPen(QColor("#00e5ff"), 1.8))
         for x, inward in ((4, 14), (self.width() - 4, -14)):            # an angle in each corner
             for y, down in ((4, 14), (self.height() - 4, -14)):
-                painter.drawLine(QPointF(x, y + down), QPointF(x, y))
-                painter.drawLine(QPointF(x, y), QPointF(x + inward, y))
+                ends = sorted((QPointF(x, y + down), QPointF(x + inward, y)), key=QPointF.x)
+                painter.drawLine(ends[0], QPointF(x, y))
+                painter.drawLine(QPointF(x, y), ends[1])
         painter.end()
 
     def showEvent(self, e):
