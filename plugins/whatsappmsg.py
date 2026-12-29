@@ -14,6 +14,7 @@ import logging
 from typing import Optional
 
 from core.whatsapp_comms import get_whatsapp_comms, resolve_contact
+from core.tool_host import ToolError
 
 log = logging.getLogger("hexvert.whatsapp")
 
@@ -90,28 +91,30 @@ def execute(action="send", contact="", message="", **kwargs) -> str:
 
         if action in _REPLY_ACTIONS:
             if not message:
-                return "WhatsApp: no message specified to reply with."
+                raise ToolError("WhatsApp: no message specified to reply with.")
             if contact:
                 return comms.send_message(contact, message, search_shortcut=shortcut)
             return comms.reply_message(message)
 
         if action in _SEARCH_ACTIONS:
             if not contact:
-                return "WhatsApp: no contact specified to search."
+                raise ToolError("WhatsApp: no contact specified to search.")
             return comms.search_contact(contact, search_shortcut=shortcut)
 
         if action in _SEND_ACTIONS:
             if not contact:
-                return "WhatsApp: no contact specified to send message to."
+                raise ToolError("WhatsApp: no contact specified to send message to.")
             if not message:
-                return "WhatsApp: no message specified to send."
+                raise ToolError("WhatsApp: no message specified to send.")
             return comms.send_message(contact, message, search_shortcut=shortcut)
 
-        return f"WhatsApp plugin: unsupported action '{action}'."
+        raise ToolError(f"WhatsApp plugin: unsupported action '{action}'.")
 
+    except ToolError:
+        raise
     except Exception as exc:  # noqa: BLE001 - plugin boundary, must not crash assistant
         log.exception("Unexpected WhatsApp plugin error")
-        return f"WhatsApp plugin error: {exc}"
+        raise ToolError(f"WhatsApp plugin error: {exc}") from exc
 
 
 def run(parameters, player=None, session_memory=None) -> str:

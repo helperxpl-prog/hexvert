@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 
 from plugins._comms_core import AbortedError, CommsError, CommsEngine, get_engine
+from core.tool_host import ToolError
 
 log = logging.getLogger("hexvert.vesktop")
 
@@ -100,7 +101,7 @@ def execute(action="send", target="", message="", **kwargs) -> str:
 
     search_only = action in _SEARCH_ACTIONS
     if not search_only and action not in _SEND_ACTIONS:
-        return f"Vesktop plugin is send-only; unsupported action '{action}'."
+        raise ToolError(f"Vesktop plugin is send-only; unsupported action '{action}'.")
 
     target = " ".join(
         str(target or kwargs.get("channel") or kwargs.get("user")
@@ -110,9 +111,9 @@ def execute(action="send", target="", message="", **kwargs) -> str:
     shortcut = str(kwargs.get("search_shortcut") or SEARCH_SHORTCUT)
 
     if search_only and not target:
-        return "Vesktop: no target specified to search for."
+        raise ToolError("Vesktop: no target specified to search for.")
     if not search_only and not message:
-        return "Vesktop: no message specified to send."
+        raise ToolError("Vesktop: no message specified to send.")
 
     try:
         _send(get_engine(), target, message, shortcut, search_only)
@@ -121,13 +122,15 @@ def execute(action="send", target="", message="", **kwargs) -> str:
         where = target if target else "the currently open chat"
         return f"Message dispatched to {where} on Vesktop."
     except AbortedError:
-        return "Vesktop send aborted."
+        raise ToolError("Sending on Vesktop was stopped.")
     except CommsError as exc:
         log.error("Vesktop send failed: %s", exc)
-        return f"Vesktop send failed: {exc}"
+        raise ToolError(f"Vesktop send failed: {exc}") from exc
+    except ToolError:
+        raise
     except Exception as exc:  # noqa: BLE001 - plugin boundary, must not crash assistant
         log.exception("Unexpected Vesktop plugin error")
-        return f"Vesktop plugin error: {exc}"
+        raise ToolError(f"Vesktop plugin error: {exc}") from exc
 
 
 def run(parameters, player=None, session_memory=None) -> str:

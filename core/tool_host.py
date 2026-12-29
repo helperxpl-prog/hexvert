@@ -78,6 +78,13 @@ def judge(text: Any) -> Outcome:
     return Outcome(FAILED if _SOUNDS_FAILED.search(first_line) else DONE, said or "Done.")
 
 
+def worked(result: Any) -> str:
+    """What a platform action said, or ToolError if it did not work."""
+    if not result.ok:
+        raise ToolError(result.message or "That did not work.")
+    return result.message or "Done."
+
+
 def clean_schema(node: Any) -> Any:
     """Gemini refuses a list parameter that does not say what the list holds."""
     if isinstance(node, list):
