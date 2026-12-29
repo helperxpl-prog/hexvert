@@ -13,10 +13,8 @@ from __future__ import annotations
 
 import logging
 import os
-import plistlib
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -26,6 +24,7 @@ from typing import Optional
 
 import psutil
 
+from core.platform import startup
 from core.platform.base import (
     ActionResult,
     ActiveWindowInfo,
@@ -519,75 +518,36 @@ class DarwinPlatformAdapter(PlatformAdapter):
                 stats.cpu_temp_c = float(m.group(1))
         return stats
 
-    # ── Packaging, Shortcuts & Autostart ──────────────────────────────────────
-
-    def get_desktop_dir(self) -> Path:
-        return Path.home() / "Desktop"
+    # ── Icon on the desktop, and starting at login ────────────────────────────
 
     def create_desktop_shortcut(self, script_path: Path, icon_path: Optional[Path] = None) -> ActionResult:
-        desktop = self.get_desktop_dir()
-        app = desktop / "Hexvert.app"
-        mac_dir = app / "Contents" / "MacOS"
-        res_dir = app / "Contents" / "Resources"
-        mac_dir.mkdir(parents=True, exist_ok=True)
-        res_dir.mkdir(exist_ok=True)
-
-        python = Path(sys.executable)
-        is_frozen = getattr(sys, "frozen", False)
-        launcher = mac_dir / "Hexvert"
-        if is_frozen:
-            launcher.write_text(f"#!/usr/bin/env bash\nexec \"{python}\" \"$@\"\n", encoding="utf-8")
-        else:
-            launcher.write_text(
-                f"#!/usr/bin/env bash\ncd \"{script_path.parent}\"\nexec \"{python}\" \"{script_path}\" \"$@\"\n",
-                encoding="utf-8",
-            )
-        launcher.chmod(launcher.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-
-        plist_data: dict[str, object] = {
-            "CFBundleExecutable": "Hexvert",
-            "CFBundleIdentifier": "com.hexvert.assistant",
-            "CFBundleName": "Hexvert",
-            "CFBundlePackageType": "APPL",
-            "CFBundleVersion": "1.0",
-        }
-        if icon_path and icon_path.exists():
-            try:
-                import PIL.Image
-                icns = res_dir / "AppIcon.icns"
-                PIL.Image.open(icon_path).save(icns, format="ICNS")
-                plist_data["CFBundleIconFile"] = "AppIcon"
-            except Exception:
-                pass
-        (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(plist_data))
-        return ActionResult(True, f"Created macOS desktop app launcher at {app}")
+        try:
+            made = startup.mac_app(self.get_desktop_dir(), script_path, icon_path)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return ActionResult(False, f"Desktop shortcut failed: {exc}")
+        return ActionResult(True, f"Desktop shortcut created at {made}.")
 
     def is_autostart_enabled(self) -> bool:
-        return (Path.home() / "Library" / "LaunchAgents" / "com.hexvert.assistant.plist").exists()
+        return startup.mac_login_file().exists()
 
     def _drop_old_autostart(self) -> bool:
-        try:
-            (Path.home() / "Library" / "LaunchAgents" / "com.bt.assistant.plist").unlink()
-            return True
-        except OSError:
+        old = startup.mac_login_file("com.bt.assistant")
+        if not old.exists():
             return False
+        old.unlink()
+        return True
 
     def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
-        plist_dir = Path.home() / "Library" / "LaunchAgents"
-        plist_dir.mkdir(parents=True, exist_ok=True)
-        plist = plist_dir / "com.hexvert.assistant.plist"
-        if not enabled:
-            plist.unlink(missing_ok=True)
-            return ActionResult(True, "macOS auto-start disabled.")
-        is_frozen = getattr(sys, "frozen", False)
-        prog_args = [str(sys.executable)] if is_frozen else [str(sys.executable), str(script_path)]
-        data = {
-            "Label": "com.hexvert.assistant",
-            "ProgramArguments": prog_args,
-            "RunAtLoad": True,
-        }
-        plist.write_bytes(plistlib.dumps(data))
-        return ActionResult(True, "macOS auto-start enabled (LaunchAgent).")
+        try:
+            place = startup.mac_login_file()
+            if enabled:
+                place.parent.mkdir(parents=True, exist_ok=True)
+                place.write_bytes(startup.mac_login_entry(script_path))
+            else:
+                place.unlink(missing_ok=True)
+        except OSError as exc:
+            return ActionResult(False, f"Auto-start failed: {exc}")
+        return ActionResult(True, "Auto-start enabled." if enabled else "Auto-start disabled.")
 
     # ── Keyboard / Input Automation ───────────────────────────────────────────
 

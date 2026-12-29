@@ -298,7 +298,7 @@ def build_with_pyinstaller() -> bool:
         "--hidden-import=docx",
         "--hidden-import=pptx",
         "--hidden-import=openpyxl",
-        "--hidden-import=PyPDF2",
+        "--hidden-import=pypdf",
         "--hidden-import=pdfplumber",
         "--hidden-import=comtypes",
         "--hidden-import=pycaw",

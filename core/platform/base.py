@@ -503,9 +503,9 @@ class PlatformAdapter(ABC):
     def get_system_stats(self, include_processes: bool = False) -> SystemStats:
         ...
 
-    @abstractmethod
     def get_desktop_dir(self) -> Path:
-        ...
+        from core.user_folders import folder
+        return folder("desktop")
 
     @abstractmethod
     def create_desktop_shortcut(self, script_path: Path, icon_path: Optional[Path] = None) -> ActionResult:
