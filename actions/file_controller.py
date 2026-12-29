@@ -200,7 +200,7 @@ def _disk_usage(p: dict) -> str:
 
 # ── Changing ─────────────────────────────────────────────────────────────────
 
-def _save(path: Path, text: str, add: bool = False) -> str:
+def save_text(path: Path, text: str, add: bool = False) -> str:
     if path.is_dir():
         raise ToolError(f"{path} is a folder. Give the file a name.")
     is_new = not path.exists()
@@ -224,11 +224,11 @@ def _save(path: Path, text: str, add: bool = False) -> str:
 
 def _create_file(p: dict) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(p.get("name") or "")).rstrip(". ")
-    return _save(_target({**p, "name": name}), p.get("content") or "")
+    return save_text(_target({**p, "name": name}), p.get("content") or "")
 
 
 def _write(p: dict) -> str:
-    return _save(_target(p), p.get("content") or "", add=str(p.get("append") or "").lower() in ("true", "1", "yes"))
+    return save_text(_target(p), p.get("content") or "", add=str(p.get("append") or "").lower() in ("true", "1", "yes"))
 
 
 def _create_folder(p: dict) -> str:
