@@ -1478,7 +1478,7 @@ class HexvertLive:
             f"ADDRESS: Always call the user '{_user_name}' (never call them 'helper').\n"
             "CREATOR: This app (Hexvert) was created by helperXpl "
             "(when speaking aloud, pronounce it as \"helper X P L\" — each letter X, P, L separately). "
-            "Only share the creator's real name (Dhruv Singh Atwal) if a person specifically asks for it.\n",
+            "If a person asks for the creator's real name, say Dhruv; you know no more of it than that.\n",
             format_memory_for_prompt(load_memory()),
             _instructions(assistant_name=self._asst_name, platform=f"{platform.system()} {platform.release()}".strip(),
                           limits=_limits(can_see=True, can_hear=bool(for_live and live_audio.sd is not None))),
