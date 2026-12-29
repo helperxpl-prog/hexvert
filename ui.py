@@ -54,6 +54,8 @@ from core.paths import (
     get_user_config_dir,
     resource_path,
 )
+from core import chat_view
+from core.chat_view import ChatView
 from core.splash import apply_app_identity
 
 ensure_user_config_initialized()
@@ -81,6 +83,7 @@ _DEFAULT_W, _DEFAULT_H = 1024, 762
 _MIN_W,     _MIN_H     = 880,  640
 _LEFT_W  = 180
 _RIGHT_W = 308
+_CHAT_W  = 372          # the right column when the left one is folded away
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
@@ -164,60 +167,44 @@ def current_palette() -> dict[str, str]:
     return {k: getattr(C, k) for k in _HUE_LINKED}
 
 
+def _recolour(css: str, table: dict[str, str]) -> str:
+    """Swap colours in one pass, so a swapped-in colour is never swapped again."""
+    table = {a.lower(): b.lower() for a, b in table.items() if a.lower() != b.lower()}
+    if not css or not table:
+        return css
+    pattern = re.compile("|".join(re.escape(k) for k in table), re.IGNORECASE)
+    return pattern.sub(lambda m: table[m.group(0).lower()], css)
+
+
+def themed(css: str) -> str:
+    """A stylesheet written in the default colours, in the active ones."""
+    return _recolour(css, {_PALETTE_DEFAULTS[k]: getattr(C, k) for k in _HUE_LINKED})
+
+
 def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
     """
-    LIVE full theme change. Replaces the base palette colours with the new ones
-    in EVERY widget's stylesheet across the app in a SINGLE case-insensitive regex
-    pass so swaps never collide or revert back to a previous Titan's colour.
-    Each widget's original template stylesheet is cached once on first touch so
-    switching between all 8 Titans never drifts hue or gets stuck on one colour.
+    LIVE full theme change: every widget's stylesheet is rebuilt from its version
+    in the default colours, so switching between all 8 Titans never drifts.
+
+    That version is remembered per widget. A widget restyled since the last
+    change (a button that went from "active" to "muted") gets a fresh one, worked
+    out from the colours that were active when it was written.
     """
-    import re as _re
-
-    # Build a collision-free single-pass map from original defaults -> new palette
-    mapping: dict[str, str] = {}
-    for k in _HUE_LINKED:
-        base_hex = _PALETTE_DEFAULTS[k].lower()
-        new_hex = new.get(k, base_hex).lower()
-        if base_hex != new_hex:
-            mapping[base_hex] = new_hex
-    # Also map any shifted keys from `old` in case a widget was created dynamically
-    # after a previous theme switch (without overwriting canonical default keys).
-    for k, old_hex in old.items():
-        if k in _HUE_LINKED and k in new:
-            ol = old_hex.lower()
-            nl = new[k].lower()
-            if ol != nl and ol not in mapping:
-                mapping[ol] = nl
-
-    if not mapping:
-        # Still restore cached original stylesheets when switching back to default cyan
-        app = QApplication.instance()
-        if app is None:
-            return
-        for w in app.allWidgets():
-            try:
-                orig = w.property("_bt_orig_ss")
-                if isinstance(orig, str) and orig and w.styleSheet() != orig:
-                    w.setStyleSheet(orig)
-                w.update()
-            except Exception:
-                pass
-        return
-
-    pattern = _re.compile("|".join(_re.escape(k) for k in sorted(mapping, key=len, reverse=True)), _re.IGNORECASE)
     app = QApplication.instance()
     if app is None:
         return
+    back = {old[k]: _PALETTE_DEFAULTS[k] for k in _HUE_LINKED if k in old}
+    forward = {_PALETTE_DEFAULTS[k]: new.get(k, _PALETTE_DEFAULTS[k]) for k in _HUE_LINKED}
     for w in app.allWidgets():
         try:
             ss = w.styleSheet()
             if ss:
-                orig = w.property("_bt_orig_ss")
-                if not isinstance(orig, str) or not orig:
-                    orig = ss
+                orig, last = w.property("_bt_orig_ss"), w.property("_bt_last_ss")
+                if not isinstance(orig, str) or not orig or ss != last:
+                    orig = _recolour(ss, back)
                     w.setProperty("_bt_orig_ss", orig)
-                s2 = pattern.sub(lambda m: mapping[m.group(0).lower()], orig)
+                s2 = _recolour(orig, forward)
+                w.setProperty("_bt_last_ss", s2)
                 if s2 != ss:
                     w.setStyleSheet(s2)
             w.update()
@@ -1551,7 +1538,7 @@ class HudCanvas(QWidget):
                 p.drawLine(QLineF(cx_c + cw_c, cy_c, cx_c + cw_c, cy_c + m))
 
                 # Category Badge
-                p.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+                p.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
                 p.setPen(QPen(qcol(C.PRI_DIM, 255), 1))
                 p.drawText(QRectF(cx_c + 7, cy_c + 4, cw_c - 26, 12), Qt.AlignmentFlag.AlignLeft, "◈ INTEL")
 
@@ -1837,7 +1824,7 @@ class SysMetricRow(QWidget):
         top.addWidget(ic_box)
 
         lbl = QLabel(label)
-        lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         lbl.setStyleSheet("color: #e0f7fc; background: transparent;")
         top.addWidget(lbl)
         top.addStretch()
@@ -1915,7 +1902,7 @@ class SysMonitorCard(QWidget):
         n_ic = MetricIcon("NET")
         net_top.addWidget(n_ic)
         n_lbl = QLabel("NET")
-        n_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        n_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         n_lbl.setStyleSheet("color: #e0f7fc; background: transparent;")
         net_top.addWidget(n_lbl)
         net_top.addStretch()
@@ -1945,7 +1932,7 @@ class SysMonitorCard(QWidget):
         up_box.addWidget(up_ic)
 
         u_lbl = QLabel("UPTIME")
-        u_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        u_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         u_lbl.setStyleSheet("color: #4a788c; background: transparent;")
         up_box.addWidget(u_lbl)
         up_box.addStretch()
@@ -1962,7 +1949,7 @@ class SysMonitorCard(QWidget):
         ping_row = QHBoxLayout()
         ping_row.setContentsMargins(24, 0, 0, 0)
         ping_row.setSpacing(4)
-        self.ping_lbl = QLabel("PING  --")
+        self.ping_lbl = QLabel("PROCESSES  --")
         self.ping_lbl.setMinimumHeight(16)
         self.ping_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         self.ping_lbl.setStyleSheet("color: #5a8fa8; background: transparent; padding: 1px 0;")
@@ -1996,7 +1983,7 @@ class SysMonitorCard(QWidget):
         op_lay.addWidget(os_icon_lbl)
 
         os_txt = QLabel(f'<span style="color: #6da2be;">OS</span>  <span style="color: #ffaa00;">{os_name}</span>')
-        os_txt.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        os_txt.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         os_txt.setStyleSheet("background: transparent;")
         op_lay.addWidget(os_txt)
         op_lay.addStretch()
@@ -2499,14 +2486,14 @@ class MediaPlayerCard(QWidget):
         self._artist_lbl = _ElidedLabel(
             "",
             color="#7da8bc",
-            font=QFont("Segoe UI", 7),
+            font=QFont("Segoe UI", 8),
             height=14,
         )
         ic_lay.addWidget(self._artist_lbl)
 
         self._idle_hint = QLabel("Play audio in any app to control it here")
         self._idle_hint.setWordWrap(True)
-        self._idle_hint.setFont(QFont("Segoe UI", 6))
+        self._idle_hint.setFont(QFont("Segoe UI", 8))
         self._idle_hint.setStyleSheet("color: #5a8fa8; background: transparent; border: none;")
         self._idle_hint.setFixedHeight(28)
         self._idle_hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -2521,7 +2508,7 @@ class MediaPlayerCard(QWidget):
         sr_lay.setSpacing(5)
 
         self._src_badge = QLabel("")
-        self._src_badge.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+        self._src_badge.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._src_badge.setStyleSheet("""
             QLabel {
                 color: #00e5ff;
@@ -2558,11 +2545,11 @@ class MediaPlayerCard(QWidget):
         ts_row.setContentsMargins(2, 0, 2, 0)
         ts_row.setSpacing(0)
         self._pos_lbl = QLabel("--:--")
-        self._pos_lbl.setFont(QFont("Courier New", 7))
+        self._pos_lbl.setFont(QFont("Courier New", 8))
         self._pos_lbl.setFixedHeight(14)
         self._pos_lbl.setStyleSheet("color: #6ba3b8; background: transparent; border: none;")
         self._dur_lbl = QLabel("--:--")
-        self._dur_lbl.setFont(QFont("Courier New", 7))
+        self._dur_lbl.setFont(QFont("Courier New", 8))
         self._dur_lbl.setFixedHeight(14)
         self._dur_lbl.setStyleSheet("color: #6ba3b8; background: transparent; border: none;")
         self._dur_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -2933,7 +2920,7 @@ class ShowBTPreviewDialog(QWidget):
         t.setStyleSheet("color: #00e5ff; background: transparent; border: none; letter-spacing: 0.8px;")
         hdr.addWidget(t)
         src_badge = QLabel("WEBCAM")
-        src_badge.setFont(QFont("Courier New", 6, QFont.Weight.Bold))
+        src_badge.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         src_badge.setFixedHeight(16)
         src_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         src_badge.setStyleSheet("""
@@ -2987,7 +2974,7 @@ class ShowBTPreviewDialog(QWidget):
         lay.addWidget(self._prompt_in)
 
         note = QLabel("Un-mirrored IRL webcam · camera released · Enter to send")
-        note.setFont(QFont("Segoe UI", 6))
+        note.setFont(QFont("Segoe UI", 8))
         note.setStyleSheet("color: #5a8fa8; background: transparent; border: none;")
         lay.addWidget(note)
 
@@ -2995,7 +2982,7 @@ class ShowBTPreviewDialog(QWidget):
         btns.setSpacing(6)
         cancel_btn = QPushButton("CANCEL")
         cancel_btn.setFixedHeight(28)
-        cancel_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        cancel_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel_btn.setStyleSheet("""
             QPushButton { background: transparent; color: #88c0d0; border: 1px solid rgba(0, 229, 255, 0.28); border-radius: 5px; }
@@ -3006,7 +2993,7 @@ class ShowBTPreviewDialog(QWidget):
 
         send_btn = QPushButton("SEND TO BT")
         send_btn.setFixedHeight(28)
-        send_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        send_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         send_btn.setStyleSheet("""
             QPushButton { background: rgba(0, 229, 255, 0.20); color: #ffffff; border: 1px solid #00e5ff; border-radius: 5px; }
@@ -3086,7 +3073,7 @@ class VisionControlsCard(QWidget):
                 border-radius: 8px;
             }
         """)
-        self.setFixedHeight(178)
+        self.setFixedHeight(190)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 7, 8, 7)
@@ -3098,7 +3085,7 @@ class VisionControlsCard(QWidget):
         hdr.setSpacing(5)
         hdr.addWidget(_EyeCamIcon(13, "#00e5ff"))
         h_lbl = QLabel("VISION CONTROLS")
-        h_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        h_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         h_lbl.setStyleSheet("color: #00e5ff; background: transparent; border: none; letter-spacing: 0.7px;")
         hdr.addWidget(h_lbl)
         hdr.addStretch()
@@ -3137,7 +3124,7 @@ class VisionControlsCard(QWidget):
         lh_lay.addWidget(lh_txt)
         lh_lay.addStretch()
         self._live_hud_pill = QLabel("OFF")
-        self._live_hud_pill.setFont(QFont("Courier New", 6, QFont.Weight.Bold))
+        self._live_hud_pill.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         self._live_hud_pill.setFixedHeight(18)
         self._live_hud_pill.setMinimumWidth(36)
         self._live_hud_pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -3181,7 +3168,7 @@ class VisionControlsCard(QWidget):
         sb_lay.addWidget(sb_txt)
         sb_lay.addStretch()
         hk_pill = QLabel("Ctrl+Shift+B")
-        hk_pill.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+        hk_pill.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
         hk_pill.setStyleSheet("""
             QLabel {
                 color: #00e5ff;
@@ -3213,11 +3200,11 @@ class VisionControlsCard(QWidget):
         at_lay.setSpacing(0)
 
         ap_title = QLabel("AUTO-PAUSE")
-        ap_title.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        ap_title.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         ap_title.setStyleSheet("color: #cceff8; background: transparent; border: none;")
         at_lay.addWidget(ap_title)
 
-        self._ap_status = _ElidedLabel("OFF", color="#5a8fa8", font=QFont("Segoe UI", 6, QFont.Weight.Bold), height=13)
+        self._ap_status = _ElidedLabel("OFF", color="#5a8fa8", font=QFont("Segoe UI", 8, QFont.Weight.Bold), height=13)
         at_lay.addWidget(self._ap_status)
         ap_row.addWidget(ap_txt_col, 1)
 
@@ -3240,12 +3227,12 @@ class VisionControlsCard(QWidget):
         pt_lay.setSpacing(0)
 
         pl_title = QLabel("PILOT LOCK")
-        pl_title.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        pl_title.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         pl_title.setStyleSheet("color: #cceff8; background: transparent; border: none;")
         pt_lay.addWidget(pl_title)
 
         self._pl_status = QLabel("ON")
-        self._pl_status.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+        self._pl_status.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._pl_status.setStyleSheet("color: #00ff88; background: transparent; border: none;")
         pt_lay.addWidget(self._pl_status)
         pl_row.addWidget(pl_txt_col, 1)
@@ -3746,7 +3733,7 @@ class MetricBar(QWidget):
             p.setBrush(QBrush(bar_col))
             p.drawRoundedRect(QRectF(bar_x, bar_y, fill_w, bar_h), 2, 2)
 
-        p.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        p.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         p.setPen(QPen(qcol(C.TEXT_DIM), 1))
         p.drawText(QRectF(8, 2, 50, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._label)
 
@@ -3756,183 +3743,8 @@ class MetricBar(QWidget):
 
         p.end()
 
-class LogWidget(QTextEdit):
-    _sig = pyqtSignal(str)
-    _stream_start_sig = pyqtSignal(str, int)
-    _stream_chunk_sig = pyqtSignal(str, int)
-    _stream_end_sig   = pyqtSignal(int)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setReadOnly(True)
-        # Cap scrollback so an hours-long session can't grow the document
-        # without bound — keeps memory flat and every insert cheap. Oldest
-        # lines drop off the top automatically.
-        self.document().setMaximumBlockCount(600)
-        self.setFont(QFont("Courier New", 9))
-        self.setStyleSheet(f"""
-            QTextEdit {{
-                background: {C.PANEL};
-                color: {C.TEXT};
-                border: 1px solid {C.BORDER};
-                border-radius: 4px;
-                padding: 6px;
-                selection-background-color: {C.PRI_GHO};
-            }}
-            QScrollBar:vertical {{
-                background: {C.BG};
-                width: 8px;
-                border: none;
-            }}
-            QScrollBar::handle:vertical {{
-                background: {C.BORDER_B};
-                border-radius: 4px;
-                min-height: 20px;
-            }}
-        """)
-        self._queue: list[str] = []
-        self._typing  = False
-        self._streaming_active = False
-        self._stream_seq = 0
-        self._active_stream_id = 0
-        self._text    = ""
-        self._pos     = 0
-        self._tag     = "sys"
-        self._ai_name_lc = "bt"       # updated when assistant name changes
-        self._tmr = QTimer(self)
-        self._tmr.timeout.connect(self._step)
-        self._sig.connect(self._enqueue)
-        self._stream_start_sig.connect(self._on_stream_start)
-        self._stream_chunk_sig.connect(self._on_stream_chunk)
-        self._stream_end_sig.connect(self._on_stream_end)
-
-    def start_stream(self, prefix: str = "BT-7274: ", stream_id: int | None = None) -> int:
-        if stream_id is None:
-            self._stream_seq += 1
-            sid = self._stream_seq
-        else:
-            sid = int(stream_id)
-            if sid > self._stream_seq:
-                self._stream_seq = sid
-        self._stream_start_sig.emit(prefix, sid)
-        return sid
-
-    def append_stream_chunk(self, chunk: str, stream_id: int | None = None):
-        if chunk:
-            sid = self._stream_seq if stream_id is None else int(stream_id)
-            self._stream_chunk_sig.emit(chunk, sid)
-
-    def end_stream(self, stream_id: int | None = None):
-        sid = self._stream_seq if stream_id is None else int(stream_id)
-        self._stream_end_sig.emit(sid)
-
-    def _on_stream_start(self, prefix: str, stream_id: int):
-        # Ignore stale starts superseded by a newer stream ID.
-        if stream_id < self._active_stream_id:
-            return
-        if self._typing:
-            self._tmr.stop()
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-            cur.insertText(self._text[self._pos:] + "\n")
-            self.setTextCursor(cur)
-            self._typing = False
-        elif self._streaming_active:
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-            cur.insertText("\n")
-            self.setTextCursor(cur)
-        self._active_stream_id = stream_id
-        self._streaming_active = True
-        cur = self.textCursor()
-        cur.movePosition(cur.MoveOperation.End)
-        fmt = cur.charFormat()
-        fmt.setForeground(QBrush(qcol(C.PRI)))
-        cur.insertText(prefix, fmt)
-        self.setTextCursor(cur)
-        self.ensureCursorVisible()
-
-    def _on_stream_chunk(self, chunk: str, stream_id: int):
-        if not self._streaming_active or stream_id != self._active_stream_id:
-            return
-        cur = self.textCursor()
-        cur.movePosition(cur.MoveOperation.End)
-        fmt = cur.charFormat()
-        fmt.setForeground(QBrush(qcol(C.PRI)))
-        cur.insertText(chunk, fmt)
-        self.setTextCursor(cur)
-        self.ensureCursorVisible()
-
-    def _on_stream_end(self, stream_id: int):
-        if self._streaming_active and stream_id == self._active_stream_id:
-            self._streaming_active = False
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-            cur.insertText("\n")
-            self.setTextCursor(cur)
-            self.ensureCursorVisible()
-            if not self._typing and self._queue:
-                QTimer.singleShot(20, self._next)
-
-    def append_log(self, text: str):
-        self._sig.emit(text)
-
-    def _enqueue(self, text: str):
-        self._queue.append(text)
-        if not self._typing and not self._streaming_active:
-            self._next()
-
-    def _next(self):
-        if not self._queue:
-            self._typing = False
-            return
-        self._typing = True
-        self._text   = self._queue.pop(0)
-        self._pos    = 0
-        tl = self._text.lower()
-        _ai_pfx = f"{self._ai_name_lc}:"
-        _titan_pfxs = (
-            "bt-7274:", "bt:", "ion:", "scorch:", "northstar:",
-            "ronin:", "tone:", "legion:", "monarch:", "vanguard:",
-        )
-        if   tl.startswith("you:"):                                      self._tag = "you"
-        elif tl.startswith(_ai_pfx) or tl.startswith(_titan_pfxs):       self._tag = "ai"
-        elif tl.startswith("file:"):                             self._tag = "file"
-        elif "err" in tl:                                        self._tag = "err"
-        else:                                                    self._tag = "sys"
-        self._tmr.start(6)
-
-    def _step(self):
-        if self._pos < len(self._text):
-            ch  = self._text[self._pos]
-            cur = self.textCursor()
-            fmt = cur.charFormat()
-            col = {
-                "you":  qcol(C.WHITE),
-                "ai":   qcol(C.PRI),
-                "err":  qcol(C.RED),
-                "file": qcol(C.GREEN),
-                # SYS lines are the bulk of the log. Amber fought the cyan HUD
-                # and, being a fixed status colour rather than a hue-linked one,
-                # stayed amber even after the accent picker retinted everything
-                # else. TEXT_MED follows the theme and drops the contrast to a
-                # level you can read past.
-                "sys":  qcol(C.TEXT_MED),
-            }.get(self._tag, qcol(C.TEXT))
-            fmt.setForeground(QBrush(col))
-            cur.movePosition(cur.MoveOperation.End)
-            cur.insertText(ch, fmt)
-            self.setTextCursor(cur)
-            self.ensureCursorVisible()
-            self._pos += 1
-        else:
-            self._tmr.stop()
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-            cur.insertText("\n")
-            self.setTextCursor(cur)
-            self.ensureCursorVisible()
-            QTimer.singleShot(20, self._next)
+chat_view.tint = themed
+LogWidget = ChatView          # the name the rest of the app and add-ons know
 
 _FILE_ICONS = {
     "image":   ("🖼", "#00d4ff"), "video":   ("🎬", "#ff6b00"),
@@ -4105,12 +3917,12 @@ class _DropCanvas(QWidget):
         p.drawLine(QPointF(ccx + 3.5, ccy + 1.5), QPointF(ccx, ccy - 2))
         p.restore()
 
-        p.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         p.setPen(QPen(qcol(C.WHITE if hover else "#e0f7fc"), 1))
         p.drawText(QRectF(0, cy + 1, W, 14), Qt.AlignmentFlag.AlignCenter,
                    "Drop file here or click to browse")
 
-        p.setFont(QFont("Segoe UI", 6))
+        p.setFont(QFont("Segoe UI", 8))
         p.setPen(QPen(qcol(C.TEXT_MED), 1))
         p.drawText(QRectF(0, cy + 15, W, 12), Qt.AlignmentFlag.AlignCenter,
                    "Images • Audio • Video • Docs • Code")
@@ -4120,7 +3932,7 @@ class _DropCanvas(QWidget):
         p.setFont(QFont("Segoe UI Emoji", 16) if _OS == "Windows" else QFont("Segoe UI", 16))
         p.setPen(QPen(qcol(C.PRI), 1))
         p.drawText(QRectF(0, cy - 22, W, 24), Qt.AlignmentFlag.AlignCenter, "⬇")
-        p.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         p.setPen(QPen(qcol(C.PRI), 1))
         p.drawText(QRectF(0, cy + 4, W, 14), Qt.AlignmentFlag.AlignCenter, "Release to load")
 
@@ -4145,13 +3957,13 @@ class _DropCanvas(QWidget):
         p.drawText(QRectF(tx, H * 0.12, tw, 16),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
 
-        p.setFont(QFont("Courier New", 7))
+        p.setFont(QFont("Courier New", 8))
         p.setPen(QPen(qcol(C.TEXT_DIM), 1))
         p.drawText(QRectF(tx, H * 0.12 + 16, tw, 14),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    f"{ext_str}  ·  {size_str}")
 
-        p.setFont(QFont("Courier New", 6))
+        p.setFont(QFont("Courier New", 8))
         p.setPen(QPen(qcol("#1e5c6a"), 1))
         par = str(path.parent)
         if len(par) > 42: par = "…" + par[-41:]
@@ -4193,7 +4005,7 @@ class _CameraPreview(QWidget):
 
         hdr = QHBoxLayout()
         title = QLabel("◈  VISUAL INPUT")
-        title.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        title.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         hdr.addWidget(title)
         hdr.addStretch()
@@ -4289,7 +4101,7 @@ class WebcamPIPOverlay(QWidget):
         hdr.addWidget(dot)
 
         title = QLabel("PILOT OPTIC // GESTURE HUD  ⋮⋮")
-        title.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        title.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         title.setStyleSheet(f"color: {C.PRI}; background: transparent; letter-spacing: 1px;")
         title.setToolTip("Click and drag anywhere to move. Mouse wheel to adjust opacity.")
         hdr.addWidget(title)
@@ -4566,7 +4378,7 @@ class WebcamPIPOverlay(QWidget):
             self._feed_lbl.setText(message)
             self._feed_lbl.setStyleSheet(
                 "background: rgba(32, 6, 6, 180); border: 1px solid #ff5555; "
-                "border-radius: 4px; color: #ff8888; padding: 6px; font-size: 9px;"
+                "border-radius: 4px; color: #ff8888; padding: 6px; font-size: 11px;"
             )
         else:
             self._feed_lbl.setStyleSheet(
@@ -4882,7 +4694,7 @@ class SetupOverlay(QWidget):
             srv_lbl = srv.get("name") or srv.get("label") or prov
             btn = QPushButton(f"Use {srv_lbl}: {models[0] or 'ready'}")
             btn.setFixedHeight(24)
-            btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setStyleSheet("QPushButton { background: rgba(0,255,136,0.12); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 0 8px; }")
             btn.clicked.connect(lambda _=False, s=srv: self._select_scanned(s))
@@ -5146,7 +4958,7 @@ class CustomizeOverlay(QWidget):
         hdr_info.addLayout(t_row)
 
         sub_lbl = QLabel("SRS PROTOCOL LINK // HARDWARE TELEMETRY")
-        sub_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        sub_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         sub_lbl.setStyleSheet("color: #ffaa00; background: transparent; letter-spacing: 1px;")
         hdr_info.addWidget(sub_lbl)
         hdr.addLayout(hdr_info)
@@ -5190,7 +5002,7 @@ class CustomizeOverlay(QWidget):
         for label, idx in tabs_def:
             tb = QPushButton(label)
             tb.setFixedHeight(28)
-            tb.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            tb.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             tb.setCursor(Qt.CursorShape.PointingHandCursor)
             tb.clicked.connect(lambda _=False, i=idx: self._switch_tab(i))
             self._tab_btns.append(tb)
@@ -5232,7 +5044,7 @@ class CustomizeOverlay(QWidget):
 
         bot_row = QHBoxLayout()
         stat_lbl = QLabel("● NEURAL LINK // READY")
-        stat_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        stat_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         stat_lbl.setStyleSheet("color: #00ff88; background: transparent; letter-spacing: 0.8px;")
         bot_row.addWidget(stat_lbl)
         bot_row.addStretch()
@@ -5443,7 +5255,7 @@ class CustomizeOverlay(QWidget):
         for p_label, p_hex in presets:
             pb = QPushButton(p_label)
             pb.setFixedHeight(28)
-            pb.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            pb.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             pb.setCursor(Qt.CursorShape.PointingHandCursor)
             pb.setStyleSheet(f"""
                 QPushButton {{
@@ -5462,7 +5274,7 @@ class CustomizeOverlay(QWidget):
         clr_hdr.addStretch()
         df_btn = QPushButton("RESET DEFAULT")
         df_btn.setFixedSize(92, 20)
-        df_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        df_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         df_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         df_btn.setStyleSheet("""
             QPushButton {
@@ -5512,7 +5324,7 @@ class CustomizeOverlay(QWidget):
         scan_hdr.addWidget(self._ai_scan_lbl, 1)
         scan_btn = QPushButton("↻ SCAN LOCAL")
         scan_btn.setFixedHeight(22)
-        scan_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        scan_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         scan_btn.setStyleSheet("QPushButton { background: #011320; color: #00e5ff; border: 1px solid #144460; border-radius: 3px; padding: 0 8px; }")
         scan_btn.clicked.connect(lambda: self._ai_start_scan(force=True))
@@ -5663,7 +5475,7 @@ class CustomizeOverlay(QWidget):
             srv_lbl = srv.get("name") or srv.get("label") or srv["provider"]
             btn = QPushButton(f"{srv_lbl} ({models[0] or 'ready'})")
             btn.setFixedHeight(22)
-            btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             btn.setStyleSheet("QPushButton { background: rgba(0,255,136,0.12); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 0 8px; }")
             btn.clicked.connect(lambda _=False, s=srv: self._ai_pick_local(s))
             self._ai_chips_row.addWidget(btn)
@@ -5749,7 +5561,7 @@ class CustomizeOverlay(QWidget):
         ]):
             eb = QPushButton(e_label)
             eb.setFixedHeight(26)
-            eb.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            eb.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             eb.setCursor(Qt.CursorShape.PointingHandCursor)
             eb.clicked.connect(lambda _=False, k=e_key: self._on_engine_pick(k))
             self._engine_btns[e_key] = eb
@@ -5772,7 +5584,7 @@ class CustomizeOverlay(QWidget):
         pip_row.addWidget(self._piper_path_input, 1)
         pip_browse = QPushButton("BROWSE")
         pip_browse.setFixedHeight(26)
-        pip_browse.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        pip_browse.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         pip_browse.setStyleSheet("QPushButton { background: #011320; color: #00e5ff; border: 1px solid #144460; border-radius: 3px; padding: 0 8px; }")
         pip_browse.clicked.connect(self._browse_piper_model)
         pip_row.addWidget(pip_browse)
@@ -5813,7 +5625,7 @@ class CustomizeOverlay(QWidget):
         el_hdr = QHBoxLayout()
         el_hdr.addWidget(self._lbl("ELEVENLABS CREDENTIALS & VOICE ID", 8))
         el_hdr.addStretch()
-        el_link = QLabel('<a href="https://elevenlabs.io" style="color: #00e5ff; text-decoration: none; font-weight: bold; font-size: 10px;">Get Key ↗</a>')
+        el_link = QLabel('<a href="https://elevenlabs.io" style="color: #00e5ff; text-decoration: none; font-weight: bold; font-size: 11px;">Get Key ↗</a>')
         el_link.setOpenExternalLinks(True)
         el_hdr.addWidget(el_link)
         el_lay.addLayout(el_hdr)
@@ -5842,7 +5654,7 @@ class CustomizeOverlay(QWidget):
         fish_hdr = QHBoxLayout()
         fish_hdr.addWidget(self._lbl("FISH AUDIO CREDENTIALS & REFERENCE ID", 8))
         fish_hdr.addStretch()
-        fish_link = QLabel('<a href="https://fish.audio" style="color: #00e5ff; text-decoration: none; font-weight: bold; font-size: 10px;">Get Key ↗</a>')
+        fish_link = QLabel('<a href="https://fish.audio" style="color: #00e5ff; text-decoration: none; font-weight: bold; font-size: 11px;">Get Key ↗</a>')
         fish_link.setOpenExternalLinks(True)
         fish_hdr.addWidget(fish_link)
         fish_lay.addLayout(fish_hdr)
@@ -6007,7 +5819,7 @@ class CustomizeOverlay(QWidget):
         t1b_row = QHBoxLayout(); t1b_row.setSpacing(8)
         self._code_indent_chk = QCheckBox("Code-safe auto-indent (prevent IDE double-indent)")
         self._code_indent_chk.setChecked(bool(tcfg.get("code_safe_indent", False)))
-        self._code_indent_chk.setStyleSheet("color: #88c0d0; font-size: 9px; background: transparent;")
+        self._code_indent_chk.setStyleSheet("color: #88c0d0; font-size: 11px; background: transparent;")
         t1b_row.addWidget(self._code_indent_chk, 1)
         t1b_row.addWidget(self._lbl("Capture Settle:", 7))
         self._cap_settle_spin = _spin(tcfg.get("capture_settle_ms", 220), 80, 1000, "ms")
@@ -6036,12 +5848,12 @@ class CustomizeOverlay(QWidget):
         diag_row = QHBoxLayout(); diag_row.setSpacing(6)
         self._term_diag_lbl = QLabel("")
         self._term_diag_lbl.setWordWrap(True)
-        self._term_diag_lbl.setFont(QFont("Segoe UI", 7))
+        self._term_diag_lbl.setFont(QFont("Segoe UI", 8))
         self._term_diag_lbl.setStyleSheet("color: #88c0d0; background: transparent;")
         diag_row.addWidget(self._term_diag_lbl, 1)
         chk_btn = QPushButton("Re-check Input")
         chk_btn.setFixedHeight(24)
-        chk_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        chk_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         chk_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         chk_btn.setStyleSheet("QPushButton { background: #010e1a; color: #00e5ff; border: 1px solid #144460; border-radius: 3px; padding: 0 8px; }")
         chk_btn.clicked.connect(self._refresh_terminal_input_diag)
@@ -6104,7 +5916,7 @@ class CustomizeOverlay(QWidget):
         cam_hdr.addStretch()
         cam_ref_btn = QPushButton("↻ REFRESH")
         cam_ref_btn.setFixedSize(76, 20)
-        cam_ref_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        cam_ref_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         cam_ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cam_ref_btn.setStyleSheet("""
             QPushButton { background: transparent; color: #5a8fa8;
@@ -6143,7 +5955,7 @@ class CustomizeOverlay(QWidget):
         gest_row.addStretch()
         self._gesture_chk = QPushButton("🖐  GESTURES: " + ("ON" if self._gestures_enabled else "OFF"))
         self._gesture_chk.setFixedHeight(26)
-        self._gesture_chk.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._gesture_chk.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._gesture_chk.setCursor(Qt.CursorShape.PointingHandCursor)
         self._gesture_chk.setCheckable(True)
         self._gesture_chk.setChecked(self._gestures_enabled)
@@ -6162,7 +5974,7 @@ class CustomizeOverlay(QWidget):
         wake_row.addStretch()
         self._wake_chk = QPushButton("🎙  WAKE WORD: " + ("ON" if self._wake_enabled else "OFF"))
         self._wake_chk.setFixedHeight(26)
-        self._wake_chk.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._wake_chk.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._wake_chk.setCursor(Qt.CursorShape.PointingHandCursor)
         self._wake_chk.setCheckable(True)
         self._wake_chk.setChecked(self._wake_enabled)
@@ -6177,7 +5989,7 @@ class CustomizeOverlay(QWidget):
         ptt_row.addStretch()
         self._ptt_chk = QPushButton("🔘  PTT: " + ("ON" if self._ptt_enabled else "OFF"))
         self._ptt_chk.setFixedHeight(26)
-        self._ptt_chk.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._ptt_chk.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._ptt_chk.setCursor(Qt.CursorShape.PointingHandCursor)
         self._ptt_chk.setCheckable(True)
         self._ptt_chk.setChecked(self._ptt_enabled)
@@ -6192,7 +6004,7 @@ class CustomizeOverlay(QWidget):
         brf_row.addStretch()
         self._brief_chk = QPushButton("☀  BRIEF: " + ("ON" if self._brief_enabled else "OFF"))
         self._brief_chk.setFixedHeight(26)
-        self._brief_chk.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._brief_chk.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._brief_chk.setCursor(Qt.CursorShape.PointingHandCursor)
         self._brief_chk.setCheckable(True)
         self._brief_chk.setChecked(self._brief_enabled)
@@ -6376,7 +6188,7 @@ class CustomizeOverlay(QWidget):
         add_row.addWidget(self._mem_add_cat)
         add_btn = QPushButton("+ Pin")
         add_btn.setFixedHeight(26)
-        add_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        add_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         add_btn.setStyleSheet("QPushButton { background: rgba(0,255,136,0.12); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 0 8px; }")
         add_btn.clicked.connect(self._on_add_memory_clicked)
         add_row.addWidget(add_btn)
@@ -6385,14 +6197,14 @@ class CustomizeOverlay(QWidget):
         act_row = QHBoxLayout(); act_row.setSpacing(5)
         exp_btn = QPushButton("Export JSON")
         exp_btn.setFixedHeight(24)
-        exp_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        exp_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         exp_btn.setStyleSheet(self._input_style())
         exp_btn.clicked.connect(self._on_export_memories_clicked)
         act_row.addWidget(exp_btn)
 
         imp_btn = QPushButton("Import JSON")
         imp_btn.setFixedHeight(24)
-        imp_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        imp_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         imp_btn.setStyleSheet(self._input_style())
         imp_btn.clicked.connect(self._on_import_memories_clicked)
         act_row.addWidget(imp_btn)
@@ -6401,14 +6213,14 @@ class CustomizeOverlay(QWidget):
         self._mem_wipe_armed = False
         self._mem_wipe_btn = QPushButton("Clear Unpinned")
         self._mem_wipe_btn.setFixedHeight(24)
-        self._mem_wipe_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._mem_wipe_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._mem_wipe_btn.setStyleSheet("QPushButton { background: rgba(255,51,102,0.12); color: #ff6688; border: 1px solid #ff3366; border-radius: 3px; padding: 0 8px; }")
         self._mem_wipe_btn.clicked.connect(self._on_wipe_memories_clicked)
         act_row.addWidget(self._mem_wipe_btn)
         lay.addLayout(act_row)
 
         self._mem_status_lbl = QLabel("")
-        self._mem_status_lbl.setFont(QFont("Segoe UI", 7))
+        self._mem_status_lbl.setFont(QFont("Segoe UI", 8))
         self._mem_status_lbl.setStyleSheet("color: #88c0d0; background: transparent;")
         lay.addWidget(self._mem_status_lbl)
 
@@ -6466,7 +6278,7 @@ class CustomizeOverlay(QWidget):
         def _sbtn(text: str) -> QPushButton:
             b = QPushButton(text)
             b.setFixedHeight(26)
-            b.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            b.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(
                 "QPushButton { background: #010e1a; color: #00e5ff; border: 1px solid #144460; "
@@ -6489,7 +6301,7 @@ class CustomizeOverlay(QWidget):
         lay.addLayout(top)
 
         self._skills_status_lbl = QLabel("Open this tab to manage built-in and custom SKILL.md packages.")
-        self._skills_status_lbl.setFont(QFont("Segoe UI", 7))
+        self._skills_status_lbl.setFont(QFont("Segoe UI", 8))
         self._skills_status_lbl.setStyleSheet("color: #88c0d0; background: transparent;")
         lay.addWidget(self._skills_status_lbl)
 
@@ -6579,27 +6391,27 @@ class CustomizeOverlay(QWidget):
             d_txt = pkg.error if pkg.status.value == "INVALID" else (pkg.metadata.description or pkg.error)
             d_lbl = QLabel(d_txt[:150])
             d_lbl.setWordWrap(True)
-            d_lbl.setFont(QFont("Segoe UI", 7))
+            d_lbl.setFont(QFont("Segoe UI", 8))
             d_lbl.setStyleSheet(f"color: {'#ff8888' if pkg.status.value == 'INVALID' else '#88c0d0'}; border: none; background: transparent;")
             info.addWidget(d_lbl)
             cl.addLayout(info, 1)
 
             src_map = {"builtin": "BUILT-IN", "user": "USER", "user_override": "OVERRIDE"}
             src_pill = QLabel(src_map.get(pkg.source, pkg.source.upper()))
-            src_pill.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+            src_pill.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             src_pill.setStyleSheet("color: #ffaa00; border: 1px solid #664400; border-radius: 3px; padding: 2px 4px; background: rgba(255,170,0,0.08);")
             cl.addWidget(src_pill)
 
             st_val = pkg.display_status
             st_col = {"READY": "#00ff88", "DISABLED": "#5a8fa8", "OS N/A": "#ffaa00", "MISSING BIN": "#ff9944", "INVALID": "#ff4466"}.get(st_val, "#88c0d0")
             st_pill = QLabel(st_val)
-            st_pill.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+            st_pill.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             st_pill.setStyleSheet(f"color: {st_col}; border: 1px solid {st_col}; border-radius: 3px; padding: 2px 4px; background: transparent;")
             cl.addWidget(st_pill)
 
             tog = QPushButton("ON" if pkg.enabled else "OFF")
             tog.setFixedSize(40, 22)
-            tog.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+            tog.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             tog.setCursor(Qt.CursorShape.PointingHandCursor)
             tog.setEnabled(pkg.status.value != "INVALID")
             tog.setStyleSheet(
@@ -6613,7 +6425,7 @@ class CustomizeOverlay(QWidget):
 
         if shown == 0:
             empty = QLabel("No skills match your filter.")
-            empty.setStyleSheet("color: #5a8fa8; font-size: 9px; background: transparent;")
+            empty.setStyleSheet("color: #5a8fa8; font-size: 11px; background: transparent;")
             self._skills_list_container.addWidget(empty)
 
     def _on_add_memory_clicked(self):
@@ -6714,7 +6526,7 @@ class CustomizeOverlay(QWidget):
 
         if not recs:
             lbl = QLabel("No adaptive memories match your filter.")
-            lbl.setStyleSheet("color: #5a8fa8; font-size: 9px; background: transparent;")
+            lbl.setStyleSheet("color: #5a8fa8; font-size: 11px; background: transparent;")
             self._mem_list_container.addWidget(lbl)
             return
 
@@ -6737,13 +6549,13 @@ class CustomizeOverlay(QWidget):
                 f"Status: {rec.status} | Conf: {rec.confidence:.2f} | Imp: {rec.importance}/5 | "
                 f"Scope: {rec.titan_scope} | Used: {last_used} | Source: {rec.source_session}"
             )
-            id_lbl.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+            id_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             id_lbl.setStyleSheet(f"color: {C.PRI}; background: rgba(255,255,255,0.04); border-radius: 2px; padding: 2px 4px;")
             row.addWidget(id_lbl)
 
             txt_lbl = QLabel(f"{rec.content}  [c={rec.confidence:.1f} i={rec.importance} {last_used}]")
             txt_lbl.setWordWrap(True)
-            txt_lbl.setFont(QFont("Segoe UI", 7))
+            txt_lbl.setFont(QFont("Segoe UI", 8))
             txt_lbl.setStyleSheet(f"color: {'#d8f4ff' if rec.status == 'active' else '#6f8594'}; background: transparent;")
             row.addWidget(txt_lbl, 1)
 
@@ -6770,7 +6582,7 @@ class CustomizeOverlay(QWidget):
     def _toggle_row(self, label: str, active: bool, slot) -> QPushButton:
         btn = QPushButton(f"{label}: {'ON' if active else 'OFF'}")
         btn.setFixedHeight(26)
-        btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setProperty("base_label", label)
         self._update_toggle_btn(btn, active)
@@ -7156,7 +6968,7 @@ class PluginManagerOverlay(QWidget):
 
         btn = QPushButton()
         btn.setFixedSize(72, 24)
-        btn.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         if not p["valid"]:
             btn.setText("BROKEN")
             btn.setEnabled(False)
@@ -7399,7 +7211,7 @@ class AudioDeviceOverlay(_HudOverlay):
 
         note = QLabel("Applying reconnects the session. Your conversation is kept.")
         note.setWordWrap(True)
-        note.setFont(QFont("Courier New", 7))
+        note.setFont(QFont("Courier New", 8))
         note.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         lay.addSpacing(6)
         lay.addWidget(note)
@@ -7508,7 +7320,7 @@ class CameraDeviceOverlay(_HudOverlay):
 
         ref_btn = QPushButton("↻ REFRESH")
         ref_btn.setFixedSize(68, 20)
-        ref_btn.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        ref_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         ref_btn.setStyleSheet(f"""
             QPushButton {{ background: transparent; color: {C.TEXT_MED};
@@ -7538,7 +7350,7 @@ class CameraDeviceOverlay(_HudOverlay):
 
         note = QLabel("Applying live-switches the active camera feed and gesture tracker.")
         note.setWordWrap(True)
-        note.setFont(QFont("Courier New", 7))
+        note.setFont(QFont("Courier New", 8))
         note.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         lay.addSpacing(6)
         lay.addWidget(note)
@@ -7754,7 +7566,7 @@ class MemoryOverlay(_HudOverlay):
                      f"Nothing here is sent anywhere; it lives in "
                      f"memory/long_term.json on this machine.")
         cap.setWordWrap(True)
-        cap.setFont(QFont("Courier New", 7))
+        cap.setFont(QFont("Courier New", 8))
         cap.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         self._lay.addWidget(cap)
 
@@ -7786,7 +7598,7 @@ class MemoryOverlay(_HudOverlay):
                 line.addWidget(txt, 1)
 
                 meta = QLabel(f"{r['category'][:4]} · {r['updated'] or '—'}")
-                meta.setFont(QFont("Courier New", 7))
+                meta.setFont(QFont("Courier New", 8))
                 meta.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
                 line.addWidget(meta)
 
@@ -8306,21 +8118,21 @@ class TerminalExecutionCard(QWidget):
         hdr.setSpacing(6)
 
         self._phase_pill = QLabel("IDLE")
-        self._phase_pill.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._phase_pill.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._phase_pill.setStyleSheet(
             "background: rgba(0,229,255,0.14); color: #00e5ff; border: 1px solid #00e5ff; border-radius: 3px; padding: 2px 7px;"
         )
         hdr.addWidget(self._phase_pill)
 
         self._risk_badge = QLabel("SAFE")
-        self._risk_badge.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._risk_badge.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._risk_badge.setStyleSheet(
             "background: rgba(0,255,136,0.12); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 2px 7px;"
         )
         hdr.addWidget(self._risk_badge)
 
         self._retry_lbl = QLabel("")
-        self._retry_lbl.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        self._retry_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         self._retry_lbl.setStyleSheet("color: #6ba3b8; background: transparent;")
         self._retry_lbl.setVisible(False)
         hdr.addWidget(self._retry_lbl)
@@ -8358,7 +8170,7 @@ class TerminalExecutionCard(QWidget):
 
         self._rollback_lbl = QLabel("")
         self._rollback_lbl.setWordWrap(True)
-        self._rollback_lbl.setFont(QFont("Segoe UI", 7))
+        self._rollback_lbl.setFont(QFont("Segoe UI", 8))
         self._rollback_lbl.setStyleSheet("color: #ffaa00; background: transparent;")
         self._rollback_lbl.setVisible(False)
         lay.addWidget(self._rollback_lbl)
@@ -8369,7 +8181,7 @@ class TerminalExecutionCard(QWidget):
 
         self._stop_btn = QPushButton("■  ABORT / STOP (Esc×2)")
         self._stop_btn.setFixedHeight(26)
-        self._stop_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._stop_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._stop_btn.setStyleSheet(
             "QPushButton { background: rgba(255,23,68,0.18); color: #ff4d6d; border: 1.5px solid #ff1744; border-radius: 4px; padding: 0 10px; }"
@@ -8380,7 +8192,7 @@ class TerminalExecutionCard(QWidget):
 
         self._approve_btn = QPushButton("▸  APPROVE / ENTER")
         self._approve_btn.setFixedHeight(26)
-        self._approve_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._approve_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._approve_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._approve_btn.setStyleSheet(
             "QPushButton { background: rgba(0,255,136,0.14); color: #00ff88; border: 1.5px solid #00ff88; border-radius: 4px; padding: 0 10px; }"
@@ -8391,7 +8203,7 @@ class TerminalExecutionCard(QWidget):
 
         self._ctrlc_btn = QPushButton("⚡ SEND CTRL+C")
         self._ctrlc_btn.setFixedHeight(26)
-        self._ctrlc_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._ctrlc_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._ctrlc_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._ctrlc_btn.setStyleSheet(
             "QPushButton { background: #010e1a; color: #ffaa00; border: 1px solid #ffaa00; border-radius: 4px; padding: 0 8px; }"
@@ -8402,7 +8214,7 @@ class TerminalExecutionCard(QWidget):
 
         self._copy_btn = QPushButton("📋 COPY CMD")
         self._copy_btn.setFixedHeight(26)
-        self._copy_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._copy_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._copy_btn.setToolTip("Copy command manually only when compositor blocks input injection")
         self._copy_btn.setStyleSheet(
@@ -8530,7 +8342,7 @@ class FileActionCard(QWidget):
 
         hdr = QHBoxLayout(); hdr.setSpacing(6)
         self._kind_badge = QLabel("FILE CREATED")
-        self._kind_badge.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._kind_badge.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._kind_badge.setStyleSheet(
             "background: rgba(0,255,136,0.14); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 2px 7px;"
         )
@@ -8555,7 +8367,7 @@ class FileActionCard(QWidget):
         self._path_lbl = QLabel("")
         self._path_lbl.setWordWrap(True)
         self._path_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self._path_lbl.setFont(QFont("Courier New", 7))
+        self._path_lbl.setFont(QFont("Courier New", 8))
         self._path_lbl.setStyleSheet("color: #7eb8cf; background: transparent;")
         lay.addWidget(self._path_lbl)
 
@@ -8573,7 +8385,7 @@ class FileActionCard(QWidget):
 
         self._open_btn = QPushButton("▸  OPEN FILE")
         self._open_btn.setFixedHeight(25)
-        self._open_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._open_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._open_btn.setStyleSheet(_btn_css.format(bg="rgba(0,229,255,0.12)", fg="#00e5ff", hov="rgba(0,229,255,0.28)"))
         self._open_btn.clicked.connect(lambda: self.open_clicked.emit(self._file_path))
@@ -8581,7 +8393,7 @@ class FileActionCard(QWidget):
 
         self._reveal_btn = QPushButton("📂  SHOW IN FOLDER")
         self._reveal_btn.setFixedHeight(25)
-        self._reveal_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._reveal_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._reveal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._reveal_btn.setStyleSheet(_btn_css.format(bg="#010e1a", fg="#88c0d0", hov="rgba(0,229,255,0.16)"))
         self._reveal_btn.clicked.connect(lambda: self.reveal_clicked.emit(self._file_path))
@@ -8589,7 +8401,7 @@ class FileActionCard(QWidget):
 
         self._undo_btn = QPushButton("↩  UNDO EDIT")
         self._undo_btn.setFixedHeight(25)
-        self._undo_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._undo_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._undo_btn.setStyleSheet(_btn_css.format(bg="rgba(255,170,0,0.12)", fg="#ffaa00", hov="rgba(255,170,0,0.26)"))
         self._undo_btn.clicked.connect(lambda: self.undo_clicked.emit(self._backup_id, self._file_path))
@@ -8777,7 +8589,19 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(8, 4, 8, 4)
         body.setSpacing(8)
 
-        self._left_panel = self._build_left_panel()
+        self._left_panel = QScrollArea()
+        self._left_panel.setWidgetResizable(True)
+        self._left_panel.setFixedWidth(_LEFT_W + 8)
+        self._left_panel.setFrameShape(QFrame.Shape.NoFrame)
+        self._left_panel.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._left_panel.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollBar:vertical { background: transparent; width: 6px; border: none; }
+            QScrollBar::handle:vertical { background: #144460; border-radius: 3px; min-height: 20px; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+        """)
+        self._left_panel.setWidget(self._build_left_panel())
+        self._left_panel.viewport().setStyleSheet("background: transparent;")
         body.addWidget(self._left_panel, stretch=0)
 
         # Center column: HUD + resizable content panel via QSplitter
@@ -8872,6 +8696,12 @@ class MainWindow(QMainWindow):
 
         root.addLayout(body, stretch=1)
         root.addWidget(self._build_footer())
+        self.setAcceptDrops(True)
+        self._full_view = bool(_cfg.get("full_view", False))
+        self._panels_btn.blockSignals(True)
+        self._panels_btn.setChecked(self._full_view)
+        self._panels_btn.blockSignals(False)
+        self._apply_view()
 
         # Quick-access drawer (floating overlay, built after central widget layout is done)
         self._quick_drawer = self._build_quick_drawer()
@@ -8950,6 +8780,10 @@ class MainWindow(QMainWindow):
         self._mute_hotkey_sc = QShortcut(QKeySequence("Alt+Shift+M"), self)
         self._mute_hotkey_sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
         self._mute_hotkey_sc.activated.connect(self._on_mute_hotkey_triggered)
+        for keys, slot in (("Ctrl+H", self._open_history),
+                           ("Ctrl+B", lambda: self._set_full_view(not self._full_view))):
+            sc = QShortcut(QKeySequence(keys), self)
+            sc.activated.connect(slot)
         sc_full = QShortcut(QKeySequence("F11"), self)
         sc_full.activated.connect(self._toggle_fullscreen)
         sc_intr = QShortcut(QKeySequence("Escape"), self)
@@ -8981,7 +8815,7 @@ class MainWindow(QMainWindow):
             self._tasks_btn.setToolTip("Open Tasks & Reminders drawer")
             self._tasks_btn.setStyleSheet(
                 "QPushButton { background: transparent; color: #88c0d0; border: 1px solid #12344a; "
-                "border-radius: 4px; padding: 0 7px; font-size: 10px; font-weight: bold; }"
+                "border-radius: 4px; padding: 0 7px; font-size: 11px; font-weight: bold; }"
             )
             self._tasks_drawer.task_count_changed.connect(
                 lambda pend, over: self._tasks_btn.setText(f"☑ {pend}" + (f" (!{over})" if over else ""))
@@ -9001,7 +8835,7 @@ class MainWindow(QMainWindow):
             self._privacy_btn.setToolTip("Cycle Privacy Mode (Relaxed / Guarded / Strict)")
             self._privacy_btn.setStyleSheet(
                 "QPushButton { background: transparent; color: #88c0d0; border: 1px solid #12344a; "
-                "border-radius: 4px; padding: 0 6px; font-size: 9px; font-weight: bold; }"
+                "border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: bold; }"
             )
 
             def _cycle_privacy():
@@ -9143,7 +8977,7 @@ class MainWindow(QMainWindow):
         pw = _CameraPreview._W
         ph = self._cam_preview.height()
         self._cam_preview.setGeometry(
-            cw.width() - _RIGHT_W - pw - 12,
+            cw.width() - self._right_panel.width() - pw - 20,
             cw.height() - ph - 28,
             pw, ph,
         )
@@ -9447,6 +9281,94 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self._log.append_log(f"ERR: Shortcut failed — {e}")
 
+    # ── Simple and full view ─────────────────────────────────────────────────
+
+    def _set_full_view(self, on: bool) -> None:
+        """Simple view is BT and the chat. Full view adds every panel."""
+        self._full_view = bool(on)
+        if self._panels_btn.isChecked() != self._full_view:
+            self._panels_btn.setChecked(self._full_view)
+            return
+        self._apply_view()
+        try:
+            from memory.config_manager import _patch_config
+            _patch_config(full_view=self._full_view)
+        except Exception as exc:
+            print(f"[View] Not saved: {exc}")
+
+    def _apply_view(self) -> None:
+        if not hasattr(self, "_full_view"):
+            return                      # still being built
+        full = self._full_view
+        self._left_panel.setVisible(full)
+        self._file_card.setVisible(full)
+        self._right_panel.setFixedWidth(_RIGHT_W if full else _CHAT_W)
+        # Only as many header buttons as fit; gestures stay in sight while on.
+        w = self.width()
+        gestures = self._gesture_btn.isChecked()
+        self._gesture_btn.setVisible((full and w >= 960) or gestures)
+        self._gesture_prof_btn.setVisible((full and w >= 1120) or (gestures and w >= 1000))
+        self._context_tag_lbl.setVisible(full and w >= 1240)
+        try:
+            from core.titan_modes import get_titan_manager
+            sub = get_titan_manager().active.subtitle
+            self._sub_lbl.setText(sub.split(" // ")[0] if full and w < 1100 else sub)
+        except Exception:
+            pass
+
+    # ── Dropping a file anywhere ─────────────────────────────────────────────
+
+    def dragEnterEvent(self, event):
+        urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
+        if any(Path(u.toLocalFile()).is_file() for u in urls if u.isLocalFile()):
+            event.acceptProposedAction()
+            self.hud.show_gesture_feedback("DROP TO SHOW BT")
+
+    def dropEvent(self, event):
+        for u in event.mimeData().urls():
+            if u.isLocalFile() and Path(u.toLocalFile()).is_file():
+                event.acceptProposedAction()
+                self._drop_zone._set_file(u.toLocalFile())
+                return
+
+    def _forget_file(self) -> None:
+        self._drop_zone.clear_file()
+        self._current_file = None
+        self._file_hint.setText("- NO FILE LOADED")
+        self._refresh_attachment_chips()
+
+    # ── Chat ─────────────────────────────────────────────────────────────────
+
+    def _use_suggestion(self, text: str) -> None:
+        self._input.setText(text)
+        self._send()
+
+    def _on_notes_toggled(self, on: bool) -> None:
+        self._log.set_notes_visible(on)
+        from memory.config_manager import _patch_config
+        _patch_config(chat_status_lines=bool(on))
+
+    def _save_chat_message(self, role: str, name: str, text: str) -> None:
+        from core import chat_store
+        if chat_store.saving_enabled():
+            chat_store.get_chat_store().add(role, name, text)
+
+    def _open_history(self) -> None:
+        if getattr(self, "_history_overlay", None) is None:
+            from core.history_ui import HistoryOverlay
+            self._history_overlay = HistoryOverlay(self.centralWidget())
+        self._place_history()
+        self._history_overlay.show()
+        self._history_overlay.raise_()
+
+    def _place_history(self) -> None:
+        ov = getattr(self, "_history_overlay", None)
+        if ov is None:
+            return
+        cw = self.centralWidget()
+        w, h = min(ov.WANT_W, cw.width() - 24), min(ov.WANT_H, cw.height() - 24)
+        ov.setGeometry((cw.width() - w) // 2, (cw.height() - h) // 2, w, h)
+
     def _toggle_fullscreen(self):
         if self.isFullScreen():
             self.showNormal()
@@ -9457,6 +9379,8 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         cw = self.centralWidget()
         self._place_setup_overlay()
+        self._place_history()
+        self._apply_view()
         if self._customize_overlay and self._customize_overlay.isVisible():
             ow = min(CustomizeOverlay._OW, cw.width() - 16)
             oh = min(CustomizeOverlay._OH, cw.height() - 16)
@@ -9470,7 +9394,7 @@ class MainWindow(QMainWindow):
         pw = _CameraPreview._W
         ph = self._cam_preview.height() or _CameraPreview._H
         self._cam_preview.setGeometry(
-            cw.width() - _RIGHT_W - pw - 12,
+            cw.width() - self._right_panel.width() - pw - 20,
             cw.height() - ph - 28,
             pw, ph,
         )
@@ -9733,7 +9657,7 @@ class MainWindow(QMainWindow):
         try:
             proc_count = len(psutil.pids())
             if hasattr(self, 'sys_card') and hasattr(self.sys_card, 'ping_lbl'):
-                self.sys_card.ping_lbl.setText(f"PING  {proc_count}")
+                self.sys_card.ping_lbl.setText(f"PROCESSES  {proc_count}")
             elif hasattr(self, '_proc_lbl'):
                 self._proc_lbl.setText(f"PROC  {proc_count}")
         except Exception:
@@ -9788,7 +9712,7 @@ class MainWindow(QMainWindow):
         # 1. Clean Focus / Normal Mode Toggle
         self._prot_btn = QPushButton("●  NORMAL MODE")
         self._prot_btn.setFixedHeight(28)
-        self._prot_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._prot_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._prot_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._prot_btn.setToolTip("Switch between Normal Mode and Focus Mode (DND + Pomodoro timer + concise AI)")
         self._prot_btn.setStyleSheet("""
@@ -9805,7 +9729,7 @@ class MainWindow(QMainWindow):
         # 1B. Pomodoro countdown pill (shown when Focus Mode is active)
         self._pom_btn = QPushButton("⏱ 25:00")
         self._pom_btn.setFixedHeight(28)
-        self._pom_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._pom_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._pom_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._pom_btn.setToolTip("Click to Pause / Resume Pomodoro Timer")
         self._pom_btn.setStyleSheet("""
@@ -9821,7 +9745,7 @@ class MainWindow(QMainWindow):
         # 2. 🖐 GESTURES: OFF
         self._gesture_btn = QPushButton("🖐  GESTURES: OFF")
         self._gesture_btn.setFixedHeight(28)
-        self._gesture_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._gesture_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._gesture_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._gesture_btn.setToolTip(
             "BT-7274 Optical Hand Gestures:\n"
@@ -9851,7 +9775,7 @@ class MainWindow(QMainWindow):
         # 2B. 🎯 GESTURE PROFILE TOGGLE (BALANCED / SNAP / PRECISION)
         self._gesture_prof_btn = QPushButton("🎯  BALANCED")
         self._gesture_prof_btn.setFixedHeight(28)
-        self._gesture_prof_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._gesture_prof_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._gesture_prof_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._gesture_prof_btn.setToolTip("Switch Gesture Profile: Balanced ➔ Snap/Flick ➔ Precision")
         self._gesture_prof_btn.setStyleSheet("""
@@ -9868,7 +9792,7 @@ class MainWindow(QMainWindow):
         # 2C. ◈ CONTEXT TAG PILL (TAB / MEDIA / WIN / DESKTOP)
         self._context_tag_lbl = QLabel("◈ CTX: DESKTOP")
         self._context_tag_lbl.setFixedHeight(28)
-        self._context_tag_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._context_tag_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._context_tag_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._context_tag_lbl.setStyleSheet("""
             QLabel {
@@ -9885,7 +9809,7 @@ class MainWindow(QMainWindow):
         # 3. ⚡ STANDBY
         self._standby_btn = QPushButton("⚡  STANDBY")
         self._standby_btn.setFixedHeight(28)
-        self._standby_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._standby_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._standby_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._standby_btn.setToolTip("Toggle Low-Power Sleep / Standby Mode")
         self._standby_btn.setStyleSheet("""
@@ -9907,7 +9831,7 @@ class MainWindow(QMainWindow):
         # 4. ⚙ SETTINGS
         self._settings_btn = QPushButton("⚙  SETTINGS")
         self._settings_btn.setFixedHeight(28)
-        self._settings_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._settings_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._settings_btn.setToolTip("Configure Vanguard Titan Subsystems & Hardware")
         self._settings_btn.setStyleSheet("""
@@ -9919,6 +9843,23 @@ class MainWindow(QMainWindow):
             QPushButton:hover { color: #00e5ff; border-color: #00e5ff; background: rgba(0, 229, 255, 0.10); }
         """)
         self._settings_btn.clicked.connect(self._open_customize)
+
+        self._panels_btn = QPushButton("▤  PANELS")
+        self._panels_btn.setFixedHeight(28)
+        self._panels_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        self._panels_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._panels_btn.setToolTip("Show or hide the system, media, camera and gesture panels (Ctrl+B)")
+        self._panels_btn.setCheckable(True)
+        self._panels_btn.setStyleSheet("""
+            QPushButton {
+                background: #020d18; color: #6ba3b8;
+                border: 1px solid #144460; border-radius: 14px; padding: 0 12px;
+            }
+            QPushButton:hover { color: #00e5ff; border-color: #00e5ff; background: rgba(0, 229, 255, 0.10); }
+            QPushButton:checked { color: #00e5ff; border-color: #00e5ff; }
+        """)
+        self._panels_btn.toggled.connect(self._set_full_view)
+        lay.addWidget(self._panels_btn)
         lay.addWidget(self._settings_btn)
 
         lay.addStretch()
@@ -9942,7 +9883,7 @@ class MainWindow(QMainWindow):
         mid.addWidget(self._title_lbl)
 
         self._sub_lbl = QLabel(_sub)
-        self._sub_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._sub_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._sub_lbl.setMinimumWidth(230)
         self._sub_lbl.setStyleSheet("color: #ffaa00; background: transparent; letter-spacing: 0.6px;")
         self._sub_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -9958,13 +9899,13 @@ class MainWindow(QMainWindow):
         right_col.setContentsMargins(6, 0, 4, 0)
         self._clock_lbl = QLabel("00:00:00")
         self._clock_lbl.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
-        self._clock_lbl.setMinimumWidth(128)
+        self._clock_lbl.setMinimumWidth(118)
         self._clock_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         self._clock_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         right_col.addWidget(self._clock_lbl)
 
         self._date_lbl = QLabel("")
-        self._date_lbl.setFont(QFont("Segoe UI", 7))
+        self._date_lbl.setFont(QFont("Segoe UI", 8))
         self._date_lbl.setMinimumWidth(128)
         self._date_lbl.setWordWrap(False)
         self._date_lbl.setStyleSheet("color: #5a8fa8; background: transparent; padding-right: 2px;")
@@ -10055,6 +9996,7 @@ class MainWindow(QMainWindow):
         self._bar_tmp = self.sys_card.temp_row
         self._uptime_lbl = self.sys_card.uptime_clock
         self._proc_lbl = self.sys_card.ping_lbl
+        w.setFixedWidth(_LEFT_W)
 
         return w
     def _build_right_panel(self) -> QWidget:
@@ -10082,42 +10024,43 @@ class MainWindow(QMainWindow):
         l_hdr = QHBoxLayout()
         l_ic = MetricIcon("LOG", has_box=False)
         l_hdr.addWidget(l_ic)
-        l_title = QLabel("ACTIVITY LOG")
-        l_title.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        l_title = QLabel("CHAT")
+        l_title.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
         l_title.setStyleSheet("color: #00e5ff; background: transparent; letter-spacing: 1px;")
         l_hdr.addWidget(l_title)
         l_hdr.addStretch()
 
-        self._clear_btn = QPushButton("CLEAR")
-        self._clear_btn.setFixedHeight(18)
-        self._clear_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-        self._clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._clear_btn.setToolTip("Clear visible chat view (keeps long-term memory)")
-        self._clear_btn.setStyleSheet("""
-            QPushButton {
-                background: transparent; color: #00e5ff;
-                border: 1px solid #144460; border-radius: 3px; padding: 0 8px;
-            }
-            QPushButton:hover { background: #082030; border-color: #00e5ff; }
-        """)
-        l_hdr.addWidget(self._clear_btn)
+        def _small(text: str, tip: str) -> QPushButton:
+            b = QPushButton(text)
+            b.setFixedHeight(22)
+            b.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setToolTip(tip)
+            b.setStyleSheet("""
+                QPushButton {
+                    background: transparent; color: #6ba3b8;
+                    border: 1px solid #144460; border-radius: 3px; padding: 0 8px;
+                }
+                QPushButton:hover { background: #041522; border-color: #00e5ff; color: #00e5ff; }
+                QPushButton:checked { color: #00e5ff; border-color: #009bb3; }
+            """)
+            l_hdr.addWidget(b)
+            return b
+
+        self._notes_btn = _small("STATUS", "Show or hide routine status lines. Problems are always shown.")
+        self._notes_btn.setCheckable(True)
+        self._history_btn = _small("HISTORY", "Search, read and export past conversations (Ctrl+H)")
+        self._history_btn.clicked.connect(self._open_history)
+        self._clear_btn = _small("CLEAR", "Clear this view. Saved history and memory stay.")
         lc_lay.addLayout(l_hdr)
 
         self._log = LogWidget()
-        self._log.setStyleSheet("""
-            QTextEdit {
-                background: #01070e; color: #00e5ff;
-                border: 1px solid #10344c; border-radius: 4px;
-                font-family: 'Courier New'; font-size: 8pt;
-                padding: 4px;
-            }
-            QScrollBar:vertical {
-                background: #01070e; width: 6px; border: none;
-            }
-            QScrollBar::handle:vertical {
-                background: #144460; border-radius: 3px; min-height: 20px;
-            }
-        """)
+        self._log.suggestion.connect(self._use_suggestion)
+        self._log.message_added.connect(self._save_chat_message)
+        _notes_on = bool(_read_full_config().get("chat_status_lines", True))
+        self._notes_btn.setChecked(_notes_on)
+        self._log.set_notes_visible(_notes_on)
+        self._notes_btn.toggled.connect(self._on_notes_toggled)
         self._clear_btn.clicked.connect(self._log.clear)
         lc_lay.addWidget(self._log)
         lay.addWidget(log_card, stretch=1)
@@ -10151,9 +10094,10 @@ class MainWindow(QMainWindow):
         fc_lay.addWidget(self._drop_zone)
 
         self._file_hint = QLabel("- NO FILE LOADED")
-        self._file_hint.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+        self._file_hint.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._file_hint.setStyleSheet("color: #4a788c; background: transparent;")
         fc_lay.addWidget(self._file_hint)
+        self._file_card = file_card
         lay.addWidget(file_card)
 
         # Card 3: Command Input
@@ -10173,7 +10117,7 @@ class MainWindow(QMainWindow):
         c_hdr = QHBoxLayout()
         c_ic = MetricIcon("COMMAND_INPUT", has_box=False)
         c_hdr.addWidget(c_ic)
-        c_title = QLabel("COMMAND INPUT")
+        c_title = QLabel("MESSAGE")
         c_title.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         c_title.setStyleSheet("color: #00e5ff; background: transparent; letter-spacing: 1px;")
         c_hdr.addWidget(c_title)
@@ -10205,7 +10149,7 @@ class MainWindow(QMainWindow):
         att_lay.setSpacing(4)
         self._ctx_chip_btn = QPushButton("")
         self._ctx_chip_btn.setFixedHeight(20)
-        self._ctx_chip_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._ctx_chip_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._ctx_chip_btn.setStyleSheet("QPushButton { background: rgba(0,229,255,0.14); color: #00e5ff; border: 1px solid #00e5ff; border-radius: 3px; padding: 0 6px; }")
         self._ctx_chip_btn.clicked.connect(self._clear_context_attachment)
         self._ctx_chip_btn.setVisible(False)
@@ -10213,15 +10157,25 @@ class MainWindow(QMainWindow):
 
         self._img_chip_btn = QPushButton("")
         self._img_chip_btn.setFixedHeight(20)
-        self._img_chip_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._img_chip_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._img_chip_btn.setStyleSheet("QPushButton { background: rgba(0,255,136,0.14); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 0 6px; }")
         self._img_chip_btn.clicked.connect(self._clear_image_attachment)
         self._img_chip_btn.setVisible(False)
         att_lay.addWidget(self._img_chip_btn)
 
+        self._file_chip_btn = QPushButton("")
+        self._file_chip_btn.setFixedHeight(20)
+        self._file_chip_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        self._file_chip_btn.setToolTip("Click to forget this file")
+        self._file_chip_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._file_chip_btn.setStyleSheet("QPushButton { background: rgba(0,255,136,0.14); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 0 6px; }")
+        self._file_chip_btn.clicked.connect(self._forget_file)
+        self._file_chip_btn.setVisible(False)
+        att_lay.addWidget(self._file_chip_btn)
+
         self._skill_chip_btn = QPushButton("")
         self._skill_chip_btn.setFixedHeight(20)
-        self._skill_chip_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        self._skill_chip_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._skill_chip_btn.setToolTip("Click to unpin/clear active skill")
         self._skill_chip_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._skill_chip_btn.setStyleSheet("QPushButton { background: rgba(255,170,0,0.14); color: #ffaa00; border: 1px solid #ffaa00; border-radius: 3px; padding: 0 6px; }")
@@ -10235,10 +10189,22 @@ class MainWindow(QMainWindow):
         # Input row
         inp_row = QHBoxLayout()
         inp_row.setSpacing(4)
+        self._attach_btn = QPushButton("+")
+        self._attach_btn.setFixedSize(32, 32)
+        self._attach_btn.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
+        self._attach_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._attach_btn.setToolTip("Attach a file. You can also drop one anywhere on this window.")
+        self._attach_btn.setAccessibleName("Attach a file")
+        self._attach_btn.setStyleSheet("""
+            QPushButton { background: #010a14; color: #6ba3b8; border: 1px solid #144460; border-radius: 4px; padding: 0; }
+            QPushButton:hover { color: #00e5ff; border-color: #00e5ff; }
+        """)
+        self._attach_btn.clicked.connect(lambda: self._drop_zone._browse())
+        inp_row.addWidget(self._attach_btn)
         self._input = QLineEdit()
-        self._input.setFixedHeight(28)
-        self._input.setPlaceholderText("Type a command or question...")
-        self._input.setFont(QFont("Segoe UI", 8))
+        self._input.setFixedHeight(32)
+        self._input.setPlaceholderText("Ask BT anything...")
+        self._input.setFont(QFont("Segoe UI", 9))
         self._input.setStyleSheet("""
             QLineEdit {
                 background: #010a14; color: #e0f7fc;
@@ -10252,7 +10218,8 @@ class MainWindow(QMainWindow):
         inp_row.addWidget(self._input)
 
         self._send_btn = QPushButton("»")
-        self._send_btn.setFixedSize(28, 28)
+        self._send_btn.setFixedSize(32, 32)
+        self._send_btn.setAccessibleName("Send")
         self._send_btn.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         self._send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._send_btn.setStyleSheet("""
@@ -10267,7 +10234,10 @@ class MainWindow(QMainWindow):
         cc_lay.addLayout(inp_row)
 
         # Quick-capture action bar
-        btn_scr = QPushButton("🖥  SCREEN")
+        act_row = QHBoxLayout()
+        act_row.setSpacing(5)
+        cc_lay.addLayout(act_row)
+        btn_scr = QPushButton("🖥 SCREEN")
         btn_scr.setFixedHeight(28)
         btn_scr.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         btn_scr.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -10276,28 +10246,29 @@ class MainWindow(QMainWindow):
             QPushButton {
                 background: #010e1a; color: #88c0d0;
                 border: 1px solid #144460; border-radius: 4px;
-                padding: 0 8px; letter-spacing: 0.8px;
+                padding: 0 4px;
             }
             QPushButton:hover { color: #00e5ff; border-color: #00e5ff; background: rgba(0,229,255,0.10); }
         """)
         btn_scr.clicked.connect(self._capture_screen_context)
-        cc_lay.addWidget(btn_scr)
+        act_row.addWidget(btn_scr, 1)
 
-        self._interrupt_btn = QPushButton("■  INTERRUPT (ESC)")
+        self._interrupt_btn = QPushButton("■ STOP")
+        self._interrupt_btn.setToolTip("Stop BT talking or working (Esc)")
         self._interrupt_btn.setFixedHeight(28)
         self._interrupt_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._interrupt_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._interrupt_btn.setStyleSheet("""
             QPushButton {
                 background: rgba(255, 23, 68, 0.12); color: #ff4d6d;
-                border: 1.5px solid #ff1744; border-radius: 4px; letter-spacing: 1px;
+                border: 1px solid #ff1744; border-radius: 4px;
             }
             QPushButton:hover { background: rgba(255, 23, 68, 0.25); color: #ffffff; }
         """)
         self._interrupt_btn.clicked.connect(self._do_interrupt)
-        cc_lay.addWidget(self._interrupt_btn)
+        act_row.addWidget(self._interrupt_btn, 1)
 
-        self._mute_btn = QPushButton("🎙  MICROPHONE ACTIVE")
+        self._mute_btn = QPushButton("🎙 MIC ON")
         self._mute_btn.setFixedHeight(28)
         self._mute_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         self._mute_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -10311,7 +10282,7 @@ class MainWindow(QMainWindow):
         self._mute_btn.setToolTip("Mute / Unmute microphone (Alt+Shift+M / F4)")
         self._mute_btn.clicked.connect(self._toggle_mute)
         self._style_mute_btn()
-        cc_lay.addWidget(self._mute_btn)
+        act_row.insertWidget(0, self._mute_btn, 1)
 
         lay.addWidget(cmd_card)
         return w
@@ -10352,14 +10323,14 @@ class MainWindow(QMainWindow):
         lay.setSpacing(5)
 
         hdr = QLabel("◈ CONTROLS")
-        hdr.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        hdr.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent; "
                           f"border-bottom: 1px solid {C.BORDER}; padding-bottom: 4px;")
         lay.addWidget(hdr)
 
         fs_btn = QPushButton("⛶  FULLSCREEN  [F11]")
         fs_btn.setFixedHeight(26)
-        fs_btn.setFont(QFont("Courier New", 7))
+        fs_btn.setFont(QFont("Courier New", 8))
         fs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         fs_btn.setStyleSheet(_BTN_STYLE_DIM)
         fs_btn.clicked.connect(self._toggle_fullscreen)
@@ -10367,7 +10338,7 @@ class MainWindow(QMainWindow):
 
         sc_btn = QPushButton("⊞  CREATE DESKTOP SHORTCUT")
         sc_btn.setFixedHeight(26)
-        sc_btn.setFont(QFont("Courier New", 7))
+        sc_btn.setFont(QFont("Courier New", 8))
         sc_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         sc_btn.setStyleSheet(_BTN_STYLE_DIM)
         sc_btn.clicked.connect(self._create_desktop_shortcut)
@@ -10375,14 +10346,14 @@ class MainWindow(QMainWindow):
 
         self._autostart_btn = QPushButton("◉  AUTO-START: OFF")
         self._autostart_btn.setFixedHeight(26)
-        self._autostart_btn.setFont(QFont("Courier New", 7))
+        self._autostart_btn.setFont(QFont("Courier New", 8))
         self._autostart_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._autostart_btn.clicked.connect(self._toggle_autostart)
         lay.addWidget(self._autostart_btn)
 
         cust_btn = QPushButton("⚙  CUSTOMISE ASSISTANT")
         cust_btn.setFixedHeight(26)
-        cust_btn.setFont(QFont("Courier New", 7))
+        cust_btn.setFont(QFont("Courier New", 8))
         cust_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cust_btn.setStyleSheet(_BTN_STYLE_DIM)
         cust_btn.clicked.connect(self._open_customize)
@@ -10390,7 +10361,7 @@ class MainWindow(QMainWindow):
 
         self._gesture_drawer_btn = QPushButton("🖐  GESTURES: OFF")
         self._gesture_drawer_btn.setFixedHeight(26)
-        self._gesture_drawer_btn.setFont(QFont("Courier New", 7))
+        self._gesture_drawer_btn.setFont(QFont("Courier New", 8))
         self._gesture_drawer_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._gesture_drawer_btn.setStyleSheet(_BTN_STYLE_DIM)
         self._gesture_drawer_btn.clicked.connect(lambda: self._toggle_gestures())
@@ -10398,7 +10369,7 @@ class MainWindow(QMainWindow):
 
         self._brief_btn = QPushButton()
         self._brief_btn.setFixedHeight(26)
-        self._brief_btn.setFont(QFont("Courier New", 7))
+        self._brief_btn.setFont(QFont("Courier New", 8))
         self._brief_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._brief_btn.clicked.connect(self._toggle_brief)
         lay.addWidget(self._brief_btn)
@@ -10406,14 +10377,14 @@ class MainWindow(QMainWindow):
         # ── Wake word ──────────────────────────────────────────────────────────
         self._wake_btn = QPushButton()
         self._wake_btn.setFixedHeight(26)
-        self._wake_btn.setFont(QFont("Courier New", 7))
+        self._wake_btn.setFont(QFont("Courier New", 8))
         self._wake_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._wake_btn.clicked.connect(self._toggle_wake_word)
         lay.addWidget(self._wake_btn)
 
         self._wake_sleep_btn = QPushButton()
         self._wake_sleep_btn.setFixedHeight(26)
-        self._wake_sleep_btn.setFont(QFont("Courier New", 7))
+        self._wake_sleep_btn.setFont(QFont("Courier New", 8))
         self._wake_sleep_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._wake_sleep_btn.clicked.connect(self._tap_wake_manual)
         lay.addWidget(self._wake_sleep_btn)
@@ -10425,7 +10396,7 @@ class MainWindow(QMainWindow):
 
         self._ptt_btn = QPushButton()
         self._ptt_btn.setFixedHeight(26)
-        self._ptt_btn.setFont(QFont("Courier New", 7))
+        self._ptt_btn.setFont(QFont("Courier New", 8))
         self._ptt_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._ptt_btn.clicked.connect(self._toggle_ptt)
         lay.addWidget(self._ptt_btn)
@@ -10434,7 +10405,7 @@ class MainWindow(QMainWindow):
 
         audio_btn = QPushButton("🎧  AUDIO DEVICES")
         audio_btn.setFixedHeight(26)
-        audio_btn.setFont(QFont("Courier New", 7))
+        audio_btn.setFont(QFont("Courier New", 8))
         audio_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         audio_btn.setStyleSheet(_BTN_STYLE_DIM)
         audio_btn.clicked.connect(self._open_audio_devices)
@@ -10442,7 +10413,7 @@ class MainWindow(QMainWindow):
 
         cam_dev_btn = QPushButton("📹  CAMERA DEVICE")
         cam_dev_btn.setFixedHeight(26)
-        cam_dev_btn.setFont(QFont("Courier New", 7))
+        cam_dev_btn.setFont(QFont("Courier New", 8))
         cam_dev_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cam_dev_btn.setStyleSheet(_BTN_STYLE_DIM)
         cam_dev_btn.clicked.connect(self._open_camera_devices)
@@ -10450,7 +10421,7 @@ class MainWindow(QMainWindow):
 
         mem_btn = QPushButton("🧠  MEMORY")
         mem_btn.setFixedHeight(26)
-        mem_btn.setFont(QFont("Courier New", 7))
+        mem_btn.setFont(QFont("Courier New", 8))
         mem_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         mem_btn.setStyleSheet(_BTN_STYLE_DIM)
         mem_btn.clicked.connect(self._open_memory_panel)
@@ -10458,7 +10429,7 @@ class MainWindow(QMainWindow):
 
         plugin_btn = QPushButton("🧩  PLUGINS")
         plugin_btn.setFixedHeight(26)
-        plugin_btn.setFont(QFont("Courier New", 7))
+        plugin_btn.setFont(QFont("Courier New", 8))
         plugin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         plugin_btn.setStyleSheet(_BTN_STYLE_DIM)
         plugin_btn.clicked.connect(self._open_plugin_manager)
@@ -10466,7 +10437,7 @@ class MainWindow(QMainWindow):
 
         settings_btn = QPushButton("⚙  PLUGIN SETTINGS")
         settings_btn.setFixedHeight(26)
-        settings_btn.setFont(QFont("Courier New", 7))
+        settings_btn.setFont(QFont("Courier New", 8))
         settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         settings_btn.setStyleSheet(_BTN_STYLE_DIM)
         settings_btn.clicked.connect(self._open_plugin_settings)
@@ -10499,6 +10470,7 @@ class MainWindow(QMainWindow):
             self._gesture_btn.blockSignals(True)
             self._gesture_btn.setChecked(active)
             self._gesture_btn.setText(btn_txt)
+            self._apply_view()
             self._gesture_btn.setStyleSheet(f"""
                 QPushButton {{
                     background: {'#002b3d' if active else C.PANEL2};
@@ -11077,7 +11049,7 @@ class MainWindow(QMainWindow):
         hdr.addWidget(self._carousel_counter_lbl)
 
         self._content_ts_lbl = QLabel("")
-        self._content_ts_lbl.setFont(QFont("Courier New", 7))
+        self._content_ts_lbl.setFont(QFont("Courier New", 8))
         self._content_ts_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         hdr.addWidget(self._content_ts_lbl)
 
@@ -11187,7 +11159,7 @@ class MainWindow(QMainWindow):
         lay.addLayout(body_row)
         return w
 
-    def _show_content(self, title: str, text: str):
+    def _show_content(self, title: str, text: str, from_card: bool = False):
         """Slot — runs on Qt main thread. Updates and displays news carousel with sci-fi sound."""
         import time as _time
         _play_bt_hologram_sound()
@@ -11224,6 +11196,9 @@ class MainWindow(QMainWindow):
             structured_cards.append({"title": t, "body": b})
         self.hud.set_floating_news(structured_cards)
 
+        if raw and not from_card:
+            self._log.add_card(title.title() if title.isupper() else title, items[0] if items else raw,
+                               lambda t=title, x=text: self._show_content(t, x, from_card=True))
         first_show = not self._content_panel.isVisible()
         self._content_panel.show()
         self._content_panel.raise_()
@@ -11559,12 +11534,12 @@ class MainWindow(QMainWindow):
         hdr.addStretch()
 
         self._quiz_count_lbl = QLabel("")
-        self._quiz_count_lbl.setFont(QFont("Courier New", 7))
+        self._quiz_count_lbl.setFont(QFont("Courier New", 8))
         self._quiz_count_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         hdr.addWidget(self._quiz_count_lbl)
 
         quit_btn = QPushButton("DISMISS  ✕")
-        quit_btn.setFont(QFont("Courier New", 7))
+        quit_btn.setFont(QFont("Courier New", 8))
         quit_btn.setFixedHeight(18)
         quit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         quit_btn.setStyleSheet(f"""
@@ -11784,24 +11759,24 @@ class MainWindow(QMainWindow):
 
         # [F1] Help   [F11] Toggle Fullscreen
         f1_lbl = QLabel("F1")
-        f1_lbl.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+        f1_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         f1_lbl.setStyleSheet("background: #031422; color: #00e5ff; border: 1px solid #144460; border-radius: 2px; padding: 1px 3px;")
         lay.addWidget(f1_lbl)
 
         h_lbl = QLabel("Help")
-        h_lbl.setFont(QFont("Segoe UI", 7))
+        h_lbl.setFont(QFont("Segoe UI", 8))
         h_lbl.setStyleSheet("color: #4a788c; background: transparent;")
         lay.addWidget(h_lbl)
 
         lay.addSpacing(6)
 
         f11_lbl = QLabel("F11")
-        f11_lbl.setFont(QFont("Segoe UI", 6, QFont.Weight.Bold))
+        f11_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         f11_lbl.setStyleSheet("background: #031422; color: #00e5ff; border: 1px solid #144460; border-radius: 2px; padding: 1px 3px;")
         lay.addWidget(f11_lbl)
 
         fs_lbl = QLabel("Toggle Fullscreen")
-        fs_lbl.setFont(QFont("Segoe UI", 7))
+        fs_lbl.setFont(QFont("Segoe UI", 8))
         fs_lbl.setStyleSheet("color: #4a788c; background: transparent;")
         lay.addWidget(fs_lbl)
 
@@ -11839,6 +11814,7 @@ class MainWindow(QMainWindow):
         icon, _ = _FILE_ICONS.get(cat, _FILE_ICONS["unknown"])
         size = _fmt_size(p.stat().st_size)
         self._file_hint.setText(f"- {icon} {p.name} ({size})")
+        self._refresh_attachment_chips()
         self._log.append_log(f"FILE: {p.name} ({size}) loaded")
         if self.on_text_command:
             msg = (
@@ -12249,7 +12225,7 @@ class MainWindow(QMainWindow):
             if hasattr(self, "_title_lbl") and self._title_lbl is not None:
                 self._title_lbl.setText(ch.hud_name)
             if hasattr(self, "_sub_lbl") and self._sub_lbl is not None:
-                self._sub_lbl.setText(ch.subtitle)
+                self._apply_view()
                 self._sub_lbl.setStyleSheet(
                     f"color: {ch.palette.secondary}; background: transparent; letter-spacing: 0.6px;"
                 )
@@ -12518,7 +12494,7 @@ class MainWindow(QMainWindow):
 
     def _style_mute_btn(self):
         if not getattr(self, "_ready", True):
-            self._mute_btn.setText("MICROPHONE OFF UNTIL SETUP")
+            self._mute_btn.setText("MIC OFF")
             self._mute_btn.setStyleSheet(f"""
                 QPushButton {{
                     background: #020d18; color: {C.TEXT_DIM};
@@ -12527,7 +12503,7 @@ class MainWindow(QMainWindow):
             """)
             return
         if self._muted:
-            self._mute_btn.setText("🔇  MICROPHONE MUTED")
+            self._mute_btn.setText("🔇 MIC OFF")
             self._mute_btn.setStyleSheet(f"""
                 QPushButton {{
                     background: #140800; color: {C.MUTED_C};
@@ -12535,7 +12511,7 @@ class MainWindow(QMainWindow):
                 }}
             """)
         else:
-            self._mute_btn.setText("🎙  MICROPHONE ACTIVE")
+            self._mute_btn.setText("🎙 MIC ON")
             self._mute_btn.setStyleSheet(f"""
                 QPushButton {{
                     background: #00140a; color: {C.GREEN};
@@ -13125,7 +13101,12 @@ class MainWindow(QMainWindow):
         has_ctx = bool(self._pending_context)
         has_img = bool(self._pending_image)
         has_skill = bool(getattr(self, "_active_skill_name", ""))
-        self._attach_row.setVisible(has_ctx or has_img or has_skill)
+        path = self._drop_zone.current_file() if hasattr(self, "_drop_zone") else None
+        if path:
+            name = Path(path).name
+            self._file_chip_btn.setText(f"📎 {name if len(name) <= 22 else name[:21] + '…'} ×")
+        self._file_chip_btn.setVisible(bool(path))
+        self._attach_row.setVisible(has_ctx or has_img or has_skill or bool(path))
         if has_ctx:
             lbl = str(self._pending_context.get("display_label") or "Context")[:20]
             self._ctx_chip_btn.setText(f"📋 {lbl} ×")
@@ -13793,6 +13774,10 @@ class BTUI:
             self._win._log_sig.emit(text)
         except Exception:
             pass
+
+    def clear_activity_log(self) -> None:
+        """Thread-safe: empty the chat view. Saved history stays."""
+        self._win._log.clear()
 
     def wait_for_api_key(self):
         while not getattr(self._win, '_ready', False):
