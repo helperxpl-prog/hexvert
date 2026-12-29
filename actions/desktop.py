@@ -11,7 +11,7 @@ from pathlib import Path
 from datetime import datetime
 
 try:
-    import pyautogui
+    from core import desktop_input as pyautogui
     _PYAUTOGUI = True
 except ImportError:
     _PYAUTOGUI = False

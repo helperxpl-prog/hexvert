@@ -86,7 +86,7 @@ def stage_non_secret_assets(target_dir: Path):
     # 2. Core & root UI assets
     dist_core = target_dir / "core"
     dist_core.mkdir(parents=True, exist_ok=True)
-    for rel in ("core/prompt.txt", "core/face_model.obj"):
+    for rel in ("core/prompt.txt",):
         src_f = ROOT_DIR / rel
         if src_f.exists():
             shutil.copy2(src_f, dist_core / src_f.name)

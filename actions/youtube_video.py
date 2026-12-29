@@ -10,7 +10,7 @@ from datetime import datetime
 from urllib.parse import quote_plus
 
 try:
-    import pyautogui
+    from core import desktop_input as pyautogui
     _PYAUTOGUI = True
 except ImportError:
     _PYAUTOGUI = False
