@@ -27,11 +27,11 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import (
     QAction, QBrush, QColor, QConicalGradient, QCursor, QDragEnterEvent, QDropEvent, QFont,
     QFontDatabase, QGuiApplication, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QPixmap, QRadialGradient, QShortcut,
+    QPalette, QPen, QPixmap, QRadialGradient, QShortcut,
 )
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
+    QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
     QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QSystemTrayIcon, QTextEdit, QVBoxLayout,
     QWidget, QProgressBar,
 )
@@ -54,7 +54,7 @@ from core.paths import (
     get_user_config_dir,
     resource_path,
 )
-from core import chat_view
+from core import chat_view, settings_index
 from core.chat_view import ChatView
 from core.splash import apply_app_identity
 
@@ -4873,7 +4873,7 @@ class CustomizeOverlay(QWidget):
     _ai_scan_sig = pyqtSignal(object)
     _ai_test_sig = pyqtSignal(object)
     _cam_list_sig = pyqtSignal(object)
-    _OW, _OH = 660, 620
+    _OW, _OH = 700, 640
 
     def __init__(self, assistant_name="BT-7274", user_name="",
                  ui_color=DEFAULT_UI_COLOR, voice="", pip_enabled=False, gestures_enabled=False,
@@ -4947,9 +4947,9 @@ class CustomizeOverlay(QWidget):
 
         try:
             from core.titan_modes import get_titan_manager
-            _cfg_title = f"TITAN CONFIGURATION // {get_titan_manager().active.class_name}"
+            _cfg_title = f"SETTINGS // {get_titan_manager().active.class_name}"
         except Exception:
-            _cfg_title = "TITAN CONFIGURATION"
+            _cfg_title = "SETTINGS"
         title_lbl = QLabel(_cfg_title)
         title_lbl.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         title_lbl.setStyleSheet("color: #ffffff; background: transparent; letter-spacing: 1.5px;")
@@ -4957,7 +4957,7 @@ class CustomizeOverlay(QWidget):
         t_row.addStretch()
         hdr_info.addLayout(t_row)
 
-        sub_lbl = QLabel("SRS PROTOCOL LINK // HARDWARE TELEMETRY")
+        sub_lbl = QLabel("Press Apply to keep what you changed")
         sub_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         sub_lbl.setStyleSheet("color: #ffaa00; background: transparent; letter-spacing: 1px;")
         hdr_info.addWidget(sub_lbl)
@@ -4984,30 +4984,52 @@ class CustomizeOverlay(QWidget):
         sep.setStyleSheet("background: #0d3046;")
         main_lay.addWidget(sep)
 
-        # ── Tab Navigation Bar ────────────────────────────────────────────────
-        tab_row = QHBoxLayout()
-        tab_row.setSpacing(6)
-        self._tab_btns: list[QPushButton] = []
-        tabs_def = [
-            ("◈ IDENTITY", 0),
-            ("◈ AI BACKEND", 1),
-            ("◈ VOICE && TTS", 2),
-            ("◈ FOCUS && HOTKEY", 3),
-            ("◈ SENSORS", 4),
-            ("◈ SYSTEM", 5),
-            ("◈ MEMORY", 6),
-            ("◈ SKILLS", 7),
-            ("◈ SUITE", 8),
-        ]
-        for label, idx in tabs_def:
-            tb = QPushButton(label)
-            tb.setFixedHeight(28)
-            tb.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-            tb.setCursor(Qt.CursorShape.PointingHandCursor)
-            tb.clicked.connect(lambda _=False, i=idx: self._switch_tab(i))
-            self._tab_btns.append(tb)
-            tab_row.addWidget(tb)
-        main_lay.addLayout(tab_row)
+        # ── Search, groups and pages ─────────────────────────────────────────
+        self._find = QLineEdit()
+        self._find.setPlaceholderText("Search settings, for example: microphone, key, wake word")
+        self._find.setFixedHeight(30)
+        self._find.setClearButtonEnabled(True)
+        self._find.setStyleSheet(self._input_style())
+        self._find.textChanged.connect(self._on_find)
+        self._find.returnPressed.connect(self._open_first_hit)
+        main_lay.addWidget(self._find)
+        self._hits = QListWidget(self)
+        self._hits.setStyleSheet(
+            "QListWidget { background: #021220; color: #e0f7fc; border: 1px solid #00e5ff; border-radius: 4px; }"
+            "QListWidget::item { padding: 5px 8px; }"
+            "QListWidget::item:hover, QListWidget::item:selected { background: #041522; color: #00e5ff; }")
+        self._hits.setFont(QFont("Segoe UI", 9))
+        self._hits.itemClicked.connect(self._open_hit)
+        self._hits.itemActivated.connect(self._open_hit)
+        self._hits.hide()
+
+        group_row = QHBoxLayout()
+        group_row.setSpacing(6)
+        self._group_btns: list[QPushButton] = []
+        self._page_btns: dict[int, QPushButton] = {}
+        self._page_group: dict[int, int] = {}
+        page_row = QHBoxLayout()
+        page_row.setSpacing(6)
+        for g, (title, pages) in enumerate(settings_index.GROUPS):
+            gb = QPushButton(title)
+            gb.setFixedHeight(30)
+            gb.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            gb.setCursor(Qt.CursorShape.PointingHandCursor)
+            gb.clicked.connect(lambda _=False, i=pages[0][1]: self._switch_tab(i))
+            self._group_btns.append(gb)
+            group_row.addWidget(gb, 1)
+            for name, idx in pages:
+                self._page_group[idx] = g
+                pb = QPushButton(name)
+                pb.setFixedHeight(24)
+                pb.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+                pb.setCursor(Qt.CursorShape.PointingHandCursor)
+                pb.clicked.connect(lambda _=False, i=idx: self._switch_tab(i))
+                self._page_btns[idx] = pb
+                page_row.addWidget(pb)
+        page_row.addStretch()
+        main_lay.addLayout(group_row)
+        main_lay.addLayout(page_row)
 
         # ── Stacked Tab Container (scrollable on smaller screens) ────────────
         self._stack = QStackedWidget()
@@ -5021,6 +5043,8 @@ class CustomizeOverlay(QWidget):
             QScrollBar::handle:vertical { background: #144460; border-radius: 3px; min-height: 20px; }
         """)
         scroll.setWidget(self._stack)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll = scroll
         main_lay.addWidget(scroll, 1)
 
         # Build each tab
@@ -5043,13 +5067,13 @@ class CustomizeOverlay(QWidget):
         main_lay.addWidget(sep2)
 
         bot_row = QHBoxLayout()
-        stat_lbl = QLabel("● NEURAL LINK // READY")
+        stat_lbl = QLabel("● READY")
         stat_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         stat_lbl.setStyleSheet("color: #00ff88; background: transparent; letter-spacing: 0.8px;")
         bot_row.addWidget(stat_lbl)
         bot_row.addStretch()
 
-        apply_btn = QPushButton("▸  APPLY CONFIGURATION")
+        apply_btn = QPushButton("APPLY")
         apply_btn.setFixedSize(175, 32)
         apply_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         apply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -5165,24 +5189,29 @@ class CustomizeOverlay(QWidget):
 
     def _switch_tab(self, idx: int):
         self._stack.setCurrentIndex(idx)
-        for i, btn in enumerate(self._tab_btns):
-            if i == idx:
-                btn.setStyleSheet("""
-                    QPushButton {
-                        background: rgba(0, 229, 255, 0.16); color: #00e5ff;
-                        border: 1.5px solid #00e5ff; border-radius: 4px;
-                        letter-spacing: 0.5px;
-                    }
-                """)
-            else:
-                btn.setStyleSheet("""
-                    QPushButton {
-                        background: #010a12; color: #5a8fa8;
-                        border: 1px solid #0e283c; border-radius: 4px;
-                        letter-spacing: 0.5px;
-                    }
-                    QPushButton:hover { color: #00e5ff; border-color: #00e5ff; background: rgba(0, 229, 255, 0.06); }
-                """)
+        # Only the page on show decides how far there is to scroll.
+        for i in range(self._stack.count()):
+            pol = QSizePolicy.Policy.Preferred if i == idx else QSizePolicy.Policy.Ignored
+            self._stack.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, pol)
+        self._stack.updateGeometry()
+        if getattr(self, "_scroll", None) is not None:
+            self._scroll.verticalScrollBar().setValue(0)
+        on = themed("""
+            QPushButton { background: rgba(0, 229, 255, 0.16); color: #00e5ff;
+                          border: 1.5px solid #00e5ff; border-radius: 4px; padding: 0 10px; }
+        """)
+        off = themed("""
+            QPushButton { background: #01070e; color: #6ba3b8;
+                          border: 1px solid #10344c; border-radius: 4px; padding: 0 10px; }
+            QPushButton:hover { color: #00e5ff; border-color: #00e5ff; }
+        """)
+        group = self._page_group.get(idx, 0)
+        for g, btn in enumerate(self._group_btns):
+            btn.setStyleSheet(on if g == group else off)
+        siblings = [i for i, g in self._page_group.items() if g == group]
+        for i, btn in self._page_btns.items():
+            btn.setVisible(i in siblings and len(siblings) > 1)
+            btn.setStyleSheet(on if i == idx else off)
         # Lazy-load heavy tabs off the initial Settings open path.
         if idx == 1 and not self._ai_scanned_once:
             self._ai_start_scan(force=False)
@@ -5197,6 +5226,71 @@ class CustomizeOverlay(QWidget):
         elif idx == 8:
             self._ensure_bt_suite_tab()
 
+    # ── Finding a setting ────────────────────────────────────────────────────
+
+    def _on_find(self, text: str) -> None:
+        hits = settings_index.search(text)
+        self._hits.clear()
+        titles = {i: n for _g, pages in settings_index.GROUPS for n, i in pages}
+        for h in hits[:8]:
+            it = QListWidgetItem(f"{h.label}   ›   {titles.get(h.page, '')}")
+            it.setData(Qt.ItemDataRole.UserRole, h)
+            self._hits.addItem(it)
+        if not text.strip():
+            self._hits.hide()
+            return
+        if not hits:
+            it = QListWidgetItem("No setting found")
+            it.setFlags(Qt.ItemFlag.NoItemFlags)
+            self._hits.addItem(it)
+        rows = self._hits.count()
+        g = self._find.geometry()
+        self._hits.setGeometry(g.left(), g.bottom() + 3, g.width(),
+                               rows * max(26, self._hits.sizeHintForRow(0)) + 6)
+        self._hits.show()
+        self._hits.raise_()
+
+    def _open_first_hit(self) -> None:
+        if self._hits.count():
+            self._open_hit(self._hits.item(0))
+
+    def _open_hit(self, item) -> None:
+        hit = item.data(Qt.ItemDataRole.UserRole)
+        if hit is not None:
+            self._find.clear()
+            self.open_setting(hit)
+
+    def open_setting(self, setting) -> None:
+        """Show the page a setting is on, and point at it."""
+        self._hits.hide()
+        self._switch_tab(setting.page)
+        if not setting.find:
+            return
+        page = self._stack.widget(setting.page)
+        want = setting.find.lower()
+        for w in [*page.findChildren(QLabel), *page.findChildren(QPushButton), *page.findChildren(QCheckBox)]:
+            if want in w.text().lower() and not w.isHidden():
+                QTimer.singleShot(60, lambda w=w: self._point_at(w))
+                return
+
+    def _point_at(self, w) -> None:
+        try:
+            self._scroll.ensureWidgetVisible(w, 0, 60)
+            before = w.styleSheet()
+            w.setStyleSheet(before + f"\n{type(w).__name__} {{ color: #000000; background: #ffaa00; }}"
+                            if "{" in before else before + " color: #000000; background: #ffaa00;")
+            lit = w.styleSheet()
+
+            def _restore():
+                try:
+                    if w.styleSheet() == lit:
+                        w.setStyleSheet(before)
+                except RuntimeError:
+                    pass
+            QTimer.singleShot(1100, _restore)
+        except RuntimeError:
+            pass
+
     def _lbl(self, txt, fs=8, bold=True, color="#5a8fa8", align=Qt.AlignmentFlag.AlignLeft):
         w = QLabel(txt)
         w.setAlignment(align)
@@ -5207,7 +5301,12 @@ class CustomizeOverlay(QWidget):
     def _input_style(self):
         return ("QLineEdit { background: #010e1a; color: #ffffff; "
                 "border: 1px solid #144460; border-radius: 4px; padding: 4px 8px; font-weight: bold; font-family: 'Segoe UI'; font-size: 11px; } "
-                "QLineEdit:focus { border: 1.5px solid #00e5ff; background: #021424; }")
+                "QLineEdit:focus { border: 1.5px solid #00e5ff; background: #021424; }"
+                "QComboBox { background: #010e1a; color: #e0f7fc; border: 1px solid #144460; border-radius: 4px; padding: 2px 8px; } "
+                "QComboBox:hover { border-color: #00e5ff; } "
+                "QComboBox QAbstractItemView { background: #021220; color: #e0f7fc; selection-background-color: #06304c; } "
+                "QPushButton { background: #010e1a; color: #e0f7fc; border: 1px solid #144460; border-radius: 4px; padding: 2px 10px; } "
+                "QPushButton:hover { border-color: #00e5ff; color: #00e5ff; }")
 
     # ── TAB 1: IDENTITY & THEMES ──────────────────────────────────────────────
     def _build_tab_identity(self, assistant_name: str, user_name: str, ui_color: str):
@@ -5223,7 +5322,7 @@ class CustomizeOverlay(QWidget):
         # Assistant name
         an_box = QVBoxLayout()
         an_box.setSpacing(3)
-        an_box.addWidget(self._lbl("TITAN CHASSIS CALL SIGN", 8))
+        an_box.addWidget(self._lbl("ASSISTANT NAME", 8))
         self._name_input = QLineEdit(assistant_name)
         self._name_input.setFixedHeight(30)
         self._name_input.setStyleSheet(self._input_style())
@@ -5233,7 +5332,7 @@ class CustomizeOverlay(QWidget):
         # Pilot name
         pn_box = QVBoxLayout()
         pn_box.setSpacing(3)
-        pn_box.addWidget(self._lbl("PILOT CALL SIGN", 8))
+        pn_box.addWidget(self._lbl("YOUR NAME", 8))
         self._user_input = QLineEdit(user_name)
         self._user_input.setPlaceholderText("e.g. Jack Cooper / Sir")
         self._user_input.setFixedHeight(30)
@@ -5243,7 +5342,7 @@ class CustomizeOverlay(QWidget):
         lay.addLayout(names_row)
 
         # Preset Themes
-        lay.addWidget(self._lbl("HUD THEME OPTICAL PRESETS", 8))
+        lay.addWidget(self._lbl("COLOUR PRESETS", 8))
         th_row = QHBoxLayout()
         th_row.setSpacing(6)
         presets = [
@@ -5270,7 +5369,7 @@ class CustomizeOverlay(QWidget):
 
         # Color Wheel & Custom Hex
         clr_hdr = QHBoxLayout()
-        clr_hdr.addWidget(self._lbl("CUSTOM HUD ACCENT OPTICS", 8))
+        clr_hdr.addWidget(self._lbl("YOUR OWN COLOUR", 8))
         clr_hdr.addStretch()
         df_btn = QPushButton("RESET DEFAULT")
         df_btn.setFixedSize(92, 20)
@@ -5320,7 +5419,7 @@ class CustomizeOverlay(QWidget):
         lay.setSpacing(7)
 
         scan_hdr = QHBoxLayout()
-        self._ai_scan_lbl = self._lbl("LOCAL LLM DISCOVERY (OLLAMA :11434 / LM STUDIO :1234)", 8)
+        self._ai_scan_lbl = self._lbl("LOCAL AI (OLLAMA, LM STUDIO)", 8)
         scan_hdr.addWidget(self._ai_scan_lbl, 1)
         scan_btn = QPushButton("↻ SCAN LOCAL")
         scan_btn.setFixedHeight(22)
@@ -5334,7 +5433,7 @@ class CustomizeOverlay(QWidget):
         self._ai_chips_row = QHBoxLayout(); self._ai_chips_row.setSpacing(6)
         lay.addLayout(self._ai_chips_row)
 
-        lay.addWidget(self._lbl("ACTIVE AI PROVIDER", 8))
+        lay.addWidget(self._lbl("AI PROVIDER", 8))
         self._ai_provider_combo = QComboBox()
         self._ai_provider_combo.setFixedHeight(30)
         self._ai_provider_combo.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
@@ -5348,7 +5447,7 @@ class CustomizeOverlay(QWidget):
 
         row2 = QHBoxLayout(); row2.setSpacing(8)
         mc = QVBoxLayout(); mc.setSpacing(2)
-        mc.addWidget(self._lbl("MODEL IDENTIFIER", 7))
+        mc.addWidget(self._lbl("MODEL", 8))
         self._ai_model_combo = QComboBox()
         self._ai_model_combo.setEditable(True)
         self._ai_model_combo.setFixedHeight(28)
@@ -5357,7 +5456,7 @@ class CustomizeOverlay(QWidget):
         row2.addLayout(mc, 1)
 
         uc = QVBoxLayout(); uc.setSpacing(2)
-        uc.addWidget(self._lbl("ENDPOINT BASE URL", 7))
+        uc.addWidget(self._lbl("SERVER ADDRESS", 8))
         self._ai_url_input = QLineEdit()
         self._ai_url_input.setFixedHeight(28)
         self._ai_url_input.setStyleSheet(self._input_style())
@@ -5365,7 +5464,7 @@ class CustomizeOverlay(QWidget):
         row2.addLayout(uc, 1)
         lay.addLayout(row2)
 
-        lay.addWidget(self._lbl("API KEY (ENCRYPTED LOCAL STORAGE — BLANK KEEPS EXISTING)", 7))
+        lay.addWidget(self._lbl("API KEY (KEPT ENCRYPTED HERE, LEAVE BLANK TO KEEP THE CURRENT ONE)", 8))
         k_row = QHBoxLayout(); k_row.setSpacing(6)
         self._ai_key_input = QLineEdit()
         self._ai_key_input.setEchoMode(QLineEdit.EchoMode.Password)
@@ -5546,7 +5645,7 @@ class CustomizeOverlay(QWidget):
         tog_row.addWidget(self._cues_btn)
         lay.addLayout(tog_row)
 
-        lay.addWidget(self._lbl("SYNTHETIC NEURAL VOICE ENGINE", 8))
+        lay.addWidget(self._lbl("VOICE ENGINE", 8))
         self._sel_engine = get_tts_engine()
         self._engine_btns: dict[str, QPushButton] = {}
         eng_row1 = QHBoxLayout(); eng_row1.setSpacing(5)
@@ -5575,7 +5674,7 @@ class CustomizeOverlay(QWidget):
         pip_lay = QVBoxLayout(self._piper_cont)
         pip_lay.setContentsMargins(0, 2, 0, 2)
         pip_lay.setSpacing(4)
-        pip_lay.addWidget(self._lbl("LOCAL PIPER MODEL (.ONNX) — FALLS BACK TO OS TTS / TEXT", 7))
+        pip_lay.addWidget(self._lbl("LOCAL PIPER MODEL (.ONNX) — FALLS BACK TO OS TTS / TEXT", 8))
         pip_row = QHBoxLayout(); pip_row.setSpacing(6)
         self._piper_path_input = QLineEdit(get_piper_model_path())
         self._piper_path_input.setPlaceholderText("Optional path to voice.onnx (leave blank for auto-scan / OS TTS)")
@@ -5597,7 +5696,7 @@ class CustomizeOverlay(QWidget):
         gem_lay = QVBoxLayout(self._gemini_cont)
         gem_lay.setContentsMargins(0, 4, 0, 4)
         gem_lay.setSpacing(4)
-        gem_lay.addWidget(self._lbl("GEMINI LIVE VOICE PERSONALITY", 8))
+        gem_lay.addWidget(self._lbl("GEMINI VOICE", 8))
         self._sel_voice = (voice or DEFAULT_VOICE)
         if self._sel_voice not in AVAILABLE_VOICES:
             self._sel_voice = DEFAULT_VOICE
@@ -5678,7 +5777,7 @@ class CustomizeOverlay(QWidget):
 
         # Audio Hardware
         lay.addSpacing(6)
-        lay.addWidget(self._lbl("HARDWARE AUDIO ROUTING", 8))
+        lay.addWidget(self._lbl("AUDIO DEVICES", 8))
         self._audio_hw_btn = QPushButton("🎧  CONFIGURE AUDIO DEVICES (INPUT && OUTPUT)")
         self._audio_hw_btn.setFixedHeight(32)
         self._audio_hw_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
@@ -5733,7 +5832,7 @@ class CustomizeOverlay(QWidget):
         lay.setContentsMargins(4, 6, 4, 6)
         lay.setSpacing(8)
 
-        lay.addWidget(self._lbl("ASSISTANT OPERATING MODE", 8))
+        lay.addWidget(self._lbl("OPERATING MODE", 8))
         p_row = QHBoxLayout(); p_row.setSpacing(8)
         self._proto_btns: dict[int, QPushButton] = {}
         for m, lbl_txt in [
@@ -5751,7 +5850,7 @@ class CustomizeOverlay(QWidget):
         self._refresh_proto_btns()
 
         p2_row = QHBoxLayout(); p2_row.setSpacing(8)
-        p2_row.addWidget(self._lbl("Focus Timer (min):", 7))
+        p2_row.addWidget(self._lbl("Focus Timer (min):", 8))
         self._pom_spin = QSpinBox(); self._pom_spin.setRange(5, 180)
         self._pom_spin.setValue(int(pcfg.get("pomodoro_work_min", 25)))
         self._pom_spin.setFixedHeight(26)
@@ -5765,14 +5864,14 @@ class CustomizeOverlay(QWidget):
         p2_row.addWidget(self._p2_dnd_chk, 1)
         lay.addLayout(p2_row)
 
-        lay.addWidget(self._lbl("OPTIONAL FOCUS APPS TO LAUNCH (COMMA SEPARATED — BLANK FOR NONE)", 7))
+        lay.addWidget(self._lbl("APPS TO OPEN IN FOCUS MODE (COMMA SEPARATED)", 8))
         self._focus_apps_input = QLineEdit(", ".join(pcfg.get("protocol2_apps") or []))
         self._focus_apps_input.setPlaceholderText("Optional: e.g. code, obsidian (leave blank to launch nothing)")
         self._focus_apps_input.setFixedHeight(28)
         self._focus_apps_input.setStyleSheet(self._input_style())
         lay.addWidget(self._focus_apps_input)
 
-        lay.addWidget(self._lbl("BACKGROUND SYSTEM GUARD THRESHOLDS", 7))
+        lay.addWidget(self._lbl("WARN ME ABOVE THESE LIMITS", 8))
         g_row = QHBoxLayout(); g_row.setSpacing(6)
         def _spin(val, lo, hi, sfx):
             sp = QSpinBox(); sp.setRange(lo, hi); sp.setValue(int(val)); sp.setSuffix(sfx)
@@ -5799,17 +5898,17 @@ class CustomizeOverlay(QWidget):
         from memory.config_manager import DEFAULT_KILL_HOTKEY, get_terminal_config
         tcfg = get_terminal_config()
         lay.addSpacing(4)
-        lay.addWidget(self._lbl("SMART TERMINAL & LIVE TYPING (CHARACTER-BY-CHARACTER)", 8))
+        lay.addWidget(self._lbl("TERMINAL AND TYPING", 8))
 
         t1_row = QHBoxLayout(); t1_row.setSpacing(6)
-        t1_row.addWidget(self._lbl("Preferred Terminal:", 7))
+        t1_row.addWidget(self._lbl("Preferred Terminal:", 8))
         self._term_pref_input = QLineEdit(tcfg.get("preferred_terminal", ""))
         self._term_pref_input.setPlaceholderText("Auto (konsole / wt / Terminal)")
         self._term_pref_input.setFixedHeight(26)
         self._term_pref_input.setStyleSheet(self._input_style())
         t1_row.addWidget(self._term_pref_input, 1)
 
-        t1_row.addWidget(self._lbl("Delay (ms):", 7))
+        t1_row.addWidget(self._lbl("Delay (ms):", 8))
         self._term_min_spin = _spin(tcfg.get("char_delay_min_ms", 15), 5, 200, "ms")
         self._term_max_spin = _spin(tcfg.get("char_delay_max_ms", 25), 5, 250, "ms")
         t1_row.addWidget(self._term_min_spin)
@@ -5821,13 +5920,13 @@ class CustomizeOverlay(QWidget):
         self._code_indent_chk.setChecked(bool(tcfg.get("code_safe_indent", False)))
         self._code_indent_chk.setStyleSheet("color: #88c0d0; font-size: 11px; background: transparent;")
         t1b_row.addWidget(self._code_indent_chk, 1)
-        t1b_row.addWidget(self._lbl("Capture Settle:", 7))
+        t1b_row.addWidget(self._lbl("Capture Settle:", 8))
         self._cap_settle_spin = _spin(tcfg.get("capture_settle_ms", 220), 80, 1000, "ms")
         t1b_row.addWidget(self._cap_settle_spin)
         lay.addLayout(t1b_row)
 
         t2_row = QHBoxLayout(); t2_row.setSpacing(6)
-        t2_row.addWidget(self._lbl("Tier 2 Enter Policy:", 7))
+        t2_row.addWidget(self._lbl("Before Enter:", 8))
         self._term_enter_combo = QComboBox()
         self._term_enter_combo.setFixedHeight(26)
         self._term_enter_combo.setStyleSheet(self._input_style())
@@ -5837,7 +5936,7 @@ class CustomizeOverlay(QWidget):
         self._term_enter_combo.setCurrentIndex(ent_idx)
         t2_row.addWidget(self._term_enter_combo, 1)
 
-        t2_row.addWidget(self._lbl("Abort Chord:", 7))
+        t2_row.addWidget(self._lbl("Abort Chord:", 8))
         self._term_kill_input = QLineEdit(tcfg.get("kill_hotkey", DEFAULT_KILL_HOTKEY))
         self._term_kill_input.setPlaceholderText(DEFAULT_KILL_HOTKEY)
         self._term_kill_input.setFixedHeight(26)
@@ -5863,7 +5962,7 @@ class CustomizeOverlay(QWidget):
 
         from memory.config_manager import get_workspace_output_dir
         lay.addSpacing(4)
-        lay.addWidget(self._lbl("DEFAULT WORKSPACE & DOCUMENT OUTPUT FOLDER", 7))
+        lay.addWidget(self._lbl("FOLDER FOR NEW DOCUMENTS", 8))
         self._workspace_dir_input = QLineEdit(str(get_workspace_output_dir()))
         self._workspace_dir_input.setFixedHeight(26)
         self._workspace_dir_input.setStyleSheet(self._input_style())
@@ -5912,7 +6011,7 @@ class CustomizeOverlay(QWidget):
 
         # Camera Device selector
         cam_hdr = QHBoxLayout()
-        cam_hdr.addWidget(self._lbl("OPTICAL SENSOR HARDWARE (CAMERA DEVICE)", 8))
+        cam_hdr.addWidget(self._lbl("CAMERA", 8))
         cam_hdr.addStretch()
         cam_ref_btn = QPushButton("↻ REFRESH")
         cam_ref_btn.setFixedSize(76, 20)
@@ -5944,14 +6043,14 @@ class CustomizeOverlay(QWidget):
 
         # Vision toggles row
         lay.addSpacing(4)
-        lay.addWidget(self._lbl("VISION & GESTURE TELEMETRY", 8))
+        lay.addWidget(self._lbl("GESTURES", 8))
 
         # Gesture preview overlay is strictly passive (renders annotated GestureTracker frames; no separate camera stream).
         # Standalone Pilot Live Feed toggle removed so Gestures always have exclusive, conflict-free camera access.
 
         # Gestures Toggle
         gest_row = QHBoxLayout()
-        gest_row.addWidget(self._lbl("VISION HAND GESTURE CONTROL", 8, color="#8bb0c0"))
+        gest_row.addWidget(self._lbl("HAND GESTURES", 8, color="#8bb0c0"))
         gest_row.addStretch()
         self._gesture_chk = QPushButton("🖐  GESTURES: " + ("ON" if self._gestures_enabled else "OFF"))
         self._gesture_chk.setFixedHeight(26)
@@ -5966,11 +6065,11 @@ class CustomizeOverlay(QWidget):
 
         # Audio Sensor Controls
         lay.addSpacing(6)
-        lay.addWidget(self._lbl("VOICE LINK & INPUT TRIGGERS", 8))
+        lay.addWidget(self._lbl("HOW BT LISTENS", 8))
 
         # Wake Word Toggle
         wake_row = QHBoxLayout()
-        wake_row.addWidget(self._lbl("WAKE WORD DETECTION (OPENWAKEWORD)", 8, color="#8bb0c0"))
+        wake_row.addWidget(self._lbl("WAKE WORD", 8, color="#8bb0c0"))
         wake_row.addStretch()
         self._wake_chk = QPushButton("🎙  WAKE WORD: " + ("ON" if self._wake_enabled else "OFF"))
         self._wake_chk.setFixedHeight(26)
@@ -5985,7 +6084,7 @@ class CustomizeOverlay(QWidget):
 
         # Push to Talk
         ptt_row = QHBoxLayout()
-        ptt_row.addWidget(self._lbl("PUSH-TO-TALK MODE (PTT)", 8, color="#8bb0c0"))
+        ptt_row.addWidget(self._lbl("PUSH TO TALK (HOLD CTRL+SPACE)", 8, color="#8bb0c0"))
         ptt_row.addStretch()
         self._ptt_chk = QPushButton("🔘  PTT: " + ("ON" if self._ptt_enabled else "OFF"))
         self._ptt_chk.setFixedHeight(26)
@@ -6000,7 +6099,7 @@ class CustomizeOverlay(QWidget):
 
         # Morning Brief
         brf_row = QHBoxLayout()
-        brf_row.addWidget(self._lbl("MORNING PROTOCOL SITREP BRIEF", 8, color="#8bb0c0"))
+        brf_row.addWidget(self._lbl("MORNING BRIEFING", 8, color="#8bb0c0"))
         brf_row.addStretch()
         self._brief_chk = QPushButton("☀  BRIEF: " + ("ON" if self._brief_enabled else "OFF"))
         self._brief_chk.setFixedHeight(26)
@@ -6023,7 +6122,7 @@ class CustomizeOverlay(QWidget):
         lay.setContentsMargins(4, 6, 4, 6)
         lay.setSpacing(8)
 
-        lay.addWidget(self._lbl("NEURAL CORE & MEMORY MATRIX", 8))
+        lay.addWidget(self._lbl("MEMORY", 8))
         mem_btn = QPushButton("🧠  OPEN TITAN MEMORY DATABASE")
         mem_btn.setFixedHeight(30)
         mem_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
@@ -6040,7 +6139,7 @@ class CustomizeOverlay(QWidget):
         lay.addWidget(mem_btn)
 
         lay.addSpacing(4)
-        lay.addWidget(self._lbl("TITAN MODULAR EXTENSION PLUGINS", 8))
+        lay.addWidget(self._lbl("PLUGINS", 8))
         plg_row = QHBoxLayout()
         plg_row.setSpacing(8)
         plg_btn = QPushButton("🧩  MANAGE PLUGINS")
@@ -6091,7 +6190,7 @@ class CustomizeOverlay(QWidget):
         lay.addWidget(fs_btn)
 
         lay.addSpacing(4)
-        lay.addWidget(self._lbl("SYSTEM INTEGRATION", 8))
+        lay.addWidget(self._lbl("SYSTEM", 8))
         sys_row = QHBoxLayout()
         sys_row.setSpacing(8)
         sc_btn = QPushButton("⊞  DESKTOP SHORTCUT")
@@ -6124,7 +6223,7 @@ class CustomizeOverlay(QWidget):
         page = QWidget(); page.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(page); lay.setContentsMargins(4, 4, 4, 4); lay.setSpacing(6)
 
-        lay.addWidget(self._lbl("ADAPTIVE MEMORY INSPECTOR (SQLITE + FTS5)", 9, color=C.PRI))
+        lay.addWidget(self._lbl("WHAT BT REMEMBERS", 9, color=C.PRI))
         filter_row = QHBoxLayout(); filter_row.setSpacing(5)
         self._mem_search = QLineEdit()
         self._mem_search.setPlaceholderText("Search memories...")
@@ -8780,7 +8879,7 @@ class MainWindow(QMainWindow):
         self._mute_hotkey_sc = QShortcut(QKeySequence("Alt+Shift+M"), self)
         self._mute_hotkey_sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
         self._mute_hotkey_sc.activated.connect(self._on_mute_hotkey_triggered)
-        for keys, slot in (("Ctrl+H", self._open_history),
+        for keys, slot in (("F1", self._open_help), ("Ctrl+H", self._open_history),
                            ("Ctrl+B", lambda: self._set_full_view(not self._full_view))):
             sc = QShortcut(QKeySequence(keys), self)
             sc.activated.connect(slot)
@@ -8869,7 +8968,7 @@ class MainWindow(QMainWindow):
             )
             hc.addWidget(self._mini_btn)
 
-            self._cmd_palette = CommandPaletteDialog(on_execute=self._on_cmd_palette_run)
+            self._cmd_palette = CommandPaletteDialog(on_execute=self._on_cmd_palette_run, provider=self._palette_entries)
             sc_titan = QShortcut(QKeySequence("Ctrl+Shift+T"), self)
             sc_titan.setContext(Qt.ShortcutContext.ApplicationShortcut)
             sc_titan.activated.connect(self._titan_btn.cycle_next)
@@ -8877,13 +8976,7 @@ class MainWindow(QMainWindow):
 
             sc_palette = QShortcut(QKeySequence("Ctrl+K"), self)
             sc_palette.setContext(Qt.ShortcutContext.ApplicationShortcut)
-            sc_palette.activated.connect(
-                lambda: (
-                    self._cmd_palette.apply_theme(),
-                    self._cmd_palette.move(self.geometry().center().x() - 220, self.geometry().center().y() - 145),
-                    self._cmd_palette.show(),
-                )
-            )
+            sc_palette.activated.connect(self._open_palette)
             self._cmd_palette_sc = sc_palette
             sc_dict = QShortcut(QKeySequence("Ctrl+Shift+D"), self)
             sc_dict.setContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -9362,12 +9455,11 @@ class MainWindow(QMainWindow):
         self._history_overlay.raise_()
 
     def _place_history(self) -> None:
-        ov = getattr(self, "_history_overlay", None)
-        if ov is None:
-            return
         cw = self.centralWidget()
-        w, h = min(ov.WANT_W, cw.width() - 24), min(ov.WANT_H, cw.height() - 24)
-        ov.setGeometry((cw.width() - w) // 2, (cw.height() - h) // 2, w, h)
+        for ov in (getattr(self, "_history_overlay", None), getattr(self, "_help_overlay", None)):
+            if ov is not None:
+                w, h = min(ov.WANT_W, cw.width() - 24), min(ov.WANT_H, cw.height() - 24)
+                ov.setGeometry((cw.width() - w) // 2, (cw.height() - h) // 2, w, h)
 
     def _toggle_fullscreen(self):
         if self.isFullScreen():
@@ -11299,6 +11391,10 @@ class MainWindow(QMainWindow):
                 return
         except Exception:
             pass
+        for ov in (getattr(self, "_help_overlay", None), getattr(self, "_history_overlay", None)):
+            if ov is not None and ov.isVisible():
+                ov.hide()
+                return
         if hasattr(self, '_fullscreen_news_modal') and self._fullscreen_news_modal.isVisible():
             self._fullscreen_news_modal.hide_modal()
             return
@@ -11762,8 +11858,12 @@ class MainWindow(QMainWindow):
         f1_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         f1_lbl.setStyleSheet("background: #031422; color: #00e5ff; border: 1px solid #144460; border-radius: 2px; padding: 1px 3px;")
         lay.addWidget(f1_lbl)
+        f1_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        f1_lbl.mousePressEvent = lambda _e: self._open_help()
 
         h_lbl = QLabel("Help")
+        h_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        h_lbl.mousePressEvent = lambda _e: self._open_help()
         h_lbl.setFont(QFont("Segoe UI", 8))
         h_lbl.setStyleSheet("color: #4a788c; background: transparent;")
         lay.addWidget(h_lbl)
@@ -11775,10 +11875,22 @@ class MainWindow(QMainWindow):
         f11_lbl.setStyleSheet("background: #031422; color: #00e5ff; border: 1px solid #144460; border-radius: 2px; padding: 1px 3px;")
         lay.addWidget(f11_lbl)
 
-        fs_lbl = QLabel("Toggle Fullscreen")
+        fs_lbl = QLabel("Full screen")
         fs_lbl.setFont(QFont("Segoe UI", 8))
         fs_lbl.setStyleSheet("color: #4a788c; background: transparent;")
         lay.addWidget(fs_lbl)
+        for key, what, slot in (("Ctrl+K", "Find anything", self._open_palette),):
+            lay.addSpacing(6)
+            k = QLabel(key)
+            k.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            k.setStyleSheet("background: #031220; color: #00e5ff; border: 1px solid #144460; border-radius: 2px; padding: 1px 3px;")
+            t = QLabel(what)
+            t.setFont(QFont("Segoe UI", 8))
+            t.setStyleSheet("color: #6ba3b8; background: transparent;")
+            for w_ in (k, t):
+                w_.setCursor(Qt.CursorShape.PointingHandCursor)
+                w_.mousePressEvent = lambda _e, go=slot: go()
+                lay.addWidget(w_)
 
         lay.addStretch()
 
@@ -11793,7 +11905,8 @@ class MainWindow(QMainWindow):
         vol_btn.setFixedSize(24, 24)
         vol_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         vol_btn.setStyleSheet("QPushButton { background: transparent; color: #6ba3b8; border: none; font-size: 12px; } QPushButton:hover { color: #00e5ff; }")
-        vol_btn.clicked.connect(self._toggle_mute)
+        vol_btn.setToolTip("Spoken replies on or off")
+        vol_btn.clicked.connect(self._toggle_voice_output_quick)
         lay.addWidget(vol_btn)
 
         # Settings
@@ -12276,13 +12389,104 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-    def _on_cmd_palette_run(self, cmd: str) -> None:
-        if cmd == "/minihud":
-            if hasattr(self, "_mini_btn"):
-                self._mini_btn.click()
+    # ── Ctrl+K and F1 ────────────────────────────────────────────────────────
+
+    def _open_palette(self) -> None:
+        pal = getattr(self, "_cmd_palette", None)
+        if pal is None:
             return
-        if callable(getattr(self, "on_text_submit", None)):
-            self.on_text_submit(cmd)
+        pal.open_at(self.mapToGlobal(self.rect().center()))
+
+    def _palette_entries(self) -> list:
+        """Everything Ctrl+K can do, as (label, action). An action is a function,
+        or text to send to BT; text that ends in a space waits to be finished."""
+        entries: list = []
+        try:
+            from core.chat_store import get_chat_store
+            entries += [(f"Again: {t}", t) for t in get_chat_store().recent_prompts(6)]
+        except Exception:
+            pass
+        entries += [
+            ("Microphone on or off", self._toggle_mute),
+            ("Stop BT", self._do_interrupt),
+            ("Show BT my screen", self._capture_screen_context),
+            ("Show BT something with the camera", self._trigger_show_bt),
+            ("Attach a file", self._drop_zone._browse),
+            ("Past conversations", self._open_history),
+            ("Clear the chat view", self._log.clear),
+            ("Side panels on or off", lambda: self._set_full_view(not self._full_view)),
+            ("Tasks and reminders", self._tasks_btn.click),
+            ("Add a task", "add task "),
+            ("Focus mode or normal mode", self._cycle_protocol_mode),
+            ("Standby on or off", self._toggle_standby_btn),
+            ("Hand gestures on or off", lambda: self._toggle_gestures(None)),
+            ("Spoken replies on or off", self._toggle_voice_output_quick),
+            ("Sound effects on or off", self._toggle_cues_quick),
+            ("Small floating eye (Mini-HUD)", self._mini_btn.click),
+            ("Full screen", self._toggle_fullscreen),
+            ("Help", self._open_help),
+            ("Lock the computer", "lock screen"),
+            ("Volume up", "volume up"),
+            ("Volume down", "volume down"),
+            ("Open settings", self._open_customize),
+        ]
+        try:
+            from core.titan_modes import TITAN_ORDER, get_titan
+            entries += [(f"Titan: {get_titan(t).name}, {get_titan(t).role}",
+                         lambda t=t: self._titan_btn._select_titan(t)) for t in TITAN_ORDER]
+        except Exception:
+            pass
+        entries += [(f"Setting: {s.label}", lambda s=s: self._open_setting(s), s.words)
+                    for s in settings_index.SETTINGS]
+        try:
+            from core.skills.registry import get_default_registry
+            entries += [(f"Skill: {p.metadata.display_name}", f"/{p.name} ", p.metadata.description)
+                        for p in get_default_registry().list_usable()]
+        except Exception:
+            pass
+        return entries
+
+    def _open_setting(self, setting) -> None:
+        self._open_customize()
+        if self._customize_overlay is not None:
+            self._customize_overlay.open_setting(setting)
+
+    def _on_cmd_palette_run(self, action) -> None:
+        if callable(action):
+            action()
+            return
+        text = str(action or "")
+        if not text.strip():
+            return
+        self._input.setText(text)
+        if text.endswith(" "):
+            self.activateWindow()
+            self._input.setFocus()
+        else:
+            self._send()
+
+    def _open_help(self) -> None:
+        old = getattr(self, "_help_overlay", None)
+        if old is not None:
+            showing = old.isVisible()
+            old.hide()
+            old.deleteLater()
+            self._help_overlay = None
+            if showing:
+                return
+        from core.help_ui import HelpOverlay
+        mgr = self._hotkey_mgr
+        self._help_overlay = HelpOverlay(
+            self.centralWidget(),
+            summon=mgr.chord if mgr else "Alt+Shift+B",
+            summon_note=(f"Showing BT from anywhere is off right now. {mgr.status_message}"
+                         if mgr and mgr.scope != "global" else ""),
+            on_diagnostics=lambda: self._on_cmd_palette_run("health"),
+        )
+        self._place_history()
+        self._help_overlay.show()
+        self._help_overlay.raise_()
+        self._help_overlay.setFocus()
 
     def _apply_name_update(self, name: str, user_name: str, ui_color: str = "",
                            voice: str = ""):
@@ -13513,6 +13717,23 @@ class MainWindow(QMainWindow):
             self.on_backend_changed()
 
 
+def _dark_palette() -> QPalette:
+    """Light text on dark for every control without a style of its own, so
+    nothing depends on whether the desktop runs a light or a dark theme."""
+    r, pal = QPalette.ColorRole, QPalette()
+    for role, colour in (
+        (r.Window, "#020d18"), (r.Base, "#01070e"), (r.AlternateBase, "#031220"),
+        (r.Button, "#041522"), (r.ToolTipBase, "#031220"), (r.Highlight, "#144460"),
+        (r.WindowText, "#e0f7fc"), (r.Text, "#e0f7fc"), (r.ButtonText, "#e0f7fc"),
+        (r.ToolTipText, "#e0f7fc"), (r.HighlightedText, "#ffffff"),
+        (r.PlaceholderText, "#6ba3b8"), (r.Link, "#00e5ff"),
+    ):
+        pal.setColor(role, QColor(colour))
+    for role in (r.WindowText, r.Text, r.ButtonText):
+        pal.setColor(QPalette.ColorGroup.Disabled, role, QColor("#4a788c"))
+    return pal
+
+
 class _RootShim:
     def __init__(self, app: QApplication):
         self._app = app
@@ -13527,6 +13748,7 @@ class BTUI:
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
         apply_app_identity(self._app)
+        self._app.setPalette(_dark_palette())
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)
         if splash is not None:

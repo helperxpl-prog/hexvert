@@ -114,7 +114,7 @@ if _QT_OK:
         def _mk_btn(self, text: str) -> QPushButton:
             b = QPushButton(text)
             b.setFixedHeight(26)
-            b.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            b.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(
                 f"QPushButton {{ background: #041320; color: {self._accent}; border: 1px solid #1a4b68; "
@@ -149,7 +149,7 @@ if _QT_OK:
             val = bool(self._prefs.get(key, True))
             b = QPushButton(f"● {label}: {'ON' if val else 'OFF'}" if val else f"○ {label}: OFF")
             b.setFixedHeight(28)
-            b.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            b.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setProperty("pref_key", key)
             b.setProperty("pref_label", label)
@@ -185,7 +185,7 @@ if _QT_OK:
 
             # Live active Titan + voice profile readout
             self._titan_voice_lbl = QLabel("")
-            self._titan_voice_lbl.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+            self._titan_voice_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
             self._titan_voice_lbl.setStyleSheet(
                 f"color: #e8f8ff; background: #041320; border: 1px solid #144460; border-radius: 4px; padding: 5px 7px;"
             )
@@ -203,7 +203,7 @@ if _QT_OK:
             r2 = QHBoxLayout(); r2.setSpacing(6)
             cd_val = int(self._prefs.get("titan_override_sec", 120))
             self._cd_lbl = QLabel(f"Override hold: {cd_val}s")
-            self._cd_lbl.setFont(QFont("Segoe UI", 7))
+            self._cd_lbl.setFont(QFont("Segoe UI", 8))
             self._cd_lbl.setStyleSheet("color: #88c0d0; background: transparent;")
             r2.addWidget(self._cd_lbl)
             sl = QSlider(Qt.Orientation.Horizontal)
@@ -262,7 +262,7 @@ if _QT_OK:
             # Row 5: Voiceprint + Triggers + Calendar
             r5 = QHBoxLayout(); r5.setSpacing(6)
             self._vp_lbl = QLabel("")
-            self._vp_lbl.setFont(QFont("Segoe UI", 7))
+            self._vp_lbl.setFont(QFont("Segoe UI", 8))
             self._vp_lbl.setStyleSheet("color: #88c0d0; background: transparent;")
             r5.addWidget(self._vp_lbl, 1)
             vp_clr = self._mk_btn("Clear Voiceprints")
@@ -273,7 +273,7 @@ if _QT_OK:
             # Row 6: Local Eval & Trace Telemetry card
             self._stats_lbl = QLabel("")
             self._stats_lbl.setWordWrap(True)
-            self._stats_lbl.setFont(QFont("Courier New", 7))
+            self._stats_lbl.setFont(QFont("Courier New", 8))
             self._stats_lbl.setStyleSheet(
                 "color: #d8f4ff; background: #010d18; border: 1px solid #0f3249; border-radius: 4px; padding: 6px;"
             )
@@ -282,7 +282,7 @@ if _QT_OK:
             # Inline status + Refresh row
             ref_row = QHBoxLayout()
             self._feedback_lbl = QLabel("Ready — click Test Chime or Test Voice to preview active Titan.")
-            self._feedback_lbl.setFont(QFont("Segoe UI", 7))
+            self._feedback_lbl.setFont(QFont("Segoe UI", 8))
             self._feedback_lbl.setStyleSheet(f"color: {self._accent}; background: transparent;")
             ref_row.addWidget(self._feedback_lbl, 1)
             ref_btn = self._mk_btn("↻ Refresh Status")

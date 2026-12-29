@@ -83,7 +83,7 @@ if _QT_OK:
                 nm.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
                 nm.setStyleSheet(f"color: {ch.palette.primary}; border: none; background: transparent;")
                 rl = QLabel(SHORT_ROLES.get(tid, ch.role))
-                rl.setFont(QFont("Segoe UI", 7))
+                rl.setFont(QFont("Segoe UI", 8))
                 rl.setStyleSheet(f"color: {ch.palette.text_muted}; border: none; background: transparent;")
                 txt.addWidget(nm)
                 txt.addWidget(rl)
@@ -118,7 +118,7 @@ if _QT_OK:
             self.setStyleSheet(
                 f"QPushButton {{ background: {ch.palette.surface}; color: {ch.palette.primary}; "
                 f"border: 1px solid {ch.palette.border}; border-radius: 4px; padding: 0 8px; "
-                f"font-size: 10px; font-weight: bold; }}"
+                f"font-size: 11px; font-weight: bold; }}"
                 f"QPushButton:hover {{ border-color: {ch.palette.primary}; }}"
             )
 

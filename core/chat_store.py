@@ -115,6 +115,14 @@ class ChatStore:
                 "SELECT id, session, role, name, text, at FROM messages WHERE session=? ORDER BY id",
                 (session,))]
 
+    def recent_prompts(self, limit: int = 6) -> list[str]:
+        """The last different things you typed or said, newest first."""
+        with self._lock:
+            rows = self._conn().execute(
+                "SELECT text FROM messages WHERE role='you' AND length(text) <= 80 "
+                "GROUP BY text ORDER BY MAX(id) DESC LIMIT ?", (limit,)).fetchall()
+        return [r[0] for r in rows if "\n" not in r[0]]
+
     def delete(self, session: str) -> None:
         with self._lock:
             self._conn().execute("DELETE FROM messages WHERE session=?", (session,))
