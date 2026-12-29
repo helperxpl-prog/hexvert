@@ -1,6 +1,7 @@
 """Devices, wake phrase, loudness and undo, without a microphone or speakers."""
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import threading
@@ -192,6 +193,16 @@ class WakeWordTests(unittest.TestCase):
                     wake_word.unpack(archive)
                 self.assertTrue(wake_word.is_ready())
                 self.assertEqual([p.name for p in place.parent.iterdir()], ["the-model"])
+
+
+class NoSoundTests(unittest.TestCase):
+    def test_a_computer_without_a_sound_system(self):
+        """There, PortAudio refuses with an error of its own as soon as it is imported. The app must still start."""
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "sounddevice.py").write_text("class PortAudioError(Exception): pass\nraise PortAudioError('no server')\n")
+            code = f"import sys; sys.path[:0] = [{folder!r}, {str(Path(__file__).resolve().parent.parent)!r}]\nfrom core import live_audio, sound_cues, sound_out, tts\nprint(sound_out.sd)"
+            done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(done.stdout.strip(), "None", done.stderr[-500:])
 
 
 class VoiceMeterTests(unittest.TestCase):

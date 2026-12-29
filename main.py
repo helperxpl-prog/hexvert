@@ -1876,6 +1876,8 @@ class HexvertLive:
                 self._health.set_status(part, *start())
             except Exception as exc:
                 self._health.set_status(part, "degraded", str(exc)[:60])
+        if live_audio.sd is None:
+            self.ui.write_log("SYS: Sound is unavailable on this computer. You can still type.")
         try:
             self._start_reminders()
         except Exception as exc:
