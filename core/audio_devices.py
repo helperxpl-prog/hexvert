@@ -172,9 +172,12 @@ def resolve(name: str, kind: str) -> Optional[int]:
     wanted = (name or "").strip()
     if wanted in ("", DEFAULT_LABEL):
         return None
-    for device in _devices(kind):
-        if wanted in (device.label, device.name):
-            return device.number
+    with _lock:
+        known = (_found or {}).get(kind)
+    for devices in filter(None, (known, _devices(kind))):       # what was found earlier, if it still opens
+        for device in devices:
+            if wanted in (device.label, device.name) and _try(device.number, kind) >= 0:
+                return device.number
     try:                                        # chosen under another sound system, or with its name cut off
         for alike in (lambda n: n == wanted, lambda n: n.startswith(wanted[:24]) or wanted.startswith(n[:24])):
             for offer in _offers(kind):

@@ -83,13 +83,13 @@ class TestPolishAndPackaging(unittest.TestCase):
         self.assertNotEqual(cfg_sc["tts_speed"], cfg_ro["tts_speed"])
         eng_sc = NativeOSTTSEngine(unit_id=cfg_sc["unit_id"], rate=cfg_sc["tts_speed"], pitch_hz=cfg_sc["tts_pitch_hz"])
         eng_ro = NativeOSTTSEngine(unit_id=cfg_ro["unit_id"], rate=cfg_ro["tts_speed"], pitch_hz=cfg_ro["tts_pitch_hz"])
-        self.assertEqual(eng_sc._unit_id, "kiln")
-        self.assertEqual(eng_ro._unit_id, "dart")
-        self.assertNotEqual(eng_sc._pitch_hz, eng_ro._pitch_hz)
-        self.assertNotEqual(eng_sc._rate, eng_ro._rate)
+        self.assertEqual(eng_sc._unit, "kiln")
+        self.assertEqual(eng_ro._unit, "dart")
+        self.assertNotEqual(eng_sc._pitch, eng_ro._pitch)
+        self.assertNotEqual(eng_sc._faster, eng_ro._faster)
         p_sc = create_tts_player({"tts_engine": "os_tts", "unit_id": "kiln", "use_unit_voice": True})
         if isinstance(p_sc._engine, NativeOSTTSEngine):
-            self.assertEqual(p_sc._engine._unit_id, "kiln")
+            self.assertEqual(p_sc._engine._unit, "kiln")
 
     def test_audio_loopback_mocked_linux(self) -> None:
         from core.audio_loopback import discover_loopback_devices
