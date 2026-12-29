@@ -216,7 +216,7 @@ Hexvert has no server of its own, no telemetry and no account. Your settings, me
 ## 👤 Credits and licence
 
 <!-- licence:start -->
-Hexvert is made by [@helperxpl-prog](https://github.com/helperxpl-prog). It is licensed under CC BY-NC 4.0: you may use, change and share it with credit, but not commercially. The licence and the credits are in [LICENSE](LICENSE).
+Hexvert is made by [@helperxpl-prog](https://github.com/helperxpl-prog). It is licensed under CC BY-NC 4.0. The licence and the credits are in [LICENSE](LICENSE).
 <!-- licence:end -->
 
 More: [privacy notice](legal/PRIVACY.md) and [software by others in Hexvert](legal/THIRD_PARTY_NOTICES.txt).
