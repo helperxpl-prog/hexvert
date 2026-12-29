@@ -1,0 +1,151 @@
+"""
+core/live_link.py — What Hexvert asks of Gemini Live, and what it makes of the words that come back.
+
+The Live service is a preview. A field it accepts today it may refuse tomorrow,
+and then the whole connection fails. `Extras` keeps the fields Hexvert can do
+without apart, so that one of them can be left out and the user still has a voice.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any, Optional
+
+log = logging.getLogger("hexvert.live")
+
+MODEL = "models/gemini-3.1-flash-live-preview"
+
+LANGUAGES = ["en-IN", "en-US"]
+# Names and commands that speech recognition gets wrong when it has never heard of them.
+VOCABULARY = [
+    "Hexvert", "Prism", "Kiln", "Quill", "Tempo", "Anvil", "Loom", "Vesktop", "Discord", "EndeavourOS", "Firefox", "Chrome",
+    "Spotify", "minimize", "maximize", "switch tab",
+    "close window", "volume up", "volume down", "mute", "pause", "play",
+]
+
+_REFUSED = ("invalid_argument", "unknown name", "unexpected keyword")
+
+
+class Extras:
+    """What is asked beyond the plain conversation. What the service refuses is not asked again."""
+
+    def __init__(self) -> None:
+        self.tuning = True              # pauses, picture size, thinking
+        self.transcript = 2             # 2: languages, vocabulary and mode; 1: languages; 0: only on
+        self.proactive = True           # staying silent when somebody else is spoken to
+
+    def give_up_one(self, error: str) -> str:
+        """Leave out what the error is about. Gives its name, or "" when no extra can be to blame."""
+        error = error.lower()
+
+        def about(*words: str) -> bool:
+            return any(word in error for word in words)
+        refused = about(*_REFUSED)
+        if self.tuning and about("realtime_input", "media_resolution", "thinking"):
+            guilty = "tuning"
+        elif self.transcript and about("transcription", "vocabulary", "language_code"):
+            guilty = "transcript"
+        elif self.proactive and about("proactiv"):
+            guilty = "proactive"
+        elif self.tuning and refused:
+            guilty = "tuning"
+        elif self.transcript and (refused or about("1007")):
+            guilty = "transcript"
+        elif self.proactive and refused:
+            guilty = "proactive"
+        else:
+            return ""
+        setattr(self, guilty, self.transcript - 1 if guilty == "transcript" else False)
+        log.info("The Live service refused %s; connecting without it", guilty)
+        return guilty
+
+
+def _transcript_fields(types: Any, level: int) -> dict:
+    known = types.AudioTranscriptionConfig.model_fields         # an older package has fewer of them
+    wanted = {"language_codes": LANGUAGES, "custom_vocabulary": VOCABULARY, "mode": "SMART"}
+    return {name: value for name, value in list(wanted.items())[:(0, 1, 3)[level]] if name in known}
+
+
+def _tuning_fields() -> dict:
+    from memory.config_manager import get_media_resolution, get_thinking_enabled, get_turn_tuning
+    fields: dict[str, Any] = {}
+    turn = get_turn_tuning()
+    if turn.get("enabled", True):
+        # How long a pause ends the user's turn is most of the wait before an answer.
+        hearing = {"silence_duration_ms": turn["silence_ms"], "prefix_padding_ms": turn["prefix_ms"]}
+        for edge in ("start", "end"):
+            if turn[f"{edge}_sensitivity"] in ("high", "low"):
+                hearing[f"{edge}_of_speech_sensitivity"] = f"{edge}_SENSITIVITY_{turn[f'{edge}_sensitivity']}".upper()
+        fields["realtime_input_config"] = {"automatic_activity_detection": hearing}
+    size = get_media_resolution()
+    if size != "default":               # pictures stay in the conversation, so their size counts for every later turn
+        fields["media_resolution"] = f"MEDIA_RESOLUTION_{size.upper()}"
+    if get_thinking_enabled():
+        fields["thinking_config"] = {"thinking_budget": -1}
+    return fields
+
+
+def build_config(types: Any, *, instructions: str, tools: list, voice: str, handle: Optional[str], extras: Extras) -> Any:
+    """Everything for one connection. With the `handle` of an earlier one, that conversation goes on."""
+    from memory.config_manager import get_proactive_audio_enabled
+    fields: dict[str, Any] = {
+        "system_instruction": instructions,
+        "tools": [{"function_declarations": tools}],
+        "response_modalities": ["AUDIO"],
+        "speech_config": {"voice_config": {"prebuilt_voice_config": {"voice_name": voice}}},
+        "input_audio_transcription": _transcript_fields(types, extras.transcript),
+        "output_audio_transcription": {},
+        "session_resumption": {"handle": handle},
+        "context_window_compression": {"sliding_window": {}},       # so a long talk does not end when the window is full
+    }
+    if extras.proactive and get_proactive_audio_enabled():
+        fields["proactivity"] = {"proactive_audio": True}
+    if extras.tuning:
+        fields.update(_tuning_fields())
+    return types.LiveConnectConfig(**fields)
+
+
+# ── Words ────────────────────────────────────────────────────────────────────
+
+_NOT_WORDS = re.compile(r"<ctrl\d+>|[\x00-\x08\x0b-\x1f]", re.I)
+LONG = 12           # characters; a longer piece that comes twice was sent twice, a shorter one may have been said twice
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.split())
+
+
+class Transcript:
+    """The words of one side in one turn, which arrive in pieces.
+
+    After a tool call the service sends the end of the answer once more.
+    """
+
+    def __init__(self) -> None:
+        self._text = ""
+        self._last = ""
+
+    def add(self, piece: Optional[str]) -> bool:
+        """False when there was nothing new in it."""
+        piece = _NOT_WORDS.sub("", piece or "")
+        words = _plain(piece)
+        if not words:
+            self._text += " " if piece else ""
+            return False
+        if words in _plain(self._text) if len(words) >= LONG else words == self._last and words[-1] in ".!?":
+            return False
+        if self._text[-1:] in tuple(".!?") and piece[0].isupper():
+            self._text += " "
+        self._text += piece
+        self._last = words
+        return True
+
+    @property
+    def text(self) -> str:
+        return _plain(self._text)
+
+    def take(self) -> str:
+        """The text, and start anew."""
+        text = self.text
+        self._text = self._last = ""
+        return text

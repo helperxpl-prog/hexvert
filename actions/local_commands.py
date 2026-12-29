@@ -21,6 +21,20 @@ from core.platform import get_platform_adapter
 log = logging.getLogger("hexvert.local_commands")
 
 
+_POLITE = re.compile(r"^(?:(?:hey|ok|okay)\s+)?(?:hexvert\b[, ]*)?(?:(?:can|could|would) you\s+)?(?:please\s+)?|[, ]*(?:\bplease)?[ .!?]*$", re.I)
+
+
+_MORE = re.compile(
+    r"(?:,|;|\.|\band|\bthen|\bafter that)\s+(?:also |then |please |after that )*(?:add|answer|ask|book|build|call|change|check|close|copy|create|"
+    r"delete|dim|download|email|explain|find|fix|go|install|launch|look|make|message|minimi[sz]e|move|mute|open|pause|play|press|put|read|"
+    r"remind|remove|rename|run|save|scroll|search|send|set|show|start|stop|switch|take|tell|translate|turn|type|update|wait|write)\b", re.I)
+
+
+def asks_for_more(text: str) -> bool:
+    """Two requests in one sentence, such as "remember I am in Delhi and set a reminder". The model does those, step by step."""
+    return bool(_MORE.search(_POLITE.sub("", (text or "").strip())))
+
+
 def _get_system_stats() -> Tuple[str, str]:
     """Gather cross-platform CPU, RAM, Battery, Thermal, and GPU metrics."""
     stats = get_platform_adapter().get_system_stats(include_processes=False)
@@ -52,7 +66,9 @@ def _get_system_stats() -> Tuple[str, str]:
 def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, str]]:
     """Inspect text for local zero-token patterns."""
     raw = (text or "").strip()
-    low = raw.lower()
+    # The whole sentence has to be the command. "Open Spotify and set the volume to 30"
+    # is more than a volume command, and answering only half of it would lose the rest.
+    low = _POLITE.sub("", raw.lower()).strip(" .!?,")
     if not low:
         return None
 
@@ -107,12 +123,12 @@ def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, st
         return res.message, f"SYS: {res.message}"
 
     # ── 2. Screen Glance / Error Diagnosis ───────────────────────────────────
-    if any(p in low for p in (
+    if low in (
         "look at my screen", "read my screen", "what's on my screen", "whats on my screen",
         "glance at screen", "screen glance", "explain this error", "diagnose error",
         "diagnose this error", "check screen for error", "read the error on screen",
-        "explain error on screen", "explain this error on screen",
-    )):
+        "explain error on screen", "explain this error on screen", "what is on my screen",
+    ):
         try:
             from core.screen_glance import execute_screen_glance
             return execute_screen_glance(user_query=raw)
@@ -134,14 +150,14 @@ def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, st
         res = adapter.volume_control("down", "5")
         return res.message, f"SYS: {res.message}"
 
-    vol_m = re.search(r"(?:set\s+volume(?:\s+to)?|volume)\s+(\d{1,3})\s*%?", low)
+    vol_m = re.fullmatch(r"(?:set |turn |put )?(?:the )?volume (?:to |at )?(\d{1,3}) ?(?:%|percent)?", low)
     if vol_m:
         val = max(0, min(100, int(vol_m.group(1))))
         res = adapter.volume_control("set", str(val))
         return res.message, f"SYS: {res.message}"
 
     # ── 4. Mood-Aware YouTube Mix ─────────────────────────────────────────────
-    if any(p in low for p in (
+    if re.sub(r" (?:on|from) youtube$", "", low) in (
         "play my mix", "play my mixes", "my mix", "my mixes", "open my mix",
         "open my mixes", "play mix", "play a mix", "play me a mix", "mood mix",
         "play mood mix", "play something based on my mood", "play music based on my mood",
@@ -149,7 +165,7 @@ def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, st
         "vibe mix", "youtube mix", "play youtube mix", "play playlist",
         "play a playlist", "play something chill", "play something hype",
         "play something upbeat", "play something to focus",
-    )):
+    ):
         try:
             from core.mood_detector import detect_mood
             from actions.youtube_video import play_mood_mix
@@ -177,7 +193,7 @@ def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, st
         return "Desktop workspace displayed.", f"SYS: {res.message}"
 
     # ── 7. Gesture Profiles ───────────────────────────────────────────────────
-    prof_m = re.search(r"(?:set\s+)?gesture\s+profile\s+(?:to\s+)?([a-zA-Z/]+)", low)
+    prof_m = re.fullmatch(r"(?:set )?(?:the )?gesture profile (?:to )?([a-z/]+)", low)
     if prof_m or low in ("precision gestures", "balanced gestures", "snap gestures", "flick gestures"):
         prof_name = prof_m.group(1).strip() if prof_m else low.split()[0]
         if prof_name in ("flick", "flicks"):

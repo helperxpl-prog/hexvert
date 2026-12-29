@@ -71,7 +71,7 @@ class TestActionFirstRoutingAndTools(unittest.TestCase):
     def test_main_and_ai_router_pass_tools_on_live_and_fallback(self) -> None:
         main_src = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
         router_src = (REPO_ROOT / "core" / "ai_router.py").read_text(encoding="utf-8")
-        self.assertIn('tools=[{"function_declarations": _all_decls}]', main_src)
+        self.assertIn("tools=_all_decls", main_src)
         self.assertIn("tools=all_decls", main_src)
         self.assertIn('base_kw["tools"] = [{"function_declarations": tools}]', router_src)
 

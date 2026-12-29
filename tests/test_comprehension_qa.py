@@ -173,9 +173,8 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
         tt = get_turn_tuning()
         self.assertGreaterEqual(tt["silence_ms"], 800)
 
-        # Confirm main.py arms echo-tail guard on barge-in and logs STT at DEBUG
+        # main.py arms the echo guard when it is interrupted: tests/test_live_loop.py
         main_src = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertIn("self._tail_until = time.monotonic() + self._out_latency + _TAIL_MARGIN", main_src)
         self.assertIn('logging.getLogger("hexvert.comprehension")', main_src)
         self.assertIn("build_interrupt_context", main_src)
 
