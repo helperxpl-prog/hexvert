@@ -217,7 +217,7 @@ hexvert/
 ├── plugins/                  # Drop-in autonomous extensions
 ├── actions/                  # Built-in skills (search, vision, apps, system control, etc.)
 ├── memory/                   # Local persistent memory & configuration manager
-└── core/                     # Voice synthesis, audio DSP, visemes, and models
+└── core/                     # Voice synthesis, audio, and models
 ```
 
 ---

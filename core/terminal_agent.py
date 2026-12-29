@@ -399,15 +399,8 @@ def backup_config_files(
                 bak = Path(f"{p}.{int(time.time())}.bak")
             shutil.copy2(p, bak)
             created.append(str(bak))
-            try:
-                from core.undo import undo_stack
-                orig_path, bak_path = p, bak
-                undo_stack.push(
-                    f"Restore {orig_path.name} from {bak_path.name}",
-                    lambda o=orig_path, b=bak_path: shutil.copy2(b, o) if b.exists() else None,
-                )
-            except Exception:
-                pass
+            from core.undo import push_undo
+            push_undo(f"the change to {p.name}", lambda here=p, copy=bak: f"Restored {shutil.copy2(copy, here)}.")
         except Exception as exc:
             log.debug("Backup skipped for %s: %s", p, exc)
     return created

@@ -140,23 +140,22 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
         key="ui_media",
         label="HUD Interface and Live OS Media Player",
         libraries=(
-            "PySide6 and QPainter for the holographic animated face and frameless HUD (no OpenGL or GPU required)",
-            "numpy for procedural avatar posing and viseme frame calculations",
+            "PySide6 and QPainter for the unit's eye and the frameless HUD (no OpenGL or GPU required)",
+            "numpy for the loudness of the voice, which the eye moves with",
             "jeepney (pure-Python D-Bus client) with playerctl and gdbus fallback for Linux MPRIS2 media sync",
             "winrt-Windows.Media.Control and winrt-Windows.Storage.Streams for Windows SMTC media sync",
             "psutil and pynvml for CPU, RAM, battery, and NVIDIA GPU telemetry",
         ),
         deep_architecture=(
-            "The UI runs on PySide6 with the animated face drawn in software using QPainter and posed via "
-            "numpy from scheduled 20 ms viseme frames synchronized to audio playback latency. "
+            "The UI runs on PySide6. The eye is drawn in software using QPainter and follows the loudness of the "
+            "voice in 20 ms steps, timed to when the sound leaves the speakers. "
             "core/media_controller.py abstracts live OS media playback cleanly: on Linux it uses jeepney "
             "over D-Bus for zero-subprocess MPRIS2 polling with playerctl and gdbus fallbacks; on Windows "
             "it uses WinRT SMTC APIs with VK_MEDIA key fallback. System telemetry reads psutil and optional "
             "pynvml so missing GPU sensors degrade silently."
         ),
         keywords=(
-            "ui", "hud", "pyside", "pyside6", "qt", "qpainter", "avatar", "face rendering",
-            "viseme", "media player", "mpris", "mpris2", "dbus", "d-bus", "jeepney",
+            "ui", "hud", "pyside", "pyside6", "qt", "qpainter", "eye", "optic", "media player", "mpris", "mpris2", "dbus", "d-bus", "jeepney",
             "playerctl", "smtc", "winrt", "psutil", "pynvml", "gpu", "battery",
             "telemetry", "widget",
         ),

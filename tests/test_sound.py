@@ -1,0 +1,142 @@
+"""Devices, wake phrase, loudness and undo, without a microphone or speakers."""
+import sys
+import time
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import audio_devices as ad
+from core import undo, voice_meter, wake_word
+
+LONG = "Realtek HD Audio 2nd output (Realtek(R) Audio)"
+
+
+class Stream:
+    """Opens unless the number is in `broken`; moves sound unless it is in `still`."""
+    broken, still = set(), set()
+
+    def __init__(self, device, samplerate, callback=None, **_):
+        if device in self.broken:
+            raise OSError("MME error 32")
+        self.device, self.rate, self.callback = device, samplerate, callback
+
+    def __enter__(self):
+        if self.callback and self.device not in self.still:
+            self.callback(None, self.rate, None, None)
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def write(self, data):
+        if self.device not in self.still:
+            time.sleep(len(data) / 2 / self.rate)
+
+
+class DeviceTests(unittest.TestCase):
+    def setUp(self):
+        def d(name, api, i=0, o=0):
+            return {"name": name, "hostapi": api, "max_input_channels": i, "max_output_channels": o}
+        fake = types.SimpleNamespace(
+            query_hostapis=lambda: [{"name": "MME"}, {"name": "Windows DirectSound"}, {"name": "Windows WASAPI"}],
+            query_devices=lambda: [d("Microsoft Sound Mapper", 0, 2, 2), d(LONG[:31], 0, o=2), d("Mic", 0, 1), d("Speakers", 1, o=2),
+                                   d("Broken", 1, o=2), d(LONG, 2, o=2), d("Mic", 1, 1), d("Primary Sound Driver", 1, o=2)],
+            InputStream=Stream, RawOutputStream=Stream)
+        Stream.broken, Stream.still = {4}, set()
+        for p in (mock.patch.dict(sys.modules, sounddevice=fake), mock.patch.object(ad, "_SYSTEMS", ("directsound", "mme", "wasapi"))):
+            p.start()
+            self.addCleanup(p.stop)
+        ad.configure(16000, 24000)
+        self.addCleanup(ad.configure, 16000, 24000)
+
+    def test_only_what_works_is_offered(self):
+        self.assertIsNone(ad.get_cached_devices("input"))
+        self.assertEqual(ad.list_devices("output"), ["Speakers"])
+        self.assertEqual(ad.get_cached_devices("input"), ["Mic"])
+        self.assertEqual(ad.resolve("Mic", "input"), 6)
+
+    def test_a_sound_system_that_moves_nothing_is_skipped(self):
+        Stream.still = {3}
+        self.assertEqual(ad.list_devices("output"), [LONG])         # shown in full, though MME cuts it off
+        self.assertEqual(ad.resolve(LONG, "output"), 1)
+
+    def test_a_missing_device_becomes_the_default(self):
+        self.assertIsNone(ad.resolve("", "output"))
+        self.assertIsNone(ad.resolve(ad.DEFAULT_LABEL, "output"))
+        self.assertIsNone(ad.resolve("My headset", "output"))
+        self.assertIsNone(ad.resolve("Broken", "output"))
+        self.assertEqual(ad.resolve(LONG, "output"), 5)             # chosen under another sound system
+
+    def test_background_search_reports(self):
+        got = []
+        ad.prefetch(got.append)
+        for _ in range(100):
+            if got:
+                break
+            time.sleep(0.05)
+        self.assertEqual(got, [{"input": ["Mic"], "output": ["Speakers"]}])
+
+    def test_no_sound_library(self):
+        with mock.patch.dict(sys.modules, sounddevice=None):
+            self.assertEqual(ad.list_devices("input"), [])
+            self.assertIsNone(ad.resolve("Mic", "input"))
+
+
+class WakeWordTests(unittest.TestCase):
+    def test_wakes_once(self):
+        woken = []
+        det = wake_word.WakeWordDetector(lambda: woken.append(1), logger=lambda _: None)
+        det.feed(np.zeros((8, 1), np.int16))                        # before the start: ignored
+        with mock.patch.object(wake_word, "_load", return_value=lambda block: float(block[0])):
+            self.assertTrue(det.start())
+        for value in (0, 1, 0):
+            det.feed(np.full((8, 1), value, np.int16))
+            time.sleep(0.05)
+        self.assertEqual(woken, [1])
+        det.stop()
+        self.assertFalse(det.ready)
+        with mock.patch.object(wake_word, "_load", side_effect=OSError("no file")):
+            self.assertFalse(det.start())
+
+    def test_phrase_from_the_file(self):
+        for name, phrase in (("hey_hexvert_v0.1", "Hey Hexvert"), ("computer", "Computer")):
+            with mock.patch.object(wake_word, "_own_model", return_value=Path(f"/x/{name}.onnx")):
+                self.assertEqual(wake_word.wake_phrase(), phrase)
+
+
+class VoiceMeterTests(unittest.TestCase):
+    def test_levels(self):
+        self.assertEqual(voice_meter.level([]), 0.0)
+        self.assertEqual(voice_meter.level(np.zeros((9, 1), np.int16)), 0.0)
+        self.assertEqual(voice_meter.level(np.full(9, 9000, np.int16)), 1.0)
+        self.assertEqual(len(voice_meter.levels(np.zeros(4800, np.int16), 24000)), 10)
+
+    def test_the_eye_moves_when_the_sound_is_heard(self):
+        line, play = voice_meter.Timeline(), voice_meter.Playback(0.04)
+        for n in range(3):                      # written at once, heard one after the other
+            line.add(play.next(0.2, 0.5, now=100.0), [n + 1.0] * 10)
+        self.assertEqual(line.heard(100.0), 0.0)
+        self.assertEqual([line.heard(100.0 + t) for t in (0.05, 0.2, 0.25, 0.45, 0.6, 0.7, 0.8)], [1, 1, 2, 3, 3, 3, 0])
+        self.assertEqual(play.next(0.2, 0.5, now=200.0), 200.04)    # a new answer starts anew
+
+
+class UndoTests(unittest.TestCase):
+    def test_newest_first_and_never_raises(self):
+        undo.clear()
+        self.assertIn("nothing to undo", undo.undo_last())
+        for n in range(12):
+            undo.push_undo(f"step {n}", (lambda n=n: f"back {n}") if n != 10 else (lambda: 1 / 0))
+        self.assertEqual(len(undo.history()), undo.MAX_DEPTH)
+        self.assertEqual(undo.undo_last(), "Undone: step 11. back 11")
+        self.assertIn("Could not undo 'step 10'", undo.undo_last())
+        self.assertEqual(undo.peek(), "step 9")
+        undo.clear()
+
+
+if __name__ == "__main__":
+    unittest.main()

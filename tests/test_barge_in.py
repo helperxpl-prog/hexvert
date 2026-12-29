@@ -95,7 +95,7 @@ class InterruptedTurnTests(unittest.TestCase):
         live._local_tts_lock = mock.MagicMock()
         live._local_tts_player = live.audio_in_queue = live._turn_done_event = None
         live._out_latency = 0.1
-        live._visemes = mock.Mock()
+        live._playback = mock.Mock()
         live._sync_speaking_flag = mock.Mock()
         live._stop_active_audio_only()
         return live._interrupted

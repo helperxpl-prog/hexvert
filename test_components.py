@@ -54,15 +54,15 @@ def test_memory_manager():
 
 run_test("Memory Manager", test_memory_manager)
 
-# 3. Avatar Mesh & Visemes Test
-def test_avatar():
-    from core import viseme
-    # Verify text_to_visemes works
-    seq = viseme.text_to_visemes("Hello Hexvert")
-    assert len(seq) > 0, "Viseme sequence is empty"
-    print(f"    (Generated {len(seq)} viseme frames for 'Hello Hexvert')")
+# 3. Showing the voice
+def test_voice_meter():
+    import numpy as np
+    from core import voice_meter
+    tone = (np.sin(np.arange(24000) / 10) * 9000).astype(np.int16)
+    values = voice_meter.levels(tone, 24000)
+    assert len(values) == 50 and min(values) > 0.9, values[:5]
 
-run_test("Avatar & Viseme Engine", test_avatar)
+run_test("Voice Meter", test_voice_meter)
 
 # 4. Audio Devices Test
 def test_audio_devices():

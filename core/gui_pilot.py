@@ -78,8 +78,9 @@ class GuiPilot:
 
     def _default_observer(self) -> tuple[Optional[bytes], str]:
         try:
-            from core.screen_context import capture_active_window_jpeg, get_accessibility_snapshot
-            img = capture_active_window_jpeg()
+            from core.screen_context import capture_visual_context_bytes, get_accessibility_snapshot
+            picture = capture_visual_context_bytes()
+            img = picture[0] if picture else None
             a11y = get_accessibility_snapshot()
             return img, str(a11y or "")
         except Exception:
