@@ -135,7 +135,8 @@ class _X11Driver:
         if shifted:
             self.key("shift", True)
         try:
-            self._send(self._X.KeyPress, code)
+            # Sent together: a key that seems to stay down makes the desktop repeat the letter
+            self._xtest.fake_input(self._d, self._X.KeyPress, code)
             self._send(self._X.KeyRelease, code)
         finally:
             if shifted:

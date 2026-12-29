@@ -15,11 +15,11 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 import psutil
 
-from core.platform import startup
+from core.platform import startup, ydotool_keys
 from core.platform.base import (
     APP_ALIASES,
     ActionResult,
@@ -1216,9 +1216,11 @@ class LinuxPlatformAdapter(PlatformAdapter):
             for k in flat:
                 if k in _EVDEV_KEYS:
                     codes.append(_EVDEV_KEYS[k])
+            if len(codes) == len(flat) and self._strokes([codes]):
+                return ActionResult(True, f"Sent keys: {'+'.join(flat)}")
             if len(codes) == len(flat):
                 seq = [f"{c}:1" for c in codes] + [f"{c}:0" for c in reversed(codes)]
-                ok, out = self._run(["ydotool", "key", *seq], timeout=2.5, env=self._ydotool_env())
+                ok, out = self._run(["ydotool", "key", "-d", "0", *seq], timeout=2.5, env=self._ydotool_env())
                 if ok:
                     return ActionResult(True, f"Sent keys: {'+'.join(flat)}")
 
@@ -1254,15 +1256,50 @@ class LinuxPlatformAdapter(PlatformAdapter):
         except Exception as exc:
             return ActionResult(False, f"type_text failed: {exc}")
 
+    def _strokes(self, strokes: Iterable[Iterable[int]]) -> bool:
+        """Each stroke is a list of keys held together. False if ydotool's service takes nothing."""
+        address = self._ydotool_socket_path()
+        if not address:
+            return False
+        try:
+            with ydotool_keys.Keys(address) as keys:
+                for codes in strokes:
+                    keys.stroke(*codes)
+            return True
+        except OSError as exc:
+            log.warning("ydotool's service did not take the keys: %s", exc)
+            return False
+
     def _type_with_ydotool(self, text: str) -> ActionResult:
         """ydotool knows the keys of a keyboard, so everything else is pasted."""
         typed = 0
+        try:
+            with ydotool_keys.Keys(self._ydotool_socket_path() or "") as keys:
+                for part in re.findall(r"[\n\t -~]+|[^\n\t -~]+", text):
+                    if part[0] in ydotool_keys.CHARACTERS:
+                        for ch in part:
+                            keys.character(ch)
+                            typed += 1
+                        continue
+                    ok, out = self._paste_once(part)
+                    if not ok:
+                        return ActionResult(False, f"Stopped after {typed} of {len(text)} characters: {out}")
+                    typed += len(part)
+            return ActionResult(True, f"Typed {typed} characters.")
+        except OSError as exc:
+            if typed:
+                return ActionResult(False, f"Stopped after {typed} of {len(text)} characters: {exc}")
+        return self._type_with_ydotool_command(text)
+
+    def _type_with_ydotool_command(self, text: str) -> ActionResult:
+        """For versions of ydotool whose service cannot be spoken to directly."""
+        typed = 0
         for part in re.findall(r"[\n]|[\t]|[ -~]+|[^\n\t -~]+", text):
             if part in ("\n", "\t"):
-                ok, out = self._run(["ydotool", "key", *(("28:1", "28:0") if part == "\n" else ("15:1", "15:0"))],
+                ok, out = self._run(["ydotool", "key", "-d", "0", *(("28:1", "28:0") if part == "\n" else ("15:1", "15:0"))],
                                     timeout=2.0, env=self._ydotool_env())
             elif part.isascii():
-                ok, out = self._run(["ydotool", "type", "-e", "0", "-d", "1", "-H", "1", "--", part],
+                ok, out = self._run(["ydotool", "type", "-e", "0", "-d", "1", "-H", "0", "--", part],
                                     timeout=5.0 + len(part) * 0.02, env=self._ydotool_env())
             else:
                 ok, out = self._paste_once(part)
@@ -1507,9 +1544,13 @@ class LinuxPlatformAdapter(PlatformAdapter):
         y_ok, _ = self._ydotool_daemon_alive()
         env = self._ydotool_env() if y_ok else None
 
+        known = ydotool_keys.CHARACTERS.get("\n" if ch == "\r" else ch) if y_ok else None
+        if known and self._strokes([(ydotool_keys.SHIFT, known[0]) if known[1] else (known[0],)]):
+            return ActionResult(True, "Typed char.")
+
         if ch in ("\n", "\r"):
             if y_ok:
-                ok, out = self._run(["ydotool", "key", "28:1", "28:0"], timeout=1.5, env=env)
+                ok, out = self._run(["ydotool", "key", "-d", "0", "28:1", "28:0"], timeout=1.5, env=env)
                 if ok:
                     return ActionResult(True, "Sent Enter.")
             if shutil.which("wtype") and self._is_wayland() and not self._is_kde():
@@ -1524,7 +1565,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
 
         if ch == "\t":
             if y_ok:
-                ok, out = self._run(["ydotool", "key", "15:1", "15:0"], timeout=1.5, env=env)
+                ok, out = self._run(["ydotool", "key", "-d", "0", "15:1", "15:0"], timeout=1.5, env=env)
                 if ok:
                     return ActionResult(True, "Sent Tab.")
             if shutil.which("wtype") and self._is_wayland() and not self._is_kde():
@@ -1539,13 +1580,13 @@ class LinuxPlatformAdapter(PlatformAdapter):
 
         if ch == " ":
             if y_ok:
-                ok, out = self._run(["ydotool", "key", "57:1", "57:0"], timeout=1.5, env=env)
+                ok, out = self._run(["ydotool", "key", "-d", "0", "57:1", "57:0"], timeout=1.5, env=env)
                 if ok:
                     return ActionResult(True, "Typed space.")
 
         if y_ok and ch.isascii() and ch.isprintable():
             # -e 0 disables C-style backslash escaping so '\' stays literal
-            ok, out = self._run(["ydotool", "type", "-e", "0", "-d", "0", "-H", "1", "--", ch], timeout=1.5, env=env)
+            ok, out = self._run(["ydotool", "type", "-e", "0", "-d", "0", "-H", "0", "--", ch], timeout=1.5, env=env)
             if ok:
                 return ActionResult(True, "Typed char.")
 

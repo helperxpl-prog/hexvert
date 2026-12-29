@@ -41,6 +41,7 @@ WDA_MONITOR = 0x00000001
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
 
 _SENDINPUT_LOCK = threading.Lock()
+_TYPING_PAUSE_S = 0.005
 _U32_LAST_ERR_CACHE = None
 _U32_LOCK = threading.Lock()
 _SW_HIDE = 0
@@ -1196,28 +1197,27 @@ class WindowsPlatformAdapter(PlatformAdapter):
     def type_text(self, text: str) -> ActionResult:
         if not text:
             return ActionResult(True, "Empty text.")
+        typed = 0
         if sys.platform == "win32":
             try:
                 KEYEVENTF_UNICODE = 0x0004
                 KEYEVENTF_KEYUP = 0x0002
-                events: list[tuple[int, int, int]] = []
                 units = text.encode("utf-16-le")
                 for low, high in zip(units[::2], units[1::2]):
                     code = low | high << 8
                     if code in (0x0A, 0x09):        # Enter and Tab are keys, not characters
                         vk = 0x0D if code == 0x0A else 0x09
-                        events += [(vk, 0, 0), (vk, 0, KEYEVENTF_KEYUP)]
-                        continue
-                    events.append((0, code, KEYEVENTF_UNICODE))
-                    events.append((0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
-                    if len(events) >= 64:
-                        self._win32_send_inputs(events)
-                        events.clear()
-                if events:
+                        events = [(vk, 0, 0), (vk, 0, KEYEVENTF_KEYUP)]
+                    else:
+                        events = [(0, code, KEYEVENTF_UNICODE), (0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]
+                    # One character at a time: some windows mix up letters that arrive in one heap
                     self._win32_send_inputs(events)
+                    typed += 1
+                    time.sleep(_TYPING_PAUSE_S)
                 return ActionResult(True, f"Typed {len(text)} chars.")
-            except Exception:
-                pass
+            except Exception as exc:
+                if typed:       # starting over would write the beginning twice
+                    return ActionResult(False, f"Stopped after {typed} characters: {exc}")
         try:
             from core import desktop_input as pyautogui
             pyautogui.write(text, interval=0.002)

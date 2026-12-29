@@ -70,7 +70,7 @@ class TestPlatformTerminalAndTypingAdapters(unittest.TestCase):
             self.assertTrue(any(c[:4] == ["ydotool", "type", "-e", "0"] and c[-1] == "\\" for c in calls))
 
             adapter.type_char("\n")
-            self.assertTrue(any(c == ["ydotool", "key", "28:1", "28:0"] for c in calls))
+            self.assertTrue(any(c == ["ydotool", "key", "-d", "0", "28:1", "28:0"] for c in calls))
 
             adapter.release_modifiers()
             self.assertTrue(any("42:0" in c for c in calls))
