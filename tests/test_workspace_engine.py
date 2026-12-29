@@ -317,6 +317,7 @@ class TestCrossAppBridgeToolsAndHUD(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtWidgets import QApplication
         import ui
+        from core import panels
         from core.workspace_engine import FileActionEvent
 
         app = QApplication.instance() or QApplication([])
@@ -332,7 +333,7 @@ class TestCrossAppBridgeToolsAndHUD(unittest.TestCase):
         self.assertEqual(card._name_lbl.text(), "fake.docx")
 
         # Verify multiline dry-run ConfirmBanner renders scrollable QTextEdit cleanly
-        banner = ui.ConfirmBanner("Organize 2 file(s)", "- a.txt -> Documents/a.txt\n- b.py -> Code/b.py")
+        banner = panels.ConfirmBanner("Organize 2 file(s)", "- a.txt -> Documents/a.txt\n- b.py -> Code/b.py")
         app.processEvents()
         self.assertEqual(banner.width(), 510)
         banner.close()

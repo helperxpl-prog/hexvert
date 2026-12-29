@@ -35,6 +35,14 @@ def asks_for_more(text: str) -> bool:
     return bool(_MORE.search(_POLITE.sub("", (text or "").strip())))
 
 
+def _model_can_see() -> bool:
+    """Then it answers from a picture, which is far better than the text that can be read off one here."""
+    from core.intent_router import model_supports_vision
+    from memory.config_manager import get_ai_config
+    chosen = get_ai_config()
+    return model_supports_vision(str(chosen.get("provider") or "gemini"), str(chosen.get("model") or ""))
+
+
 def _get_system_stats() -> Tuple[str, str]:
     """Gather cross-platform CPU, RAM, Battery, Thermal, and GPU metrics."""
     stats = get_platform_adapter().get_system_stats(include_processes=False)
@@ -128,7 +136,7 @@ def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, st
         "glance at screen", "screen glance", "explain this error", "diagnose error",
         "diagnose this error", "check screen for error", "read the error on screen",
         "explain error on screen", "explain this error on screen", "what is on my screen",
-    ):
+    ) and not _model_can_see():
         try:
             from core.screen_glance import execute_screen_glance
             return execute_screen_glance(user_query=raw)

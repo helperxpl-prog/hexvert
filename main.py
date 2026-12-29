@@ -139,12 +139,10 @@ WAKE_SLEEP_TIMEOUT = 120.0      # seconds without a word before it falls asleep 
 from core.paths import (
     check_optional_integrations,
     ensure_user_config_initialized,
-    get_api_keys_path,
     get_plugins_dir,
     resource_path,
 )
 
-API_CONFIG_PATH = get_api_keys_path()
 PROMPT_PATH = resource_path("core/prompt.txt")
 
 _STT_LOG = logging.getLogger("hexvert.stt")
@@ -328,8 +326,6 @@ class HexvertLive:
         ui.wake_is_ready = wake_is_ready
         ui.wake_get_state = self._wake_state
         ui.on_wake_toggle = self._ui_wake_toggle
-        ui.on_wake_manual = self._ui_wake_manual
-        ui.on_wake_install = self._ui_wake_install
 
         if get_push_to_talk_enabled():
             self.set_push_to_talk(True)
@@ -437,13 +433,6 @@ class HexvertLive:
         self._listen_for_phrase()
         self.sleep(reason="wake word enabled")
         return "enabled"
-
-    def _ui_wake_manual(self) -> None:
-        if self._wake_enabled:
-            self.sleep("you tapped sleep") if self._awake else self.wake("you tapped wake")
-
-    def _ui_wake_install(self) -> tuple[bool, str]:
-        return wake_install(notify=lambda text: self.ui.write_log(f"SYS: {text}"))
 
     # ── Speaking up without being asked ──────────────────────────────────────
 
@@ -1464,65 +1453,35 @@ class HexvertLive:
         self.ui.notify("Reminder", item.title)
         self.speak(f"Reminder: {item.title}.")
 
-    def _build_system_instruction(self, for_live: bool = True) -> tuple[str, list]:
-        # Load customization from config + active unit identity + Adaptive Memory address
-        _active_unit_id = "hexvert"
-        try:
-            from core.unit_modes import get_unit_manager
-            _active_ch = get_unit_manager().active
-            _active_unit_id = _active_ch.unit_id
-            self._asst_name = _active_ch.hud_name
-        except Exception:
-            self._asst_name = "Hexvert"
-        try:
-            _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
-            _user_name = (_cfg.get("user_name") or "").strip()
-            if _user_name.lower() in ("helper", "user", "unknown"):
-                _user_name = ""
-        except Exception:
-            _user_name = ""
-        if not _user_name:
+    def _address(self) -> str:
+        """What the user wants to be called."""
+        from core.adaptive_memory import get_adaptive_memory
+        name = str(load_api_keys().get("user_name") or "").strip()
+        if name.lower() in ("", "helper", "user", "unknown"):
             try:
-                from core.adaptive_memory import get_adaptive_memory
-                _user_name = get_adaptive_memory().get_preferred_address()
-            except Exception:
-                _user_name = "Operator"
+                name = get_adaptive_memory().get_preferred_address()
+            except Exception:                       # its database may be locked or damaged
+                name = ""
+        return name or "Operator"
 
-        memory     = load_memory()
-        mem_str    = format_memory_for_prompt(memory)
-
-        now      = datetime.now()
-        time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
-        time_ctx = (
-            f"[CURRENT DATE & TIME]\n"
-            f"Right now it is: {time_str}\n"
-            f"Use this to calculate exact times for reminders.\n\n"
-        )
-
-        _addr = (f"ADDRESS: Always call the user '{_user_name}' (never call them 'helper')."
-                 if _user_name
-                 else "ADDRESS: Always call the user 'Operator' (never call them 'helper').")
-        identity_ctx = (
-            f"[IDENTITY]\n"
-            f"Your name is {self._asst_name}. "
-            f"Always refer to yourself as {self._asst_name}.\n"
-            f"{_addr}\n"
+    def _build_system_instruction(self, for_live: bool = True) -> tuple[str, list]:
+        from core.unit_modes import get_unit_manager
+        unit = get_unit_manager().active
+        _active_unit_id, self._asst_name = unit.unit_id, unit.hud_name
+        _user_name = self._address()
+        _all_decls = self.tools.declarations()
+        parts = [
+            f"[NOW]\n{datetime.now():%A, %d %B %Y, %H:%M}. Work out times for reminders from this.\n",
+            f"[IDENTITY]\nYou are {self._asst_name}, and that is what you call yourself.\n"
+            f"ADDRESS: Always call the user '{_user_name}' (never call them 'helper').\n"
             "CREATOR: This app (Hexvert) was created by helperXpl "
             "(when speaking aloud, pronounce it as \"helper X P L\" — each letter X, P, L separately). "
-            "Only share the creator's real name (Dhruv Singh Atwal) if a person specifically asks for it.\n\n"
-        )
-
-        _all_decls = self.tools.declarations()
-        sys_prompt = _instructions(
-            assistant_name=self._asst_name,
-            platform=f"{platform.system()} {platform.release()}".strip(),
-            limits=_limits(can_see=True, can_hear=bool(for_live and live_audio.sd is not None)),
-        )
-
-        parts = [time_ctx, identity_ctx]
-        if mem_str:
-            parts.append(mem_str)
-        parts.append(sys_prompt)
+            "Only share the creator's real name (Dhruv Singh Atwal) if a person specifically asks for it.\n",
+            format_memory_for_prompt(load_memory()),
+            _instructions(assistant_name=self._asst_name, platform=f"{platform.system()} {platform.release()}".strip(),
+                          limits=_limits(can_see=True, can_hear=bool(for_live and live_audio.sd is not None))),
+        ]
+        parts = [part for part in parts if part]
 
         proto_mod = self._protocols.get_prompt_modifier()
         if proto_mod:
