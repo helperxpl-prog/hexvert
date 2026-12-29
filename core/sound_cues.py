@@ -108,16 +108,9 @@ def _play_wav_bytes(wav_bytes: bytes, wav_path: Path | None = None) -> None:
         except Exception:
             pass
 
-    # Cross-platform sounddevice playback (Linux / macOS / Windows fallback)
     try:
-        import numpy as np
-        import sounddevice as sd
-
-        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-            sr = wf.getframerate()
-            raw = wf.readframes(wf.getnframes())
-        arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-        sd.play(arr, sr, blocking=False)
+        from core.sound_out import play_wav
+        play_wav(wav_bytes)
         return
     except Exception:
         pass

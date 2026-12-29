@@ -4,7 +4,6 @@ import json
 import math
 import os
 import platform
-import random
 import re
 import subprocess
 import sys
@@ -25,7 +24,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
-    QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QSystemTrayIcon, QTextEdit, QVBoxLayout,
+    QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
     QWidget, QProgressBar,
 )
 
@@ -44,11 +43,14 @@ from core.paths import (
 )
 from core import barge_in, chat_view, settings_index, voice_meter
 from core.chat_view import ChatView
+from core.eye_motion import THINKING, EyeMotion
+from core.news_ui import NewsDeck
+from core.panels import button, button_css, words
 from core.readings import METRICS
 from core.splash import apply_app_identity
 from core.theme import C, DEFAULT_UI_COLOR, apply_ui_accent, current_palette, qcol, retheme_all_widgets, themed
 from core.version import __version__
-from core.widgets import FileDropZone, FooterBracket, HueWheel, look_of, size_in_words
+from core.widgets import CameraPage, FileDropZone, FooterBracket, HueWheel, look_of, size_in_words
 from core.window_controls import WindowControls
 
 ensure_user_config_initialized()
@@ -59,11 +61,8 @@ API_FILE   = get_api_keys_path()
 
 
 def _read_full_config() -> dict:
-    """Read api_keys.json config dict. Returns {} on any error."""
-    try:
-        return json.loads(API_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+    from memory.config_manager import load_api_keys
+    return load_api_keys()
 
 
 # Single source of truth for the release name — the window title, the header
@@ -101,55 +100,19 @@ def _play_hexvert_transition_sound():
 
 
 class HudCanvas(QWidget):
-    def __init__(self, face_path: str, assistant_name: str = "Hexvert", parent=None):
+    def __init__(self, assistant_name: str = "Hexvert", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setMinimumSize(300, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
-        self.muted    = False
-        self.speaking = False
-        self.state    = "INITIALISING"
+        self.muted = self.speaking = False
+        self.state = "INITIALISING"
         self._assistant_name = assistant_name
-
-        # The holographic head that fills the HUD. If it could not be imported
-        # we fall back to the old glowing core so the panel is never empty.
-        # Permanent Hexvert unit Optical Eye (animated human face completely removed)
-        self._core_phase = 0.0
-        self._eye_rot = 0.0
-        self._eye_rot_vel = 0.0
-
-        # optic Autofocus & Collimator Servo Dynamics
-        self._servo_angle: float = 0.0
-        self._target_servo_angle: float = 0.0
-        self._servo_vel: float = 0.0
-        self._next_autofocus_t: float = 0.0
-
-        self._tick       = 0
-        self._scale      = 1.0
-        self._tgt_scale  = 1.0
-        self._halo       = 55.0
-        self._tgt_halo   = 55.0
-        self._last_t     = time.time()
-        self._step_t     = time.time()
-        self._blink      = True
-        self._blink_tick = 0
-
-        # Rescaled-face cache: the smooth rescale is expensive, so we keep the
-        # last result and only rebuild it when the (quantised) size changes.
-
-        # Static grid-dot layer, pre-rendered once per size/theme into a pixmap
-        # so paintEvent blits it in one call instead of thousands of drawPoint()s.
-        # Repaint throttle counter (idle frames drop to ~20 Hz — see _step()).
-        self._paint_tick = 0
-
-        # Live audio reactivity: _live_amp is written from the audio threads
-        # (0.0–1.0), _amp_disp is the smoothed value the paint code reads.
-        self._live_amp  = 0.0
-        self._amp_disp  = 0.0
+        self.motion = EyeMotion()
         self._voice = voice_meter.Timeline()      # Hexvert's own voice, by the time it is heard
-        self._base_scale = 1.0    # slow "breathing" target; amp is added per-frame
-        self._base_halo  = 55.0
+        self._ticks = 0
+        self._ticked_at = time.time()
 
         # Hand Gesture Tracking State
         self.gesture_scale = 1.0
@@ -179,23 +142,7 @@ class HudCanvas(QWidget):
             self._unit_id = "hexvert"
         self._upgrade_tier: int = 1
         self._unit_fade: float = 1.0
-
-        # Low-Power Standby / Sleep Mode & Eye Dynamics
         self.sleeping: bool = False
-        self._eye_openness: float = 1.0
-        self._eye_target: float = 1.0
-        self._eye_blink: float = 1.0
-        self._eye_gaze_x: float = 0.0
-        self._eye_gaze_y: float = 0.0
-        self._target_gaze_x: float = 0.0
-        self._target_gaze_y: float = 0.0
-        self._next_saccade_t: float = 0.0
-        self._blink_start_t: float = 0.0
-        self._next_blink_t: float = 0.0
-        self._close_start_t: float | None = None
-        self._wake_start_t: float | None = None
-        self._close_duration: float = 0.28
-        self._wake_duration: float = 0.25
         self.on_wake_clicked = None
 
         self.setMouseTracking(True)
@@ -204,9 +151,6 @@ class HudCanvas(QWidget):
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
         self._tmr.start(16)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
 
     def set_floating_news(self, items: list[dict]) -> None:
         """Position holographic floating news boxes on left and right of HUD."""
@@ -401,22 +345,14 @@ class HudCanvas(QWidget):
     def set_sleep_mode(self, sleeping: bool) -> None:
         """Toggle low-power standby mode on the HUD canvas with smooth eye animation."""
         self.sleeping = bool(sleeping)
-        now = time.time()
         if self.sleeping:
             self.state = "STANDBY"
-            self._eye_target = 0.0
-            self._close_start_t = now
-            self._wake_start_t = None
-            self._close_duration = 0.65  # Smooth cinematic 3-point shutter close (~650ms)
-            self._tmr.setInterval(16)   # 60 Hz smooth animation
+            self.motion.shut(time.time())
         else:
             if self.state in ("STANDBY", "SLEEPING"):
                 self.state = "LISTENING"
-            self._eye_target = 1.0
-            self._wake_start_t = now
-            self._close_start_t = None
-            self._wake_duration = 0.50   # Power-up aperture expansion (~500ms)
-            self._tmr.setInterval(16)   # 60 Hz active rate
+            self.motion.wake(time.time())
+        self._tmr.setInterval(16)       # while the lids move; standby then slows down by itself
         self.update()
 
     def push_voice(self, starts_at: float, loudness: list) -> None:
@@ -424,232 +360,40 @@ class HudCanvas(QWidget):
         self._voice.add(starts_at, loudness)
 
     def set_audio_level(self, level: float) -> None:
-        """Thread-safe entry point for the audio threads. Stores the louder of
-        the incoming level and the current value so brief gaps between chunks
-        don't make the waveform stutter; _step() decays it back down."""
-        try:
-            lv = float(level)
-        except (TypeError, ValueError):
-            return
-        if lv < 0.0:
-            lv = 0.0
-        elif lv > 1.0:
-            lv = 1.0
-        if lv > self._live_amp:
-            self._live_amp = lv
+        """How loud the microphone is right now, 0 to 1. For the sound threads."""
+        self.motion.hear(level)
 
     def _step(self):
-        # ── Smooth Cinematic Eye Standby Close / Wake Animation ───────────────
-        now = time.time()
-        animating_eye = False
-        if self.sleeping:
-            if getattr(self, '_close_start_t', None) is not None:
-                dt_close = now - self._close_start_t
-                dur = getattr(self, '_close_duration', 0.65)
-                if dt_close < dur:
-                    phase = dt_close / dur
-                    self._eye_openness = max(0.0, 0.5 * (1.0 + math.cos(phase * math.pi)))
-                    animating_eye = True
-                else:
-                    self._eye_openness = 0.0
-                    self._close_start_t = None
-                    self._tmr.setInterval(200)  # ~5 FPS low-power standby breathing
-            else:
-                self._eye_openness = 0.0
-        else:
-            if getattr(self, '_wake_start_t', None) is not None:
-                dt_wake = now - self._wake_start_t
-                dur = getattr(self, '_wake_duration', 0.50)
-                if dt_wake < dur:
-                    phase = dt_wake / dur
-                    self._eye_openness = min(1.0, 0.5 * (1.0 - math.cos(phase * math.pi)))
-                    animating_eye = True
-                else:
-                    self._eye_openness = 1.0
-                    self._wake_start_t = None
-                    self._tmr.setInterval(16)  # 60 FPS
-            else:
-                self._eye_openness = 1.0
-
-        if self.sleeping and not animating_eye:
-            self._tick += 1
-            if getattr(self, '_servo_angle', None) is not None:
-                self._servo_angle = (self._servo_angle + 0.08) % 360.0
-            if self._on_screen():
-                self.update()
+        """Move everything on by one tick, and draw if somebody can see it."""
+        now, motion = time.time(), self.motion
+        motion.move_lids(now)
+        if self.sleeping and not motion.lids_moving:
+            motion.drift()
+            self._tmr.setInterval(200)
+            self._draw_if_seen()
             return
+        passed, self._ticked_at = now - self._ticked_at, now
+        motion.hear(self._voice.heard(now))
+        motion.advance(now, passed, pointer=self._pointer(), speaking=self.speaking, asleep=self.sleeping, state=self.state)
+        if self._drag_card:             # a card follows the hand softly
+            for axis, target in (("x", self._target_drag_x), ("y", self._target_drag_y)):
+                self._drag_card[axis] += (target - self._drag_card[axis]) * 0.40
+        self.gesture_banner_alpha = max(0.0, self.gesture_banner_alpha - passed * 0.55)
+        # Moving costs nothing, drawing does: 30 pictures a second when something happens, 20 otherwise.
+        self._ticks += 1
+        busy = self.speaking or motion.loudness > 0.02 or self.state in THINKING
+        if self._ticks % (2 if busy else 3) == 0:
+            self._draw_if_seen()
 
-        self._tick += 1
+    def _pointer(self) -> tuple[float, float] | None:
+        if self._mouse_pos is None:
+            return None
+        (x, y), width, height = self._mouse_pos, self.width(), self.height()
+        return (x - width / 2) / max(1.0, width * 0.4), (y - height * 0.43) / max(1.0, height * 0.4)
 
-        # ── Live audio reactivity ────────────────────────────────────────────
-        self._live_amp = max(self._live_amp, self._voice.heard(now))
-
-        # Audio threads push peaks into _live_amp; decay it toward silence so
-        # gaps between chunks fade out instead of freezing, then smooth it.
-        self._live_amp *= 0.86
-        self._amp_disp += (self._live_amp - self._amp_disp) * 0.45
-        amp = self._amp_disp
-
-        # ── Hexvert unit Optic Lifelike Eye Dynamics ─────────────────────────
-        if not self.sleeping:
-            # 1. Periodic mechanical sensor shutter flutter/blink (every 8-14s)
-            if now >= getattr(self, '_next_blink_t', 0.0):
-                self._blink_start_t = now
-                self._next_blink_t = now + random.uniform(8.0, 14.0)
-
-            blink_dt = now - getattr(self, '_blink_start_t', 0.0)
-            if 0.0 <= blink_dt < 0.20:
-                # Smooth V-curve closure down to 0.08 and snap back
-                blink_phase = math.sin(blink_dt / 0.20 * math.pi)
-                self._eye_blink = 1.0 - 0.90 * blink_phase
-            else:
-                self._eye_blink = 1.0
-
-            # 2. Gaze Targeting: User cursor glance tracking + vocoder micro-tremors when speaking
-            if getattr(self, '_mouse_pos', None) is not None:
-                mx, my = self._mouse_pos
-                W, H = self.width(), self.height()
-                cx = W / 2.0
-                eye_cy = H * 0.43
-                mdx = (mx - cx) / max(1.0, W * 0.4)
-                mdy = (my - eye_cy) / max(1.0, H * 0.4)
-                base_gx = max(-5.0, min(5.0, mdx * 5.0))
-                base_gy = max(-4.0, min(4.0, mdy * 4.0))
-            else:
-                base_gx = 0.0
-                base_gy = 0.0
-
-            if self.speaking or amp > 0.04:
-                self._target_gaze_x = base_gx + math.sin(now * 38.0) * amp * 1.6
-                self._target_gaze_y = base_gy + math.cos(now * 32.0) * amp * 1.3
-            else:
-                self._target_gaze_x = base_gx
-                self._target_gaze_y = base_gy
-
-            # Smooth mechanical servo damping
-            self._eye_gaze_x += (self._target_gaze_x - self._eye_gaze_x) * 0.20
-            self._eye_gaze_y += (self._target_gaze_y - self._eye_gaze_y) * 0.20
-        else:
-            self._eye_blink = 1.0
-            self._eye_gaze_x = 0.0
-            self._eye_gaze_y = 0.0
-
-        # The avatar animates off the very same smoothed level the waveform
-        # uses — one audio source, so the mouth can never drift out of sync.
-        dt = now - self._step_t
-        self._step_t = now
-
-        # Smooth LERP interpolation for dragged news card
-        if self._drag_card:
-            self._drag_card['x'] += (self._target_drag_x - self._drag_card['x']) * 0.40
-            self._drag_card['y'] += (self._target_drag_y - self._drag_card['y']) * 0.40
-        # Integrated phase & optic Servo Dynamics
-        self._core_phase += min(0.10, max(0.0, dt))
-        if not self.sleeping:
-            # Discrete stepped autofocus adjustments (like a camera lens settling)
-            if now >= self._next_autofocus_t:
-                if self.speaking or amp > 0.05:
-                    step_delay = random.uniform(0.6, 1.8)
-                    delta_choices = (-45.0, -30.0, 30.0, 45.0, 60.0, -60.0)
-                elif self.state in ("THINKING", "PROCESSING"):
-                    step_delay = random.uniform(0.5, 1.2)
-                    delta_choices = (-90.0, -45.0, 45.0, 90.0)
-                else:
-                    step_delay = random.uniform(3.5, 6.5)
-                    delta_choices = (-30.0, 30.0, -45.0, 45.0, 0.0)
-                self._next_autofocus_t = now + step_delay
-                self._target_servo_angle = (self._target_servo_angle + random.choice(delta_choices)) % 360.0
-
-            # Spring-damper robotic servo physics (quick snap, mechanical damping to rest)
-            diff = (self._target_servo_angle - self._servo_angle)
-            diff = (diff + 180.0) % 360.0 - 180.0  # shortest angular path
-            spring_k = 38.0 if (self.speaking or self.state in ("THINKING", "PROCESSING")) else 24.0
-            damping = 0.70
-            self._servo_vel += (diff * spring_k) * dt
-            self._servo_vel *= (damping ** (dt * 60.0))
-            self._servo_angle = (self._servo_angle + self._servo_vel * dt) % 360.0
-
-            # Vocoder audio jitter when Hexvert is speaking
-            if self.speaking or amp > 0.04:
-                self._servo_angle += random.uniform(-0.6, 0.6) * amp
-            self._eye_rot = self._servo_angle
-        else:
-            self._servo_vel *= 0.85
-
-        if self.gesture_banner_alpha > 0.0:
-            self.gesture_banner_alpha = max(0.0, self.gesture_banner_alpha - dt * 0.55)
-
-        # Core breathing base target, lifted by the level.
-        if now - self._last_t > (0.12 if self.speaking else 0.5):
-            if self.speaking:
-                self._base_scale = 1.03
-                self._base_halo  = 122.0
-            elif self.muted:
-                self._base_scale = random.uniform(0.998, 1.002)
-                self._base_halo  = random.uniform(15, 28)
-            else:
-                self._base_scale = random.uniform(1.001, 1.008)
-                self._base_halo  = random.uniform(48, 68)
-            self._last_t = now
-
-        if self.muted:
-            self._tgt_scale, self._tgt_halo = self._base_scale, self._base_halo
-        elif self.speaking:
-            self._tgt_scale = self._base_scale + amp * 0.13
-            self._tgt_halo  = self._base_halo  + amp * 95.0
-        else:
-            self._tgt_scale = self._base_scale + amp * 0.06
-            self._tgt_halo  = self._base_halo  + amp * 75.0
-
-        sp = 0.38 if self.speaking else (0.30 if amp > 0.02 else 0.15)
-        self._scale += (self._tgt_scale - self._scale) * sp
-        self._halo  += (self._tgt_halo  - self._halo)  * sp
-
-        self._blink_tick += 1
-        if self._blink_tick >= 38:
-            self._blink = not self._blink
-            self._blink_tick = 0
-            _blinked = True
-        else:
-            _blinked = False
-
-        # Repaint throttling — advancing the animation state above is cheap at
-        # 60 Hz, but the paint is heavy. Active (speaking, audio, thinking) runs
-        # at ~30 Hz, which is the frame rate animation has used for talking
-        # characters forever and is indistinguishable here; idle drops to ~20 Hz
-        # so a sleeping HUD stops pinning a CPU core. The visuals stay smooth
-        # either way because the animation state keeps stepping at 60 Hz.
-        self._paint_tick = (self._paint_tick + 1) % 6
-        active = (self.speaking or amp > 0.02
-                  or self.state in ("THINKING", "PROCESSING"))
-        if _blinked or (self._paint_tick % 2 == 0 if active
-                        else self._paint_tick % 3 == 0):
-            # Nothing is on screen when the window is hidden or minimised, so
-            # rendering the avatar into it is pure waste — and this app is meant
-            # to sit running all day. The animation state above keeps stepping,
-            # so it picks up mid-motion instead of snapping when you come back.
-            if self._on_screen():
-                self.update()
-
-    def _on_screen(self) -> bool:
-        """True only when this canvas can actually be seen by the user."""
-        try:
-            if not self.isVisible():
-                return False
-            win = self.window()
-            return not (win.isMinimized() or win.isHidden())
-        except Exception:
-            return True      # never let a visibility check stop the HUD drawing
-
-    # ── reactor core ─────────────────────────────────────────────────────────
-    # The centrepiece for anyone who did not want a face looking back at them.
-    # Built from the same budget as the head — software QPainter, no GPU — and
-    # from the same principle: everything on it means something. The rings turn
-    # at a rate the state sets, the spectrum ring is the real audio level, and
-    # the core brightens with the voice. Nothing here is decoration that moves
-    # for its own sake, which is what made the old glowing orb feel dead.
-
-
+    def _draw_if_seen(self) -> None:
+        if self.isVisible() and not self.window().isMinimized():
+            self.update()
 
     def set_unit(self, unit_id: str) -> None:
         """Switch HudCanvas active unit optic, backdrop, badge, directives & emblem."""
@@ -688,7 +432,7 @@ class HudCanvas(QWidget):
         self._unit_fade = min(1.0, float(getattr(self, "_unit_fade", 1.0)) + 0.14)
 
         # 1. Dynamic per-unit background fill & geometric watermark (no blue behind Kiln/Dart/etc.)
-        paint_unit_backdrop(p, ch.unit_id, float(W), float(H), float(self._core_phase))
+        paint_unit_backdrop(p, ch.unit_id, float(W), float(H), float(self.motion.phase))
 
         # 2. Outer cyber border
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -720,8 +464,8 @@ class HudCanvas(QWidget):
 
         # 4. Central Optic Core & 4 Crosshairs
         r = min(W * 0.38, H * 0.38) * self.gesture_scale
-        servo_ang = getattr(self, '_servo_angle', 0.0)
-        eye_open = getattr(self, '_eye_openness', 1.0)
+        servo_ang = self.motion.turn
+        eye_open = self.motion.open
         now = time.time()
 
         # Standby dormant breathing reactor pulse (period ~3.5s)
@@ -734,7 +478,7 @@ class HudCanvas(QWidget):
         hud_pri = QColor(c_r, c_g, c_b)
 
         # Voice-Reactive Talking Modulation (shared across all 8 unit optics)
-        amp = self._amp_disp
+        amp = self.motion.loudness
         is_talking = (self.speaking and not self.sleeping) or (amp > 0.025 and not self.sleeping)
         speech_amp = amp if is_talking else 0.0
         if self.speaking and not self.sleeping:
@@ -763,8 +507,8 @@ class HudCanvas(QWidget):
                 eye_open=eye_open,
                 speech_amp=speech_amp,
                 servo_ang=servo_ang,
-                gaze_x=getattr(self, '_eye_gaze_x', 0.0),
-                gaze_y=getattr(self, '_eye_gaze_y', 0.0),
+                gaze_x=self.motion.look[0],
+                gaze_y=self.motion.look[1],
                 now=now,
                 upgrade_tier=int(getattr(self, "_upgrade_tier", 1)),
                 sleeping=self.sleeping,
@@ -874,8 +618,8 @@ class HudCanvas(QWidget):
 
                 # Power-up optic bloom flash when waking from standby
                 wake_flash = 0.0
-                if getattr(self, '_wake_start_t', None) is not None:
-                    w_dt = now - self._wake_start_t
+                if self.motion.waking_for(now) is not None:
+                    w_dt = self.motion.waking_for(now)
                     if 0.10 <= w_dt <= 0.50:
                         w_phase = (w_dt - 0.10) / 0.40
                         wake_flash = math.sin(w_phase * math.pi) * 0.50
@@ -907,8 +651,8 @@ class HudCanvas(QWidget):
                 p.drawEllipse(QRectF(cx - r_inner_neon, eye_cy - r_inner_neon, r_inner_neon * 2, r_inner_neon * 2))
 
                 # Pupil Diode Hotspot coordinate
-                gx = getattr(self, '_eye_gaze_x', 0.0) * eye_open
-                gy = getattr(self, '_eye_gaze_y', 0.0) * eye_open
+                gx = self.motion.look[0] * eye_open
+                gy = self.motion.look[1] * eye_open
                 if is_talking:
                     gx += math.sin(now * 48.0) * speech_amp * 2.2
                     gy += math.cos(now * 40.0) * speech_amp * 1.6
@@ -1232,7 +976,7 @@ class HudCanvas(QWidget):
         p.drawText(QRectF(pill_x + 10, sy - 14, pill_w - 44, 28), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, txt)
 
         # Flanking Waveforms (only appear when real sound / audio is detected or talking)
-        wave_amp = max(self._amp_disp, speech_amp if self.speaking else 0.0)
+        wave_amp = max(self.motion.loudness, speech_amp if self.speaking else 0.0)
         if wave_amp > 0.025:
             p.setPen(Qt.PenStyle.NoPen)
             n_bars, bw, gap = 11, 4, 3
@@ -4398,8 +4142,8 @@ class CustomizeOverlay(QWidget):
         wheel_row = QHBoxLayout()
         wheel_row.addStretch(); wheel_row.addWidget(self._wheel); wheel_row.addStretch()
         lay.addLayout(wheel_row)
-        self._wheel.hue_picked.connect(self._on_wheel_pick)
-        self._wheel.hue_committed.connect(self._on_wheel_commit)
+        self._wheel.hue_picked.connect(self._show_color)
+        self._wheel.hue_committed.connect(self._set_color)
 
         self._hex_input = QLineEdit(self._sel_color)
         self._hex_input.setPlaceholderText("#00e5ff   (custom hex code)")
@@ -5827,54 +5571,34 @@ class CustomizeOverlay(QWidget):
         self._eleven_cont.setVisible(self._sel_engine == "elevenlabs")
         self._fish_cont.setVisible(self._sel_engine == "fish_audio")
 
-    def _on_voice_pick(self, name: str):
+    def _on_voice_pick(self, name: str) -> None:
         self._sel_voice = name
         self._refresh_voice_btns()
 
-    def _refresh_voice_btns(self):
-        for name, b in self._voice_btns.items():
-            on = (name == self._sel_voice)
-            b.setChecked(on)
-            if on:
-                b.setStyleSheet("""
-                    QPushButton { background: rgba(0, 229, 255, 0.20); color: #00e5ff;
-                        border: 1.5px solid #00e5ff; border-radius: 4px; font-weight: bold; }
-                """)
-            else:
-                b.setStyleSheet("""
-                    QPushButton { background: #010e1a; color: #5a8fa8;
-                        border: 1px solid #144460; border-radius: 4px; }
-                    QPushButton:hover { color: #00e5ff; border-color: #00e5ff; }
-                """)
+    def _refresh_voice_btns(self) -> None:
+        usual = ("QPushButton { background: #010e1a; color: #5a8fa8; border: 1px solid #144460; border-radius: 4px; }"
+                 "QPushButton:hover { color: #00e5ff; border-color: #00e5ff; }")
+        chosen = ("QPushButton { background: rgba(0, 229, 255, 0.20); color: #00e5ff; border: 1.5px solid #00e5ff; "
+                  "border-radius: 4px; font-weight: bold; }")
+        for name, choice in self._voice_btns.items():
+            choice.setChecked(name == self._sel_voice)
+            choice.setStyleSheet(chosen if name == self._sel_voice else usual)
 
-    # ── Color Wheel ───────────────────────────────────────────────────────────
-    def _set_color(self, hx: str, update_wheel: bool = True, preview: bool = True):
-        self._sel_color = hx.strip().lower()
-        self._hex_input.blockSignals(True)
-        self._hex_input.setText(self._sel_color)
-        self._hex_input.blockSignals(False)
-        if update_wheel:
-            self._wheel.set_color(self._sel_color)
-        if preview and self.on_preview:
+    # ── Colour: the wheel, the presets and the typed code show the same one ──
+    def _set_color(self, colour: str) -> None:
+        self._show_color(colour)
+        self._wheel.set_color(self._sel_color)
+        if self.on_preview:
             self.on_preview(self._sel_color)
 
-    def _on_wheel_pick(self, hx: str):
-        self._sel_color = hx
-        self._hex_input.blockSignals(True)
-        self._hex_input.setText(hx)
-        self._hex_input.blockSignals(False)
+    def _show_color(self, colour: str) -> None:
+        self._sel_color = colour.strip().lower()
+        if self._hex_input.text().strip().lower() != self._sel_color:
+            self._hex_input.setText(self._sel_color)
 
-    def _on_wheel_commit(self, hx: str):
-        self._set_color(hx, update_wheel=False)
-
-    def _on_hex_edited(self, text: str):
-        t = text.strip().lower()
-        if t.startswith("#") and len(t) == 7:
-            try:
-                int(t[1:], 16)
-            except ValueError:
-                return
-            self._set_color(t, update_wheel=True, preview=True)
+    def _on_hex_edited(self, typed: str) -> None:
+        if re.fullmatch(r"#[0-9a-fA-F]{6}", typed.strip()):
+            self._set_color(typed)
 
     # ── Camera Combo ──────────────────────────────────────────────────────────
     def _populate_cam_combo(self, force: bool = False, async_probe: bool = True):
@@ -6048,147 +5772,6 @@ class CustomizeOverlay(QWidget):
         except Exception as e:
             print(f"Error saving: {e}")
         self.hide()
-
-
-class FullscreenNewsModal(QWidget):
-    """
-    Stunning Fullscreen Hexvert Holographic Intelligence Overlay.
-    Provides glassmorphic backdrop, glowing neon cybernetic borders, 
-    large title, full formatted story text, inside navigation arrows, and close button.
-    """
-    closed = Signal()
-    prev_requested = Signal()
-    next_requested = Signal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"""
-            FullscreenNewsModal {{
-                background: rgba(0, 8, 14, 0.96);
-                border: 2px solid {C.PRI};
-                border-radius: 8px;
-            }}
-        """)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(18, 14, 18, 14)
-        lay.setSpacing(10)
-
-        # Header bar
-        hdr = QHBoxLayout()
-        icon = QLabel("◈")
-        icon.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
-        icon.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        hdr.addWidget(icon)
-
-        title_badge = QLabel("Hexvert INTELLIGENCE ARCHIVE — FULLSCREEN INTEL")
-        title_badge.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-        title_badge.setStyleSheet(f"color: {C.PRI}; background: transparent; letter-spacing: 2px;")
-        hdr.addWidget(title_badge)
-        hdr.addStretch()
-
-        self._counter_lbl = QLabel("[ 1 / 1 ]")
-        self._counter_lbl.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-        self._counter_lbl.setStyleSheet(f"color: {C.ACC2}; background: transparent;")
-        hdr.addWidget(self._counter_lbl)
-
-        hdr.addSpacing(10)
-        close_btn = QPushButton("✕  CLOSE (ESC)")
-        close_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(255, 51, 85, 0.15); color: {C.RED};
-                border: 1px solid {C.RED}; border-radius: 4px; padding: 4px 10px;
-            }}
-            QPushButton:hover {{
-                background: {C.RED}; color: #ffffff;
-            }}
-        """)
-        close_btn.clicked.connect(self.hide_modal)
-        hdr.addWidget(close_btn)
-        lay.addLayout(hdr)
-
-        # Main Article Title
-        self._title_lbl = QLabel("")
-        self._title_lbl.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
-        self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent; padding: 4px 0;")
-        self._title_lbl.setWordWrap(True)
-        lay.addWidget(self._title_lbl)
-
-        # Body row with inside navigation arrows
-        body_row = QHBoxLayout()
-        body_row.setSpacing(10)
-
-        prev_btn = QPushButton("◀\n\nP\nR\nE\nV")
-        prev_btn.setFixedWidth(38)
-        prev_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        prev_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-        prev_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        prev_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(0, 19, 30, 0.85); color: {C.PRI};
-                border: 1px solid {C.BORDER_B}; border-radius: 5px;
-            }}
-            QPushButton:hover {{
-                background: {C.PRI_GHO}; color: {C.WHITE}; border-color: {C.PRI};
-            }}
-        """)
-        prev_btn.clicked.connect(self.prev_requested.emit)
-        body_row.addWidget(prev_btn)
-
-        self._text_edit = QTextEdit()
-        self._text_edit.setReadOnly(True)
-        self._text_edit.setFont(QFont("Segoe UI", 11))
-        self._text_edit.setStyleSheet(f"""
-            QTextEdit {{
-                background: rgba(0, 10, 18, 0.80);
-                color: {C.TEXT};
-                border: 1px solid {C.BORDER};
-                border-radius: 6px;
-                padding: 14px 18px;
-                line-height: 1.6;
-            }}
-            QScrollBar:vertical {{
-                background: {C.BG}; width: 8px; border: none;
-            }}
-            QScrollBar::handle:vertical {{
-                background: {C.BORDER_B}; border-radius: 4px; min-height: 24px;
-            }}
-        """)
-        body_row.addWidget(self._text_edit)
-
-        next_btn = QPushButton("▶\n\nN\nE\nX\nT")
-        next_btn.setFixedWidth(38)
-        next_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        next_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-        next_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        next_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(0, 19, 30, 0.85); color: {C.PRI};
-                border: 1px solid {C.BORDER_B}; border-radius: 5px;
-            }}
-            QPushButton:hover {{
-                background: {C.PRI_GHO}; color: {C.WHITE}; border-color: {C.PRI};
-            }}
-        """)
-        next_btn.clicked.connect(self.next_requested.emit)
-        body_row.addWidget(next_btn)
-
-        lay.addLayout(body_row)
-        self.hide()
-
-    def show_article(self, title: str, body: str, index: int = 1, total: int = 1):
-        self._title_lbl.setText(title)
-        self._text_edit.setPlainText(body)
-        self._text_edit.moveCursor(self._text_edit.textCursor().MoveOperation.Start)
-        self._counter_lbl.setText(f"[ {index} / {total} ]")
-        self.show()
-        self.raise_()
-
-    def hide_modal(self):
-        self.hide()
-        self.closed.emit()
 
 
 class TerminalExecutionCard(QWidget):
@@ -6548,7 +6131,7 @@ class FileActionCard(QWidget):
         self.setVisible(True)
 
 
-class MainWindow(WindowControls, QMainWindow):
+class MainWindow(WindowControls, NewsDeck, QMainWindow):
     _log_sig        = Signal(str)
     _state_sig      = Signal(str)
     _content_sig    = Signal(str, str)   # (title, text) — thread-safe content display
@@ -6596,11 +6179,23 @@ class MainWindow(WindowControls, QMainWindow):
     _unit_switch_sig   = Signal(str)               # thread-safe auto/voice unit switch
 
 
-    def __init__(self, face_path: str):
-        super().__init__()
-        self._face_path = face_path
+    # Filled in by the voice side (main.py); until then nothing happens.
+    on_text_command = None              # (text)
+    on_rich_command = None              # ({"text", "context", "image"})
+    on_interrupt = None                 # () be quiet now
+    on_voice_change = on_audio_device_change = on_backend_changed = None        # () connect again
+    on_protocol_changed = None          # (mode)
+    on_voice_output_toggled = None      # (enabled)
+    on_push_to_talk = None              # (enabled) -> "global" when the key works in every window
+    ptt_hold = None                     # (held) the talk key, while this window is in front
+    on_wake_toggle = None               # (enabled)
+    wake_get_state = None               # () -> {"enabled", "awake", "ready"}
+    on_sleep_toggle = toggle_sleep_mode = on_wake_clicked = None                # ()
+    enter_sleep_mode = exit_sleep_mode = None                                   # (reason, ...)
+    get_plugins = get_plugin_settings = None                                    # () -> list
 
-        # Load customization from config
+    def __init__(self):
+        super().__init__()
         _cfg = _read_full_config()
         self._assistant_name: str = (_cfg.get("assistant_name") or "Hexvert").strip()
         _display = self._assistant_name.upper()
@@ -6624,14 +6219,6 @@ class MainWindow(WindowControls, QMainWindow):
             )
         METRICS.ensure_started()
 
-        self.on_text_command   = None
-        self.on_rich_command   = None   # callable: (payload: dict) -> None (text + context + image)
-        self.on_interrupt      = None   # callable: () -> None — stop Hexvert mid-speech
-        self.on_voice_change   = None   # callable: () -> None — rebuild session with new voice
-        self.on_audio_device_change = None  # callable: () -> None — reopen audio streams
-        self.on_backend_changed = None  # callable: () -> None — AI backend/key updated
-        self.on_protocol_changed = None # callable: (mode: int) -> None
-        self.on_voice_output_toggled = None  # callable: (enabled: bool) -> None
         self._force_quit       = False
         self._pending_context: dict | None = None
         self._pending_image: tuple[bytes, str] | None = None
@@ -6651,17 +6238,6 @@ class MainWindow(WindowControls, QMainWindow):
         self._live_hud_closing = False
         self._tray_icon        = None
         self._guard_banner     = None
-        self.get_plugins       = None   # callable: () -> list[dict], set by HexvertLive
-        self.get_plugin_settings = None # callable: () -> list[dict] settings schemas, set by HexvertLive
-        self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by HexvertLive
-        self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
-        self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
-        self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
-        self.on_sleep_toggle   = None   # callable: () -> bool
-        self.on_wake_clicked   = None   # callable: () -> None
-        self.enter_sleep_mode  = None   # callable: (reason, from_voice_tool) -> None
-        self.exit_sleep_mode   = None   # callable: (reason) -> None
-        self.toggle_sleep_mode = None   # callable: () -> bool
         self._muted            = False
         self._current_file: str | None = None
         self._customize_overlay: CustomizeOverlay | None = None
@@ -6702,50 +6278,17 @@ class MainWindow(WindowControls, QMainWindow):
         body.addWidget(self._left_panel, stretch=0)
 
         # Center column: HUD + resizable content panel via QSplitter
-        self.hud = HudCanvas(face_path, _display)
+        self.hud = HudCanvas(_display)
         self.hud.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.hud.on_card_click = self._on_floating_card_clicked
         self.hud.on_wake_clicked = self._on_hud_wake_clicked
-        self._content_panel = self._build_content_panel()
+        self._build_news()
 
-        # Live camera container — replaces HUD when camera stream is active
-        _cam_cont = QWidget()
-        _cam_cont.setStyleSheet("background: #000308;")
-        _cam_v = QVBoxLayout(_cam_cont)
-        _cam_v.setContentsMargins(0, 0, 0, 0)
-        _cam_v.setSpacing(0)
-        _cam_hdr = QHBoxLayout()
-        _cam_hdr.setContentsMargins(8, 5, 8, 5)
-        _cam_title = QLabel("◈  CAMERA FEED")
-        _cam_title.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-        _cam_title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        _cam_hdr.addWidget(_cam_title)
-        _cam_hdr.addStretch()
-        _cam_x = QPushButton("✕  CLOSE")
-        _cam_x.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-        _cam_x.setCursor(Qt.CursorShape.PointingHandCursor)
-        _cam_x.setStyleSheet(f"""
-            QPushButton {{
-                color: {C.TEXT_DIM}; background: transparent;
-                border: none; padding: 2px 6px;
-            }}
-            QPushButton:hover {{ color: {C.PRI}; }}
-        """)
-        _cam_x.clicked.connect(self.stop_camera_stream)
-        _cam_hdr.addWidget(_cam_x)
-        _cam_v.addLayout(_cam_hdr)
-        self._cam_live_lbl = QLabel()
-        self._cam_live_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._cam_live_lbl.setStyleSheet("background: transparent;")
-        self._cam_live_lbl.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        _cam_v.addWidget(self._cam_live_lbl, stretch=1)
-
-        # Stack: 0 = animated HUD, 1 = live camera
+        # What the camera sees takes the place of the eye while Hexvert looks through it.
+        self._camera_page = CameraPage(self.stop_camera_stream)
         self._hud_cam_stack = QStackedWidget()
         self._hud_cam_stack.addWidget(self.hud)
-        self._hud_cam_stack.addWidget(_cam_cont)
+        self._hud_cam_stack.addWidget(self._camera_page)
 
         self._center_split = QSplitter(Qt.Orientation.Vertical)
         self._center_split.setStyleSheet(f"""
@@ -6821,8 +6364,8 @@ class MainWindow(WindowControls, QMainWindow):
         self._reconfig_sig.connect(self._show_setup)
         self._confirm_sig.connect(self._show_confirm_banner)
         self._confirm_hide_sig.connect(self._hide_confirm_banner)
-        self._cam_stream_sig.connect(self._on_cam_stream)
-        self._cam_frame_sig.connect(self._on_cam_frame)
+        self._cam_stream_sig.connect(self._show_camera_page)
+        self._cam_frame_sig.connect(self._camera_page.show_picture)
         self._wake_dl_sig.connect(self._on_wake_install_done)
         self._gesture_swipe_sig.connect(self._on_gesture_swipe)
         self._gesture_zoom_sig.connect(self._on_gesture_zoom)
@@ -6840,11 +6383,7 @@ class MainWindow(WindowControls, QMainWindow):
         self._gesture_state_sig.connect(self._on_gesture_state)
         self._cam_state_sig.connect(self._on_cam_state)
 
-        self._fullscreen_news_modal = FullscreenNewsModal(self.centralWidget())
-        self._fullscreen_news_modal.prev_requested.connect(self._prev_fullscreen_news)
-        self._fullscreen_news_modal.next_requested.connect(self._next_fullscreen_news)
-        self.hud.on_card_open_fullscreen = self._open_fullscreen_news
-        self._news_cmd_sig.connect(self._handle_news_cmd)
+        self._build_full_news()
         self._run_sig.connect(lambda fn: fn())
 
         # User live webcam PIP overlay (floats on top of all windows across desktop)
@@ -7049,25 +6588,10 @@ class MainWindow(WindowControls, QMainWindow):
         self._init_tray_icon()
         self._init_hotkey_manager()
 
-    # --- Live camera stream in HUD area ------------------------------------
-    def _on_cam_stream(self, start: bool) -> None:
-        if start:
-            self._hud_cam_stack.setCurrentIndex(1)
-        else:
-            self._hud_cam_stack.setCurrentIndex(0)
-            self._cam_live_lbl.clear()
-
-    def _on_cam_frame(self, data: bytes) -> None:
-        px = QPixmap()
-        px.loadFromData(data)
-        if not px.isNull():
-            w, h = self._cam_live_lbl.width(), self._cam_live_lbl.height()
-            if w > 1 and h > 1:
-                self._cam_live_lbl.setPixmap(
-                    px.scaled(w, h,
-                              Qt.AspectRatioMode.KeepAspectRatio,
-                              Qt.TransformationMode.SmoothTransformation)
-                )
+    def _show_camera_page(self, on: bool) -> None:
+        self._hud_cam_stack.setCurrentWidget(self._camera_page if on else self.hud)
+        if not on:
+            self._camera_page.clear()
 
     def _on_pip_np_frame(self, frame_bgr) -> None:
         if getattr(self, "_gesture_tracker", None) is None and not getattr(self, "_live_hud_active", False):
@@ -7261,11 +6785,8 @@ class MainWindow(WindowControls, QMainWindow):
                 w, h = min(ov.WANT_W, cw.width() - 24), min(ov.WANT_H, cw.height() - 24)
                 ov.setGeometry((cw.width() - w) // 2, (cw.height() - h) // 2, w, h)
 
-    def _toggle_fullscreen(self):
-        if self.isFullScreen():
-            self.showNormal()
-        else:
-            self.showFullScreen()
+    def _toggle_fullscreen(self) -> None:
+        (self.showNormal if self.isFullScreen() else self.showFullScreen)()
 
     def resizeEvent(self, event):
         """Everything that floats over the window keeps its place in it."""
@@ -7468,77 +6989,19 @@ class MainWindow(WindowControls, QMainWindow):
             QTimer.singleShot(0, app.quit)
 
 
-    def _update_metrics(self):
-        snap = METRICS.snapshot()
-
-        # CPU
-        cpu = snap["cpu"]
-        if hasattr(self, 'sys_card'):
-            self.sys_card.cpu_row.set_value(cpu, f"{cpu:.0f}%")
-        elif hasattr(self, '_bar_cpu'):
-            self._bar_cpu.set_value(cpu, f"{cpu:.0f}%")
-
-        # MEM
-        mem = snap["mem"]
-        if hasattr(self, 'sys_card'):
-            self.sys_card.ram_row.set_value(mem, f"{mem:.0f}%")
-        elif hasattr(self, '_bar_mem'):
-            self._bar_mem.set_value(mem, f"{mem:.0f}%")
-
-        # NET
-        net = snap["net"]
-        if net < 1.0:
-            net_str = f"{net*1024:.0f}KB/s"
-        else:
-            net_str = f"{net:.1f}MB/s"
-        net_pct = min(100, net * 10)  # 10 MB/s = %100
-        if hasattr(self, 'sys_card'):
-            self.sys_card.sparkline.add_point(net * 100.0)
-            self.sys_card.net_val_lbl.setText(net_str)
-        elif hasattr(self, '_bar_net'):
-            self._bar_net.set_value(net_pct, net_str)
-
-        # GPU
-        gpu = snap["gpu"]
-        gpu_str = f"{gpu:.0f}%" if gpu >= 0 else "0%"
-        if hasattr(self, 'sys_card'):
-            self.sys_card.gpu_row.set_value(gpu if gpu >= 0 else 0, gpu_str)
-        elif hasattr(self, '_bar_gpu'):
-            self._bar_gpu.set_value(gpu if gpu >= 0 else 0, gpu_str)
-
-        # TMP
-        tmp = snap["tmp"]
-        tmp_pct = min(100, (tmp / 100) * 100) if tmp >= 0 else 0
-        tmp_str = f"{tmp:.0f}°C" if tmp >= 0 else "N/A"
-        if hasattr(self, 'sys_card'):
-            self.sys_card.temp_row.set_value(tmp if tmp >= 0 else 0, tmp_str)
-        elif hasattr(self, '_bar_tmp'):
-            self._bar_tmp.set_value(tmp_pct, tmp_str)
-
-        try:
-            boot_t  = psutil.boot_time()
-            elapsed = time.time() - boot_t
-            h = int(elapsed // 3600)
-            m = int((elapsed % 3600) // 60)
-            if hasattr(self, 'sys_card'):
-                self.sys_card.uptime_clock.setText(f"{h:02d}:{m:02d}")
-            elif hasattr(self, '_uptime_lbl'):
-                self._uptime_lbl.setText(f"UP  {h:02d}:{m:02d}")
-        except Exception:
-            if hasattr(self, 'sys_card'):
-                self.sys_card.uptime_clock.setText("--:--")
-            elif hasattr(self, '_uptime_lbl'):
-                self._uptime_lbl.setText("UP  --:--")
-
-        try:
-            proc_count = len(psutil.pids())
-            if hasattr(self, 'sys_card') and hasattr(self.sys_card, 'ping_lbl'):
-                self.sys_card.ping_lbl.setText(f"PROCESSES  {proc_count}")
-            elif hasattr(self, '_proc_lbl'):
-                self._proc_lbl.setText(f"PROC  {proc_count}")
-        except Exception:
-            pass
-
+    def _update_metrics(self) -> None:
+        """The numbers in the left column, every two seconds."""
+        now, card = METRICS.snapshot(), self.sys_card
+        card.cpu_row.set_value(now["cpu"], f"{now['cpu']:.0f}%")
+        card.ram_row.set_value(now["mem"], f"{now['mem']:.0f}%")
+        gpu, heat = max(0.0, now["gpu"]), now["tmp"]
+        card.gpu_row.set_value(gpu, f"{gpu:.0f}%")
+        card.temp_row.set_value(max(0.0, heat), f"{heat:.0f}°C" if heat >= 0 else "N/A")
+        card.sparkline.add_point(now["net"] * 100.0)
+        card.net_val_lbl.setText(f"{now['net'] * 1024:.0f}KB/s" if now["net"] < 1 else f"{now['net']:.1f}MB/s")
+        minutes = int(time.time() - psutil.boot_time()) // 60
+        card.uptime_clock.setText(f"{minutes // 60:02d}:{minutes % 60:02d}")
+        card.ping_lbl.setText(f"PROCESSES  {len(psutil.pids())}")
 
     def _build_header(self) -> QWidget:
         class _DraggableHeader(QWidget):
@@ -7864,14 +7327,6 @@ class MainWindow(WindowControls, QMainWindow):
         lay.addWidget(self.vision_card)
         lay.addStretch()
 
-        # Backward compatibility aliases
-        self._bar_cpu = self.sys_card.cpu_row
-        self._bar_mem = self.sys_card.ram_row
-        self._bar_net = self.sys_card.sparkline
-        self._bar_gpu = self.sys_card.gpu_row
-        self._bar_tmp = self.sys_card.temp_row
-        self._uptime_lbl = self.sys_card.uptime_clock
-        self._proc_lbl = self.sys_card.ping_lbl
         w.setFixedWidth(_LEFT_W)
 
         return w
@@ -8654,245 +8109,6 @@ class MainWindow(WindowControls, QMainWindow):
     def _on_gesture_zoom(self, scale: float):
         pass
 
-    def _build_content_panel(self) -> QWidget:
-        """
-        Collapsible holographic glassmorphic news & briefing carousel panel.
-        Contains inside-border navigation arrows (◀ / ▶) and prominent close cross (✕).
-        """
-        w = QWidget()
-        w.setObjectName("ContentPanel")
-        w.setStyleSheet(f"""
-            QWidget#ContentPanel {{
-                background: {C.PANEL};
-                border-top: 2px solid {C.PRI_DIM};
-                border-bottom: 1px solid {C.BORDER_B};
-            }}
-        """)
-        w.hide()
-
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(10, 6, 10, 8)
-        lay.setSpacing(4)
-
-        # ── header row ───────────────────────────────────────────────────────
-        hdr = QHBoxLayout(); hdr.setSpacing(8)
-
-        dot = QLabel("◈")
-        dot.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
-        dot.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        hdr.addWidget(dot)
-
-        self._content_title_lbl = QLabel("NEWS & BRIEFINGS")
-        self._content_title_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-        self._content_title_lbl.setStyleSheet(
-            f"color: {C.PRI}; background: transparent; letter-spacing: 1px;"
-        )
-        hdr.addWidget(self._content_title_lbl)
-
-        hdr.addStretch()
-
-        # Carousel Page Indicator
-        self._carousel_counter_lbl = QLabel("[ 1 / 1 ]")
-        self._carousel_counter_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-        self._carousel_counter_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        hdr.addWidget(self._carousel_counter_lbl)
-
-        self._content_ts_lbl = QLabel("")
-        self._content_ts_lbl.setFont(QFont("Courier New", 8))
-        self._content_ts_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        hdr.addWidget(self._content_ts_lbl)
-
-        # Trash / Clear Info Button
-        self._content_trash_btn = QPushButton("🗑")
-        self._content_trash_btn.setFont(QFont("Segoe UI Emoji", 9) if _OS == "Windows" else QFont("Segoe UI", 9))
-        self._content_trash_btn.setFixedSize(22, 22)
-        self._content_trash_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._content_trash_btn.setToolTip("Discard & Clear Info (or Swipe Down)")
-        self._content_trash_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {C.TEXT_DIM};
-                border: 1px solid {C.BORDER}; border-radius: 3px;
-            }}
-            QPushButton:hover {{ color: {C.RED}; border-color: {C.RED}; background: rgba(255, 23, 68, 0.15); }}
-        """)
-        self._content_trash_btn.clicked.connect(self._trash_content_panel)
-        hdr.addWidget(self._content_trash_btn)
-
-        # Prominent Close Cross Button
-        self._content_close_btn = QPushButton("✕")
-        self._content_close_btn.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
-        self._content_close_btn.setFixedSize(22, 22)
-        self._content_close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._content_close_btn.setToolTip("Close News Panel (or Swipe Down)")
-        self._content_close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {C.TEXT_DIM};
-                border: 1px solid {C.BORDER}; border-radius: 3px;
-            }}
-            QPushButton:hover {{ color: {C.RED}; border-color: {C.RED}; background: rgba(255, 51, 85, 0.15); }}
-        """)
-        self._content_close_btn.clicked.connect(self._close_content_panel)
-        hdr.addWidget(self._content_close_btn)
-        lay.addLayout(hdr)
-
-        # ── body row with inside-border navigation arrows ────────────────────
-        body_row = QHBoxLayout(); body_row.setSpacing(6)
-
-        # Inside Left Border Arrow (◀ PREV)
-        self._nav_left_btn = QPushButton("◀")
-        self._nav_left_btn.setFixedWidth(28)
-        self._nav_left_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self._nav_left_btn.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
-        self._nav_left_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._nav_left_btn.setToolTip("Previous News (or Swipe Right)")
-        self._nav_left_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(0, 13, 20, 0.80); color: {C.PRI};
-                border: 1px solid {C.BORDER}; border-radius: 4px;
-            }}
-            QPushButton:hover {{
-                color: {C.WHITE}; border-color: {C.PRI}; background: {C.PRI_GHO};
-            }}
-        """)
-        self._nav_left_btn.clicked.connect(self._prev_news_item)
-        body_row.addWidget(self._nav_left_btn)
-
-        # Middle Text Display Area (Transparent / Glassmorphic)
-        self._content_display = QTextEdit()
-        self._content_display.setReadOnly(True)
-        self._content_display.setFont(QFont("Courier New", 9))
-        self._content_display.setMinimumHeight(70)
-        self._content_display.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        self._content_display.setStyleSheet(f"""
-            QTextEdit {{
-                background: {C.DARK};
-                color: {C.TEXT};
-                border: 1px solid {C.BORDER};
-                border-radius: 4px;
-                padding: 6px 10px;
-                selection-background-color: {C.PRI_GHO};
-            }}
-            QScrollBar:vertical {{
-                background: {C.BG}; width: 6px; border: none;
-            }}
-            QScrollBar::handle:vertical {{
-                background: {C.BORDER_B}; border-radius: 3px; min-height: 16px;
-            }}
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-                height: 0; border: none;
-            }}
-        """)
-        body_row.addWidget(self._content_display)
-
-        # Inside Right Border Arrow (NEXT ▶)
-        self._nav_right_btn = QPushButton("▶")
-        self._nav_right_btn.setFixedWidth(28)
-        self._nav_right_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self._nav_right_btn.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
-        self._nav_right_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._nav_right_btn.setToolTip("Next News (or Swipe Left)")
-        self._nav_right_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(0, 13, 20, 0.80); color: {C.PRI};
-                border: 1px solid {C.BORDER}; border-radius: 4px;
-            }}
-            QPushButton:hover {{
-                color: {C.WHITE}; border-color: {C.PRI}; background: {C.PRI_GHO};
-            }}
-        """)
-        self._nav_right_btn.clicked.connect(self._next_news_item)
-        body_row.addWidget(self._nav_right_btn)
-
-        lay.addLayout(body_row)
-        return w
-
-    def _show_content(self, title: str, text: str, from_card: bool = False):
-        """Slot — runs on Qt main thread. Updates and displays news carousel with sci-fi sound."""
-        import time as _time
-        _play_hexvert_hologram_sound()
-        self._content_title_lbl.setText(title.upper()[:48])
-        self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
-
-        raw = (text or "").strip()
-        items = []
-        # Parse by numbered items, bullets, or paragraphs
-        parts = re.split(r'\n\s*(?:(?:\d+[\.\)]|\-|\*|•|##+)\s+)', raw)
-        if len(parts) > 1:
-            for p in parts:
-                p_str = p.strip()
-                if p_str:
-                    items.append(p_str)
-        else:
-            paragraphs = [p.strip() for p in raw.split("\n\n") if p.strip()]
-            if len(paragraphs) > 1:
-                items = paragraphs
-            else:
-                items = [raw] if raw else ["No news items received."]
-
-        self._news_items = items
-        self._current_news_idx = 0
-        self._update_news_card()
-
-        # Spawn floating rectangular news widgets on left & right of HUD with arrows
-        structured_cards = []
-        for i, it in enumerate(items[:6]):
-            lines = [l.strip(" #*-•") for l in it.strip().splitlines() if l.strip()]
-            t = lines[0] if lines else f"News #{i+1}"
-            b = it.strip()
-            structured_cards.append({"title": t, "body": b})
-        self.hud.set_floating_news(structured_cards)
-
-        if raw and not from_card:
-            self._log.add_card(title.title() if title.isupper() else title, items[0] if items else raw,
-                               lambda t=title, x=text: self._show_content(t, x, from_card=True))
-        first_show = not self._content_panel.isVisible()
-        self._content_panel.show()
-        self._content_panel.raise_()
-        if first_show:
-            total = self._center_split.height()
-            self._center_split.setSizes([max(total - 230, 120), 230])
-
-    def _on_floating_card_clicked(self, card: dict):
-        title = card.get("title", "NEWS")
-        body = card.get("body", "")
-        self._content_title_lbl.setText(title.upper()[:48])
-        self._content_display.setPlainText(body)
-        self._content_panel.show()
-        self._content_panel.raise_()
-        self.hud.show_gesture_feedback(f"◈ OPENED: {title[:18]} ↗")
-
-
-    def _update_news_card(self):
-        if not hasattr(self, '_news_items') or not self._news_items:
-            self._content_display.setPlainText("")
-            if hasattr(self, '_carousel_counter_lbl'):
-                self._carousel_counter_lbl.setText("[ 0 / 0 ]")
-            return
-        total = len(self._news_items)
-        idx = max(0, min(total - 1, self._current_news_idx))
-        self._current_news_idx = idx
-        if hasattr(self, '_carousel_counter_lbl'):
-            self._carousel_counter_lbl.setText(f"[ {idx + 1} / {total} ]")
-        item_text = self._news_items[idx]
-        self._content_display.setPlainText(item_text)
-        self._content_display.moveCursor(self._content_display.textCursor().MoveOperation.Start)
-
-    def _next_news_item(self):
-        if hasattr(self, '_news_items') and len(self._news_items) > 1:
-            self._current_news_idx = (self._current_news_idx + 1) % len(self._news_items)
-            self._update_news_card()
-            _play_hexvert_hologram_sound()
-            self.hud.show_gesture_feedback(f"◈ NEWS [{self._current_news_idx + 1}/{len(self._news_items)}] ▶")
-
-    def _prev_news_item(self):
-        if hasattr(self, '_news_items') and len(self._news_items) > 1:
-            self._current_news_idx = (self._current_news_idx - 1) % len(self._news_items)
-            self._update_news_card()
-            _play_hexvert_hologram_sound()
-            self.hud.show_gesture_feedback(f"◈ NEWS [{self._current_news_idx + 1}/{len(self._news_items)}] ◀")
-
     def _emergency_stop_gestures(self):
         """Keyboard failsafe (F8): immediately release mouse button and stop gestures."""
         if getattr(self, "_gesture_tracker", None):
@@ -8956,106 +8172,6 @@ class MainWindow(WindowControls, QMainWindow):
             return
         self._do_interrupt()
 
-    def _open_fullscreen_news(self, card: dict):
-        title = card.get("title", "INTELLIGENCE BRIEFING")
-        body = card.get("body", "")
-        idx = 1
-        total = 1
-        if hasattr(self, '_news_items') and self._news_items:
-            total = len(self._news_items)
-            for i, it in enumerate(self._news_items):
-                if title.lower() in it.lower() or it.lower() in title.lower():
-                    idx = i + 1
-                    break
-        cw = self.centralWidget()
-        self._fullscreen_news_modal.setGeometry(12, 12, cw.width() - 24, cw.height() - 24)
-        self._fullscreen_news_modal.show_article(title, body, idx, total)
-
-    def _next_fullscreen_news(self):
-        if hasattr(self, '_news_items') and len(self._news_items) > 1:
-            self._current_news_idx = (self._current_news_idx + 1) % len(self._news_items)
-            self._update_news_card()
-            item_text = self._news_items[self._current_news_idx]
-            lines = [l.strip(" #*-•") for l in item_text.splitlines() if l.strip()]
-            t = lines[0] if lines else f"News #{self._current_news_idx+1}"
-            self._fullscreen_news_modal.show_article(t, item_text, self._current_news_idx + 1, len(self._news_items))
-            _play_hexvert_transition_sound()
-
-    def _prev_fullscreen_news(self):
-        if hasattr(self, '_news_items') and len(self._news_items) > 1:
-            self._current_news_idx = (self._current_news_idx - 1) % len(self._news_items)
-            self._update_news_card()
-            item_text = self._news_items[self._current_news_idx]
-            lines = [l.strip(" #*-•") for l in item_text.splitlines() if l.strip()]
-            t = lines[0] if lines else f"News #{self._current_news_idx+1}"
-            self._fullscreen_news_modal.show_article(t, item_text, self._current_news_idx + 1, len(self._news_items))
-            _play_hexvert_transition_sound()
-
-    def _handle_news_cmd(self, action: str, index: int = 0):
-        if action == "close":
-            self.close_all_news()
-        elif action == "open":
-            self.open_news_fullscreen(index)
-
-    def close_all_news(self):
-        self.floating_news = [] if hasattr(self, 'floating_news') else []
-        self.hud.floating_news = []
-        if hasattr(self, '_fullscreen_news_modal'):
-            self._fullscreen_news_modal.hide_modal()
-        if hasattr(self, '_content_panel'):
-            self._content_panel.hide()
-        _play_hexvert_hologram_sound()
-        self.hud.show_gesture_feedback("◈ ALL NEWS CLOSED ✕")
-        self.hud.update()
-
-    def open_news_fullscreen(self, index: int = 0) -> bool:
-        if not hasattr(self, '_news_items') or not self._news_items:
-            return False
-        idx = max(0, min(len(self._news_items) - 1, index))
-        self._current_news_idx = idx
-        item_text = self._news_items[idx]
-        lines = [l.strip(" #*-•") for l in item_text.splitlines() if l.strip()]
-        title = lines[0] if lines else f"News #{idx+1}"
-        cw = self.centralWidget()
-        self._fullscreen_news_modal.setGeometry(12, 12, cw.width() - 24, cw.height() - 24)
-        self._fullscreen_news_modal.show_article(title, item_text, idx + 1, len(self._news_items))
-        _play_hexvert_transition_sound()
-        self.hud.show_gesture_feedback(f"◈ FULLSCREEN: {title[:16]} 📂")
-        return True
-
-    def _close_content_panel(self):
-        if hasattr(self, '_content_panel'):
-            self._content_panel.hide()
-            self.hud.show_gesture_feedback("◈ NEWS CLOSED ✕")
-
-    def _trash_content_panel(self):
-        if hasattr(self, '_content_panel'):
-            self._content_panel.hide()
-        self._news_items = []
-        if hasattr(self, '_content_display'):
-            self._content_display.clear()
-        if hasattr(self, 'hud') and hasattr(self.hud, 'floating_news'):
-            self.hud.floating_news.clear()
-            self.hud.update()
-        _play_hexvert_hologram_sound()
-        self.hud.show_gesture_feedback("◈ INFO DISCARDED 🗑️")
-
-
-    # ── document review ──────────────────────────────────────────────────────
-    # Rendered as rich text into the content panel that already exists, rather
-    # than into a panel of its own. A review is read, not clicked, so QTextEdit
-    # gives scrolling, selection and copy for nothing, and the HUD gains no
-    # widget it has to lay out. Severity decides colour and order here because
-    # that is presentation; the plugin supplies no styling and knows no palette,
-    # which is also what lets a re-theme repaint a review correctly.
-
-    # Severity is marked by a symbol and a colour, not by a word. The findings
-    # themselves are in the user's language, and "[SERIOUS]" sitting inside a
-    # Turkish sentence is the kind of seam this project tries not to have —
-    # while translating the tag would mean a table per language, which is worse.
-    # A shape carries it in every language, and shape plus colour still reads
-    # for someone who cannot separate red from amber. What the marks mean
-    # arrives the way everything else does: Hexvert says it out loud.
     _REVIEW_MARKS = {"serious": ("RED", "▲"), "caution": ("ACC2", "●"), "note": ("PRI_DIM", "·")}
 
     # ── quiz panel ───────────────────────────────────────────────────────────
@@ -9427,65 +8543,42 @@ class MainWindow(WindowControls, QMainWindow):
         self._help_overlay.raise_()
         self._help_overlay.setFocus()
 
-    def _apply_name_update(self, name: str, user_name: str, ui_color: str = "",
-                           voice: str = ""):
-        """Update all name/theme-dependent UI elements and persist to config."""
-        self._assistant_name = name.strip() or "Hexvert"
-        display = self._assistant_name.upper()
-        self.setWindowTitle(f"{display} — {APP_PROTOCOL}")
-        self._sync_ready_ui()
-        self._title_lbl.setText(display)
-        try:
-            from core.unit_modes import get_unit_manager
-            self._sub_lbl.setText(get_unit_manager().active.subtitle)
-        except Exception:
-            self._sub_lbl.setText("READY")
-        self._log._ai_name_lc = self._assistant_name.lower()
-        self.hud._assistant_name = display
-
-        color_changed = False
-        if ui_color:
-            old = current_palette()
-            if apply_ui_accent(ui_color):
-                # Live-paint the whole interface (panels, buttons, borders, HUD)
-                retheme_all_widgets(old, current_palette())
-                color_changed = old["PRI"] != C.PRI
-
-        # Voice change → persist and, if it actually changed, rebuild the Live
-        # session so the new voice takes effect (it's fixed at connect time).
-        voice_changed = False
-        if voice:
-            from memory.config_manager import get_voice, save_voice
-            if voice != get_voice():
-                save_voice(voice)
-                voice_changed = True
-
-        try:
-            from memory.config_manager import change_settings
-            patch = {
-                "assistant_name": self._assistant_name,
-                "user_name": user_name.strip(),
-            }
-            if ui_color:
-                patch["ui_color"] = ui_color.strip().lower()
-            change_settings(**patch)
-            self._log.append_log(f"SYS: Identity updated — {display}")
-            if color_changed:
-                self._log.append_log(f"SYS: UI colour applied — {ui_color}")
-            if voice_changed:
-                self._log.append_log(f"SYS: Voice set — {voice}")
-        except Exception as e:
-            self._log.append_log(f"ERR: Config save failed — {e}")
-
-        if voice_changed and self.on_voice_change:
-            self.on_voice_change()
-
-
-
-
-
-
     # ────────────────────────────────────────────────────────────────────────────
+
+    def _apply_name_update(self, name: str, user_name: str, ui_color: str = "", voice: str = "") -> None:
+        """SAVE on the settings: the names, the colour and the voice."""
+        from core.unit_modes import get_unit_manager
+        from memory import config_manager as config
+        self._assistant_name = name.strip() or "Hexvert"
+        shown = self._assistant_name.upper()
+        said = [f"Identity updated — {shown}"]
+        self.setWindowTitle(f"{shown} — {APP_PROTOCOL}")
+        self._sync_ready_ui()
+        self._title_lbl.setText(shown)
+        self._sub_lbl.setText(get_unit_manager().active.subtitle)
+        self._log._ai_name_lc = self._assistant_name.lower()
+        self.hud._assistant_name = shown
+
+        changes = {"assistant_name": self._assistant_name, "user_name": user_name.strip()}
+        if ui_color:
+            changes["ui_color"] = ui_color.strip().lower()
+            before = C.PRI
+            self._preview_ui_color(ui_color)
+            if C.PRI != before:
+                said.append(f"UI colour applied — {ui_color}")
+        new_voice = bool(voice) and voice != config.get_voice()
+        try:
+            config.change_settings(**changes)
+            if new_voice:
+                config.save_voice(voice)
+                said.append(f"Voice set — {voice}")
+        except Exception as error:
+            self._say(f"Config save failed — {error}", good=False)
+            return
+        for text in said:
+            self._say(text)
+        if new_voice and self.on_voice_change:
+            self.on_voice_change()          # a voice can only be chosen while connecting
 
     def _do_interrupt(self):
         if getattr(self, "_gesture_tracker", None):
@@ -9504,46 +8597,23 @@ class MainWindow(WindowControls, QMainWindow):
         self._last_mute_hk = now
         self._toggle_mute()
 
-    def _toggle_mute(self):
-        if not getattr(self, "_ready", True):
+    def _toggle_mute(self) -> None:
+        if not self._ready:
             return
-        self._muted = not self._muted
-        self.hud.muted = self._muted
+        self._muted = self.hud.muted = not self._muted
         self._style_mute_btn()
-        if self._muted:
-            self._apply_state("MUTED")
-            self._log.append_log("SYS: Microphone muted.")
-        else:
-            self._apply_state("LISTENING")
-            self._log.append_log("SYS: Microphone active.")
+        self._apply_state("MUTED" if self._muted else "LISTENING")
+        self._say(f"Microphone {'muted' if self._muted else 'active'}.")
 
-    def _style_mute_btn(self):
-        if not getattr(self, "_ready", True):
-            self._mute_btn.setText("MIC OFF")
-            self._mute_btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: #020d18; color: {C.TEXT_DIM};
-                    border: 1px solid {C.BORDER_B}; border-radius: 3px;
-                }}
-            """)
-            return
-        if self._muted:
-            self._mute_btn.setText("🔇 MIC OFF")
-            self._mute_btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: #140800; color: {C.MUTED_C};
-                    border: 1px solid {C.MUTED_C}; border-radius: 3px;
-                }}
-            """)
+    def _style_mute_btn(self) -> None:
+        if not getattr(self, "_ready", True):               # still asking for a key: there is nothing to talk to
+            text, css = "MIC OFF", button_css(C.TEXT_DIM, C.BORDER_B, back="#020d18")
+        elif self._muted:
+            text, css = "🔇 MIC OFF", button_css(C.MUTED_C, C.MUTED_C, back="#140800")
         else:
-            self._mute_btn.setText("🎙 MIC ON")
-            self._mute_btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: #00140a; color: {C.GREEN};
-                    border: 1px solid {C.GREEN}; border-radius: 3px;
-                }}
-                QPushButton:hover {{ background: #001f10; }}
-            """)
+            text, css = "🎙 MIC ON", button_css(C.GREEN, C.GREEN, back="#00140a", hover="background: #001f10;")
+        self._mute_btn.setText(text)
+        self._mute_btn.setStyleSheet(css)
 
     # ── Tray, Global Hotkey, Quick Capture, Protocols & System Guard ──────────
 
@@ -10564,17 +9634,40 @@ def _dark_palette() -> QPalette:
     return pal
 
 
-class _RootShim:
-    def __init__(self, app: QApplication):
-        self._app = app
-    def mainloop(self):
-        self._app.exec()
-    def protocol(self, *_):
-        pass
+class _FromWindow:
+    """`ui.on_something = f` puts it where the window looks for it."""
+
+    def __set_name__(self, _owner, name: str) -> None:
+        self._name = name
+
+    def __get__(self, ui, _owner=None):
+        return self if ui is None else getattr(ui._win, self._name)
+
+    def __set__(self, ui, value) -> None:
+        setattr(ui._win, self._name, value)
 
 
 class HexvertUI:
-    def __init__(self, face_path: str, size=None, splash=None):
+    """What the rest of the program may ask of the window, from any thread. It is passed on as a signal, and Qt
+    delivers those on the window's own thread."""
+
+    on_text_command = _FromWindow()
+    on_rich_command = _FromWindow()
+    on_interrupt = _FromWindow()
+    on_voice_change = _FromWindow()
+    on_audio_device_change = _FromWindow()
+    on_backend_changed = _FromWindow()
+    on_protocol_changed = _FromWindow()
+    on_voice_output_toggled = _FromWindow()
+    on_unit_changed = _FromWindow()
+    on_push_to_talk = _FromWindow()
+    ptt_hold = _FromWindow()
+    on_wake_toggle = _FromWindow()
+    wake_get_state = _FromWindow()
+    get_plugins = _FromWindow()
+    get_plugin_settings = _FromWindow()
+
+    def __init__(self, splash=None):
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
         apply_app_identity(self._app)
@@ -10583,8 +9676,7 @@ class HexvertUI:
             "QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #6ba3b8; border-radius: 3px; "
             "background: #01070e; } QCheckBox::indicator:checked { background: #00e5ff; border-color: #00e5ff; "
             "} QCheckBox::indicator:checked:disabled { background: #4a788c; }")
-        self._win = MainWindow(face_path)
-        self.root = _RootShim(self._app)
+        self._win = MainWindow()
         if splash is not None:
             try:
                 splash.finish()
@@ -10592,26 +9684,74 @@ class HexvertUI:
                 print(f"[INFO] Startup animation did not close cleanly: {e}")
         self._win.show()
 
-    @property
-    def muted(self) -> bool:
-        return self._win._muted
+    def run(self) -> None:
+        """Until the window is closed."""
+        self._app.exec()
 
-    @muted.setter
-    def muted(self, v: bool):
-        if v != self._win._muted:
-            self._win._toggle_mute()
+    def _tell(self, signal: str, *what) -> None:
+        try:
+            getattr(self._win, signal).emit(*what)
+        except RuntimeError:            # the window is already gone, while a thread still had something to say
+            pass
+
+    # ── what it shows ──
+    def set_state(self, state: str) -> None:
+        self._tell("_state_sig", state)
+
+    def write_log(self, text: str) -> None:
+        self._tell("_log_sig", text)
+
+    def show_content(self, title: str, text: str) -> None:
+        """Something to read, under the eye."""
+        self._tell("_content_sig", title[:48], text[:4000])
+
+    def show_confirm(self, title: str, detail: str) -> None:
+        """Ask before something that cannot be taken back. The answer goes to core.confirm."""
+        self._tell("_confirm_sig", str(title)[:140], str(detail)[:2500])
+
+    def hide_confirm(self) -> None:
+        self._tell("_confirm_hide_sig")
+
+    def set_audio_level(self, level: float) -> None:
+        self._win.hud.set_audio_level(level)
+
+    def push_voice(self, starts_at: float, loudness: list) -> None:
+        """See HudCanvas.push_voice."""
+        self._win.hud.push_voice(starts_at, loudness)
+
+    def start_camera_stream(self) -> None:
+        self._win.start_camera_stream()
+
+    def stop_camera_stream(self) -> None:
+        self._win.stop_camera_stream()
+
+    # ── what it knows ──
+    @property
+    def assistant_name(self) -> str:
+        return self._win._assistant_name
 
     @property
     def current_file(self) -> str | None:
         return self._win._drop_zone.current_file()
 
     @property
-    def on_text_command(self):
-        return self._win.on_text_command
+    def muted(self) -> bool:
+        return self._win._muted
 
-    @on_text_command.setter
-    def on_text_command(self, cb):
-        self._win.on_text_command = cb
+    @muted.setter
+    def muted(self, muted: bool) -> None:
+        if muted != self._win._muted:
+            self._win._toggle_mute()
+
+    # ── the first start ──
+    def wait_for_api_key(self) -> None:
+        while not self._win._ready:
+            time.sleep(0.1)
+
+    def prompt_reconfig(self) -> None:
+        """The key was refused: ask for another one."""
+        self._win._ready = False
+        self._tell("_reconfig_sig")
 
     def notify(self, title: str, text: str) -> None:
         self._win._run_sig.emit(lambda: self._win.notify(title, text))
@@ -10621,38 +9761,6 @@ class HexvertUI:
 
     def switch_unit(self, unit_id: str) -> None:
         self._win._run_sig.emit(lambda: self._win._unit_btn._select_unit(unit_id))
-
-    @property
-    def on_rich_command(self):
-        return self._win.on_rich_command
-
-    @on_rich_command.setter
-    def on_rich_command(self, cb):
-        self._win.on_rich_command = cb
-
-    @property
-    def on_backend_changed(self):
-        return self._win.on_backend_changed
-
-    @on_backend_changed.setter
-    def on_backend_changed(self, cb):
-        self._win.on_backend_changed = cb
-
-    @property
-    def on_protocol_changed(self):
-        return self._win.on_protocol_changed
-
-    @on_protocol_changed.setter
-    def on_protocol_changed(self, cb):
-        self._win.on_protocol_changed = cb
-
-    @property
-    def on_voice_output_toggled(self):
-        return self._win.on_voice_output_toggled
-
-    @on_voice_output_toggled.setter
-    def on_voice_output_toggled(self, cb):
-        self._win.on_voice_output_toggled = cb
 
     def set_protocol_mode(self, mode: int) -> None:
         try:
@@ -10699,140 +9807,9 @@ class HexvertUI:
         except Exception:
             pass
 
-    @property
-    def on_interrupt(self):
-        return self._win.on_interrupt
-
-    @on_interrupt.setter
-    def on_interrupt(self, cb):
-        self._win.on_interrupt = cb
-
-    @property
-    def on_voice_change(self):
-        return self._win.on_voice_change
-
-    @on_voice_change.setter
-    def on_voice_change(self, cb):
-        self._win.on_voice_change = cb
-
-    @property
-    def on_audio_device_change(self):
-        return self._win.on_audio_device_change
-
-    @on_audio_device_change.setter
-    def on_audio_device_change(self, cb):
-        self._win.on_audio_device_change = cb
-
-    @property
-    def on_unit_changed(self):
-        return getattr(self._win, "on_unit_changed", None)
-
-    @on_unit_changed.setter
-    def on_unit_changed(self, cb):
-        self._win.on_unit_changed = cb
-
-    def show_confirm(self, title: str, detail: str) -> None:
-        """Thread-safe: raise the irreversible-action gate. Called from action
-        handlers running in executor threads, so it goes through a signal."""
-        self._win._confirm_sig.emit(str(title)[:140], str(detail)[:2500])
-
-    def hide_confirm(self) -> None:
-        """Thread-safe: take the gate down."""
-        self._win._confirm_hide_sig.emit()
-
-    @property
-    def get_plugins(self):
-        return self._win.get_plugins
-
-    @get_plugins.setter
-    def get_plugins(self, cb):
-        self._win.get_plugins = cb
-
-    @property
-    def get_plugin_settings(self):
-        return self._win.get_plugin_settings
-
-    @get_plugin_settings.setter
-    def get_plugin_settings(self, cb):
-        self._win.get_plugin_settings = cb
-
-    @property
-    def on_wake_toggle(self):
-        return self._win.on_wake_toggle
-
-    @on_wake_toggle.setter
-    def on_wake_toggle(self, cb):
-        self._win.on_wake_toggle = cb
-
-    @property
-    def wake_get_state(self):
-        return self._win.wake_get_state
-
-    @wake_get_state.setter
-    def wake_get_state(self, cb):
-        self._win.wake_get_state = cb
-
-    def set_audio_level(self, level: float) -> None:
-        """Thread-safe: feed a 0.0–1.0 live audio level to the HUD waveform.
-        Called from the audio threads; a plain float store is atomic under the
-        GIL, so no signal/lock is needed for this cosmetic value."""
-        try:
-            self._win.hud.set_audio_level(level)
-        except Exception:
-            pass
-
-    @property
-    def ptt_hold(self):
-        return self._win.ptt_hold
-
-    @ptt_hold.setter
-    def ptt_hold(self, cb):
-        self._win.ptt_hold = cb
-
-    @property
-    def on_push_to_talk(self):
-        return self._win.on_push_to_talk
-
-    @on_push_to_talk.setter
-    def on_push_to_talk(self, cb):
-        self._win.on_push_to_talk = cb
-
-    def push_voice(self, starts_at: float, loudness: list) -> None:
-        """See HudCanvas.push_voice."""
-        self._win.hud.push_voice(starts_at, loudness)
-
-    def notify_phone_connected(self) -> None:
-        try:
-            self._win.notify_phone_connected()
-        except Exception:
-            pass
-
-    def set_state(self, state: str):
-        try:
-            self._win._state_sig.emit(state)
-        except Exception:
-            pass
-
-    def write_log(self, text: str):
-        try:
-            self._win._log_sig.emit(text)
-        except Exception:
-            pass
-
     def clear_activity_log(self) -> None:
         """Thread-safe: empty the chat view. Saved history stays."""
         self._win._log.clear()
-
-    def wait_for_api_key(self):
-        while not getattr(self._win, '_ready', False):
-            time.sleep(0.1)
-
-    def show_content(self, title: str, text: str):
-        """Thread-safe: display content in the panel below the HUD."""
-        try:
-            self._win._content_sig.emit(title[:48], text[:4000])
-        except Exception:
-            pass
 
     def hide_for_external_action(self) -> None:
         """Thread-safe: hide HUD before direct typing or screen capture."""
@@ -10875,26 +9852,6 @@ class HexvertUI:
             self._win._news_cmd_sig.emit("open", int(index))
         except Exception:
             pass
-
-    def prompt_reconfig(self):
-        """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""
-        self._win._ready = False
-        self._win._reconfig_sig.emit()
-
-    def start_camera_stream(self) -> None:
-        """Thread-safe: start live camera feed in the full HUD area."""
-        self._win.start_camera_stream()
-
-    def stop_camera_stream(self) -> None:
-        """Thread-safe: stop the live camera feed."""
-        self._win.stop_camera_stream()
-
-    @property
-    def assistant_name(self) -> str:
-        return self._win._assistant_name
-
-    def start_speaking(self):
-        self.set_state("SPEAKING")
 
     def toggle_webcam_pip(self, enable: bool = None) -> bool:
         """Thread-safe: toggle or set the top-center PIP user webcam feed."""

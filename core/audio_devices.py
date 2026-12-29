@@ -18,6 +18,8 @@ import threading
 import time
 from typing import Callable, Iterator, NamedTuple, Optional
 
+from core.sound_out import DOOR
+
 log = logging.getLogger("hexvert.audio")
 
 DEFAULT_LABEL = "System default"
@@ -66,15 +68,24 @@ def _try(number: int, kind: str, seconds: float = 0.0) -> float:
         nonlocal moved
         moved += frames
     try:
-        if kind == "input":
-            with sd.InputStream(samplerate=rate, channels=1, dtype="int16", blocksize=1024, device=number, callback=arrived):
-                time.sleep(seconds)
-            return moved / (rate * seconds) if seconds else 1.0
-        with sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16", blocksize=1024, device=number) as speakers:
+        with DOOR:
+            if kind == "input":
+                stream = sd.InputStream(samplerate=rate, channels=1, dtype="int16", blocksize=1024, device=number, callback=arrived)
+            else:
+                stream = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16", blocksize=1024, device=number)
+        try:
+            stream.start()
+            if not seconds:
+                return 1.0
             started = time.monotonic()
-            if seconds:
-                speakers.write(b"\0\0" * int(rate * seconds))       # silence; a real device needs time to play it
-            return (time.monotonic() - started) / seconds if seconds else 1.0
+            if kind == "input":
+                time.sleep(seconds)
+                return moved / (rate * seconds)
+            stream.write(b"\0\0" * int(rate * seconds))             # silence; a real device needs time to play it
+            return (time.monotonic() - started) / seconds
+        finally:
+            with DOOR:
+                stream.close()
     except Exception as exc:                    # each sound system has its own errors
         log.debug("Device %s (%s) does not open: %s", number, kind, exc)
         return -1.0

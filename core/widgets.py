@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QConicalGradient, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QFileDialog, QWidget
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.theme import C, DEFAULT_UI_COLOR, qcol
 
@@ -301,3 +301,52 @@ class HueWheel(Painted):
         if self._drag:
             self._drag = False
             self.hue_committed.emit(self.color())
+
+
+class CameraPage(QWidget):
+    """What the camera sees, as large as it fits, with a line above to close it."""
+
+    def __init__(self, close):
+        super().__init__()
+        self.setStyleSheet("background: #000308;")
+        title = QLabel("◈  CAMERA FEED")
+        title.setFont(mono(8, True))
+        title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        leave = QPushButton("✕  CLOSE")
+        leave.setFont(mono(8, True))
+        leave.setCursor(Qt.CursorShape.PointingHandCursor)
+        leave.setStyleSheet(f"QPushButton {{ color: {C.TEXT_DIM}; background: transparent; border: none; padding: 2px 6px; }}"
+                            f"QPushButton:hover {{ color: {C.PRI}; }}")
+        leave.clicked.connect(lambda: close())
+        top = QHBoxLayout()
+        top.setContentsMargins(8, 5, 8, 5)
+        top.addWidget(title)
+        top.addStretch()
+        top.addWidget(leave)
+        self._picture = QPixmap()
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(0)
+        rows.addLayout(top)
+        rows.addStretch(1)
+
+    def show_picture(self, data: bytes) -> None:
+        picture = QPixmap()
+        if picture.loadFromData(data):
+            self._picture = picture
+            self.update()
+
+    def clear(self) -> None:
+        self._picture = QPixmap()
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#000308"))
+        if not self._picture.isNull():
+            room = self.rect().adjusted(0, self.layout().itemAt(0).geometry().bottom() + 6, 0, 0)
+            size = self._picture.size().scaled(room.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawPixmap(room.x() + (room.width() - size.width()) // 2, room.y() + (room.height() - size.height()) // 2,
+                               size.width(), size.height(), self._picture)
+        painter.end()

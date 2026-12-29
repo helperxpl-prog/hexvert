@@ -1,5 +1,6 @@
 """Devices, wake phrase, loudness and undo, without a microphone or speakers."""
 import sys
+import threading
 import time
 import types
 import unittest
@@ -11,7 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import audio_devices as ad
-from core import undo, voice_meter, wake_word
+from core import sound_out, undo, voice_meter, wake_word
 
 LONG = "Realtek HD Audio 2nd output (Realtek(R) Audio)"
 
@@ -25,17 +26,68 @@ class Stream:
             raise OSError("MME error 32")
         self.device, self.rate, self.callback = device, samplerate, callback
 
-    def __enter__(self):
+    def start(self):
         if self.callback and self.device not in self.still:
             self.callback(None, self.rate, None, None)
-        return self
 
-    def __exit__(self, *_):
+    def close(self):
         pass
 
     def write(self, data):
         if self.device not in self.still:
             time.sleep(len(data) / 2 / self.rate)
+
+
+class PlayingTests(unittest.TestCase):
+    """Two threads in PortAudio's open or close at once crash the program."""
+
+    def play(self, **more):
+        busy, seen = [], types.SimpleNamespace(overlaps=0, closed=0, aborted=0, written=0)
+
+        def at_the_door():
+            seen.overlaps += bool(busy)
+            busy.append(1)
+            time.sleep(0.002)
+            busy.pop()
+
+        class Out:
+            def __init__(self, **_):
+                at_the_door()
+
+            def start(self):
+                pass
+
+            def write(self, piece):
+                seen.written += len(piece)
+
+            def stop(self):
+                pass
+
+            def abort(self):
+                seen.aborted += 1
+
+            def close(self):
+                at_the_door()
+                seen.closed += 1
+        return seen, mock.patch.object(sound_out, "sd", types.SimpleNamespace(OutputStream=Out))
+
+    def test_devices_open_and_close_one_at_a_time(self):
+        seen, fake = self.play()
+        with fake:
+            threads = [threading.Thread(target=sound_out.play, args=(np.zeros(2500), 8000)) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual((seen.overlaps, seen.closed, seen.written), (0, 8, 20000))
+
+    def test_stopping_ends_it_early_and_still_closes(self):
+        seen, fake = self.play()
+        stopped = threading.Event()
+        stopped.set()
+        with fake:
+            sound_out.play(np.zeros(8000), 8000, stopped=stopped)
+        self.assertEqual((seen.written, seen.aborted, seen.closed), (0, 1, 1))
 
 
 class DeviceTests(unittest.TestCase):
