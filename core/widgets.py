@@ -23,6 +23,33 @@ def _plain(size: int, bold: bool = False) -> QFont:
     return QFont("Segoe UI", size, QFont.Weight.Bold if bold else QFont.Weight.Normal)
 
 
+class Drawn:
+    """For a widget that draws itself in `draw(painter)`. Qt also asks while there is no surface yet."""
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        if painter.isActive():
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self.draw(painter)
+            painter.end()
+
+
+class Hovered:
+    """For a widget that looks different under the mouse: `_hovered` says whether it is there."""
+
+    _hovered = False
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self._hovered = True
+        self.update()
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self._hovered = False
+        self.update()
+
+
 class Painted(QWidget):
     """A widget that draws itself in `draw(painter, width, height)`, smoothly."""
 
