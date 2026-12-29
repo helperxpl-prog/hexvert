@@ -70,7 +70,7 @@ class LegalFilesTests(unittest.TestCase):
             for wrong in ("NC", "not commercially", "Commercial use is not", "NOT IN FORCE", "{contact}", "{country}"):
                 self.assertNotIn(wrong, paid[name], name)
         for files in (free, paid):
-            self.assertIn("FatihMakes", files["README.md"])
+            self.assertIn("FatihMakes", files["THIRD_PARTY_NOTICES.txt"])
             self.assertIn("GNU LESSER GENERAL PUBLIC LICENSE", files["THIRD_PARTY_NOTICES.txt"])
             self.assertNotIn("{contact}", files["PRIVACY.txt"])
 

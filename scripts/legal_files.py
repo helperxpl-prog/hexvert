@@ -116,9 +116,8 @@ def readme(values: dict[str, str]) -> str:
     text = (ROOT / "readme.md").read_text(encoding="utf-8")
     if values["edition"] == "paid":
         text = re.sub(r"<!-- licence:start -->.*?<!-- licence:end -->",
-                      "Hexvert is made by helperXpl and is based on the **Mark** assistant by "
-                      "[FatihMakes](https://github.com/FatihMakes). Its licence and terms of use are in "
-                      "[LICENSE.txt](LICENSE.txt).", text, flags=re.S)
+                      "Hexvert is made by helperXpl. Its licence and terms of use are in [LICENSE.txt](LICENSE.txt), "
+                      "the credits in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).", text, flags=re.S)
     return (text.replace("(LICENSE)", "(LICENSE.txt)").replace("(legal/PRIVACY.md)", "(PRIVACY.txt)")
             .replace("(legal/THIRD_PARTY_NOTICES.txt)", "(THIRD_PARTY_NOTICES.txt)"))
 

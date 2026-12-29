@@ -4,7 +4,7 @@
 
 A voice assistant for your computer. It hears you, sees your screen when you ask, answers out loud, and does things for you: opens apps, changes settings, keeps your to-do list, finds things in your documents. It runs on Windows, macOS and Linux with your own free Gemini API key. There is no Hexvert account and no subscription.
 
-Up to version 1.1 this app was called BT-7274. Your settings, keys, memory and history move over by themselves the first time Hexvert starts, and the old folders stay where they are.
+If you used an earlier version, your settings, keys, memory and history move over by themselves the first time Hexvert starts, and the old folders stay where they are.
 
 ![The eight Hexvert units](docs/hexvert-units.png)
 
@@ -216,7 +216,7 @@ Hexvert has no server of its own, no telemetry and no account. Your settings, me
 ## 👤 Credits and licence
 
 <!-- licence:start -->
-Hexvert is made by [@helperxpl-prog](https://github.com/helperxpl-prog) and is based on the **Mark** assistant by [FatihMakes](https://github.com/FatihMakes). Like Mark, it is licensed under [CC BY-NC 4.0](LICENSE): you may use, change and share it with credit, but not commercially.
+Hexvert is made by [@helperxpl-prog](https://github.com/helperxpl-prog). It is licensed under CC BY-NC 4.0: you may use, change and share it with credit, but not commercially. The licence and the credits are in [LICENSE](LICENSE).
 <!-- licence:end -->
 
 More: [privacy notice](legal/PRIVACY.md) and [software by others in Hexvert](legal/THIRD_PARTY_NOTICES.txt).
