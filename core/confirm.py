@@ -88,6 +88,11 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
             _question = None
         raise ToolError(f"The question could not be shown, so nothing was done: {exc}") from exc
     _tell(window.write, f"SYS: Waiting for your OK: {title}")
+    return waiting_text(title)
+
+
+def waiting_text(title: str) -> str:
+    """What the assistant is told while a question is open."""
     return (f"[CONFIRMATION_PENDING] Not done yet. '{title}' is on screen with a CONFIRM button. "
             "Ask the user, in one short sentence, to press it if they want this.")
 
