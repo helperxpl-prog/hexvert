@@ -78,7 +78,7 @@ class TestComprehensionAndDeepQA(unittest.TestCase):
         self.assertIn("cosine similarity", owner_doc)
 
         stack_doc = get_relevant_knowledge("what is your tech stack?")
-        for expected in ("google-genai", "opencv-contrib-python", "mediapipe", "PyQt6", "jeepney", "winrt"):
+        for expected in ("google-genai", "opencv-contrib-python", "mediapipe", "PySide6", "jeepney", "winrt"):
             self.assertIn(expected, stack_doc)
 
         self.assertIn("ai_voice", SELF_KNOWLEDGE)

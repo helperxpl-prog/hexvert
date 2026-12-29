@@ -34,9 +34,9 @@ def next_unit_id(current_id: str) -> str:
 
 
 try:
-    from PyQt6.QtCore import Qt, pyqtSignal
-    from PyQt6.QtGui import QFont
-    from PyQt6.QtWidgets import (
+    from PySide6.QtCore import Qt, Signal
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import (
         QGridLayout,
         QHBoxLayout,
         QLabel,
@@ -55,7 +55,7 @@ if _QT_OK:
     class UnitPopover(QWidget):  # type: ignore[misc]
         """Compact 2×4 visual unit mode chooser."""
 
-        unit_selected = pyqtSignal(str)
+        unit_selected = Signal(str)
 
         def __init__(self, parent=None) -> None:
             super().__init__(parent)

@@ -10,7 +10,7 @@ Two things it deliberately does NOT install:
   * the optional local wake word  — one-click, opt-in, from
     ⚙ → WAKE WORD inside the app;
   * anything for the avatar — the holographic head renders in software on the
-    PyQt6 and numpy already listed here. No GPU, no OpenGL, no extra packages.
+    PySide6 and numpy already listed here. No GPU, no OpenGL, no extra packages.
 """
 import platform
 import subprocess

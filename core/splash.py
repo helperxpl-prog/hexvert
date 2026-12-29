@@ -19,12 +19,12 @@ import threading
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QEventLoop, QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import (
+from PySide6.QtCore import QEventLoop, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import (
     QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPen, QPolygonF,
     QRadialGradient,
 )
-from PyQt6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from core.paths import resource_path
 

@@ -22,9 +22,9 @@ from core import notif_watch
 from core.secrets_store import get_secret, set_secret
 
 try:
-    from PyQt6.QtCore import Qt, pyqtSignal
-    from PyQt6.QtGui import QFont
-    from PyQt6.QtWidgets import (
+    from PySide6.QtCore import Qt, Signal
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import (
         QCheckBox,
         QFileDialog,
         QHBoxLayout,
@@ -105,7 +105,7 @@ if _QT_OK:
     class SuiteSettingsWidget(QWidget):  # type: ignore[misc]
         """Clean, reactive Settings widget for all Hexvert Suite features."""
 
-        _ha_result = pyqtSignal(str)
+        _ha_result = Signal(str)
 
         def __init__(self, *, input_style: str = "", accent: str = "#00e5ff", parent=None) -> None:
             super().__init__(parent)

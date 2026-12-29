@@ -979,7 +979,7 @@ class TestThreeWaySeparationAndOverlay(unittest.TestCase):
 
         # Confirm ui.py uses real thread-safe Qt signals for overlay updates (no silent swallow)
         ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
-        self.assertIn("_p2a_state_sig      = pyqtSignal(object, object)", ui_src)
+        self.assertIn("_p2a_state_sig      = Signal(object, object)", ui_src)
         self.assertIn("BLOCKED_BY=init_error", ui_src)
 
         # Confirm GestureTracker._process_hand_landmarks genuinely invokes point_to_ask

@@ -61,7 +61,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "mediapipe (Tasks HandLandmarker with legacy mp.solutions.hands fallback) for 21-point hand landmarks",
             "OneEuroFilter and adaptive EMA smoothing (alpha 0.32 with 3 px grab deadzone) in core/gesture_tracker.py",
             "mss and Pillow (PIL) for in-memory desktop screen capture and JPEG resizing",
-            "PyQt6 translucent overlay in core/vision/selection_overlay.py for Point-to-Ask box selection",
+            "PySide6 translucent overlay in core/vision/selection_overlay.py for Point-to-Ask box selection",
             "Linux Wayland spectacle fallback and ydotool/XWayland input dispatch",
         ),
         deep_architecture=(
@@ -140,14 +140,14 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
         key="ui_media",
         label="HUD Interface and Live OS Media Player",
         libraries=(
-            "PyQt6 and QPainter for the holographic animated face and frameless HUD (no OpenGL or GPU required)",
+            "PySide6 and QPainter for the holographic animated face and frameless HUD (no OpenGL or GPU required)",
             "numpy for procedural avatar posing and viseme frame calculations",
             "jeepney (pure-Python D-Bus client) with playerctl and gdbus fallback for Linux MPRIS2 media sync",
             "winrt-Windows.Media.Control and winrt-Windows.Storage.Streams for Windows SMTC media sync",
             "psutil and pynvml for CPU, RAM, battery, and NVIDIA GPU telemetry",
         ),
         deep_architecture=(
-            "The UI runs on PyQt6 with the animated face drawn in software using QPainter and posed via "
+            "The UI runs on PySide6 with the animated face drawn in software using QPainter and posed via "
             "numpy from scheduled 20 ms viseme frames synchronized to audio playback latency. "
             "core/media_controller.py abstracts live OS media playback cleanly: on Linux it uses jeepney "
             "over D-Bus for zero-subprocess MPRIS2 polling with playerctl and gdbus fallbacks; on Windows "
@@ -155,7 +155,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "pynvml so missing GPU sensors degrade silently."
         ),
         keywords=(
-            "ui", "hud", "pyqt", "pyqt6", "qt", "qpainter", "avatar", "face rendering",
+            "ui", "hud", "pyside", "pyside6", "qt", "qpainter", "avatar", "face rendering",
             "viseme", "media player", "mpris", "mpris2", "dbus", "d-bus", "jeepney",
             "playerctl", "smtc", "winrt", "psutil", "pynvml", "gpu", "battery",
             "telemetry", "widget",
@@ -171,7 +171,7 @@ SELF_KNOWLEDGE: dict[str, SubsystemKnowledge] = {
             "Python logging (rotating session log via core/session_logger.py) separated from chat UI output",
         ),
         deep_architecture=(
-            "Hexvert runs a hybrid concurrency model: PyQt6 on the main GUI thread, an asyncio event loop "
+            "Hexvert runs a hybrid concurrency model: PySide6 on the main GUI thread, an asyncio event loop "
             "for Gemini Live bidirectional streaming and tool calls, and isolated daemon threads for camera "
             "capture, Owner Lock ONNX inference, proactive checks, and SpeechStack beat playback. "
             "Every optional binary or hardware dependency is fault-isolated behind structured fallbacks so a "

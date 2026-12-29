@@ -22,9 +22,9 @@ PILL_TOP_FLIP_THRESHOLD_PX = 36
 _REPAINT_MIN_INTERVAL_S = 1.0 / 60.0
 
 try:
-    from PyQt6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
-    from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-    from PyQt6.QtWidgets import QWidget
+    from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
+    from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+    from PySide6.QtWidgets import QWidget
 
     _QT_OK = True
 except Exception:
@@ -288,7 +288,7 @@ if _QT_OK:
             painter.end()
 else:
     class SelectionOverlay:  # type: ignore[no-redef]
-        """Headless stub when PyQt6 is unavailable."""
+        """Headless stub when PySide6 is unavailable."""
 
         def __init__(self, **_kwargs) -> None:
             pass

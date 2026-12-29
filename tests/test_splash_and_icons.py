@@ -22,7 +22,7 @@ class SplashTests(unittest.TestCase):
     def test_splash_survives_until_finish(self):
         out = _run(
             "import core.splash as s; s._ANIM_S = 0.1; s._PRELOAD = ('json', 'no_such_module')\n"
-            "from PyQt6.QtWidgets import QApplication\n"
+            "from PySide6.QtWidgets import QApplication\n"
             "w = s.start_splash()\n"
             "assert w.isVisible() and not QApplication.windowIcon().isNull()\n"
             "w.finish(); assert QApplication.instance() is w.app; print('ok')\n"

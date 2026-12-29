@@ -3,7 +3,7 @@ core/unit_optics.py — The eye, backdrop and emblem of each unit, for the main
 screen and for small widgets, plus plain SVG versions of the eyes.
 
 Every eye uses the same square, so switching units never moves the panels around
-it. The widget's timer stops while it is hidden. Import-safe without PyQt6.
+it. The widget's timer stops while it is hidden. Import-safe without PySide6.
 """
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from typing import Optional
 from core.unit_modes import OpticState, UNITS, get_unit
 
 try:
-    from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
-    from PyQt6.QtGui import QColor, QPainter, QPen
-    from PyQt6.QtWidgets import QWidget
+    from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+    from PySide6.QtGui import QColor, QPainter, QPen
+    from PySide6.QtWidgets import QWidget
 
     _QT_OK = True
 except Exception:
@@ -86,8 +86,8 @@ def paint_unit_backdrop(p, unit_id: str, width: float, height: float, phase: flo
             p.drawEllipse(QRectF(cx - rr, cy - rr, rr * 2, rr * 2))
     elif style == "hexagon":
         # Ion: crisp precision hex-grid optics backdrop
-        from PyQt6.QtCore import QPointF
-        from PyQt6.QtGui import QPolygonF
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPolygonF
         p.setPen(QPen(_with_alpha(pri, 22), 1.0))
         hr = 28.0
         dx = hr * 1.5
@@ -151,8 +151,8 @@ def paint_unit_backdrop(p, unit_id: str, width: float, height: float, phase: flo
             p.drawLine(int(cx), int(cy), int(cx + math.cos(rad) * min_dim * 0.55), int(cy + math.sin(rad) * min_dim * 0.55))
     else:
         # Hexvert: a honeycomb that fades in from the left, behind a large mark
-        from PyQt6.QtCore import QPointF
-        from PyQt6.QtGui import QPolygonF
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPolygonF
         size = max(26.0, min_dim * 0.062)
         for col in range(int(width / (size * 1.5)) + 2):
             x = col * size * 1.5
@@ -172,8 +172,8 @@ def paint_unit_emblem(p, rect, unit_id: str) -> None:
     """Paint a themed geometric crest/emblem in the active unit's primary/secondary colors."""
     if not _QT_OK:
         return
-    from PyQt6.QtCore import QPointF
-    from PyQt6.QtGui import QBrush, QLinearGradient, QPolygonF
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QBrush, QLinearGradient, QPolygonF
 
     ch = get_unit(unit_id)
     pri = ch.palette.primary
@@ -289,7 +289,7 @@ def _draw_tick_dial(
     major_w: float = 1.8,
     minor_w: float = 1.0,
 ) -> None:
-    from PyQt6.QtCore import QPointF
+    from PySide6.QtCore import QPointF
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(_with_alpha(color_hex, int(220 * dim)), 1.4))
     p.drawEllipse(QRectF(cx - radius, cy - radius, radius * 2, radius * 2))
@@ -313,7 +313,7 @@ def _draw_tick_dial(
 
 
 def _draw_lens_flare(p, fx: float, fy: float, fw: float, fh: float, hex_col: str, alpha: int = 185) -> None:
-    from PyQt6.QtGui import QBrush, QLinearGradient
+    from PySide6.QtGui import QBrush, QLinearGradient
     gf = QLinearGradient(fx - fw, fy, fx + fw, fy)
     gf.setColorAt(0.0, _with_alpha(hex_col, 0))
     gf.setColorAt(0.32, _with_alpha(hex_col, int(alpha * 0.42)))
@@ -326,7 +326,7 @@ def _draw_lens_flare(p, fx: float, fy: float, fw: float, fh: float, hex_col: str
 
 
 def _draw_cardinal_crosshairs(p, cx: float, cy: float, dist: float, hex_col: str, dim: float, size: float = 5.5) -> None:
-    from PyQt6.QtCore import QPointF
+    from PySide6.QtCore import QPointF
     p.setPen(QPen(_with_alpha(hex_col, int(245 * dim)), 1.5))
     for ang in (0, 90, 180, 270):
         rad = math.radians(ang)
@@ -358,8 +358,8 @@ def _draw_lens(
     draw_vertical_slit: bool = False,
 ) -> None:
     """Multi-layer glass optical barrel shared by every round eye."""
-    from PyQt6.QtCore import QPointF
-    from PyQt6.QtGui import QBrush, QPainterPath, QRadialGradient
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QBrush, QPainterPath, QRadialGradient
 
     ret_dim = 0.42 + 0.58 * max(0.0, min(1.0, eye_open))
     breath = 0.036 * math.sin(now * 2.1)
@@ -442,7 +442,7 @@ def _draw_lens(
     p.drawEllipse(QRectF(cx - r_pup, cy - r_pup, r_pup * 2, r_pup * 2))
 
     if draw_vertical_slit:
-        from PyQt6.QtGui import QLinearGradient
+        from PySide6.QtGui import QLinearGradient
         sw = r_shutter * 0.14
         sh = r_shutter * 0.50
         gs = QLinearGradient(cx + gx - sw, cy, cx + gx + sw, cy)
@@ -517,8 +517,8 @@ def paint_unit_optic(
     """Paint a unit's eye on the main screen. Hexvert's own is drawn in ui.py."""
     if not _QT_OK:
         return
-    from PyQt6.QtCore import QPointF
-    from PyQt6.QtGui import QBrush, QFont, QLinearGradient, QPainterPath, QPolygonF, QRadialGradient
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QBrush, QFont, QLinearGradient, QPainterPath, QPolygonF, QRadialGradient
 
     ch = get_unit(unit_id)
     style = ch.optic_style
@@ -1202,8 +1202,8 @@ if _QT_OK:
                 p.setPen(QPen(sec, 1.2))
                 p.drawLine(int(cx - r * 0.6), int(cy + 1), int(cx + r * 0.6), int(cy - 1))
             elif ch.optic_style == "hexagon":
-                from PyQt6.QtCore import QPointF
-                from PyQt6.QtGui import QPolygonF
+                from PySide6.QtCore import QPointF
+                from PySide6.QtGui import QPolygonF
                 pts = [QPointF(cx + math.cos(math.radians(a)) * r * 0.92, cy + math.sin(math.radians(a)) * r * 0.92) for a in (30, 90, 150, 210, 270, 330)]
                 p.setPen(QPen(prim, 1.6))
                 p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1241,7 +1241,7 @@ if _QT_OK:
             p.end()
 else:
     class UnitOpticWidget:  # type: ignore[no-redef]
-        """Headless stub when PyQt6 is unavailable."""
+        """Headless stub when PySide6 is unavailable."""
 
         def __init__(self, unit_id: str = "hexvert", size: int = 44, parent=None) -> None:
             self._unit_id = get_unit(unit_id).unit_id

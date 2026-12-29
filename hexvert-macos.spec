@@ -9,10 +9,10 @@ ROOT = Path(SPECPATH).resolve()
 datas = []
 binaries = []
 hiddenimports = [
-    "PyQt6.QtCore",
-    "PyQt6.QtGui",
-    "PyQt6.QtWidgets",
-    "PyQt6.QtSvg",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
     "sounddevice",
     "cv2",
     "numpy",

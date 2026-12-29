@@ -359,7 +359,7 @@ class TestTerminalAgentLoopAndUI(unittest.TestCase):
 
         # Verify TerminalExecutionCard updates cleanly on offscreen Qt
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication
         import ui
         from core.terminal_agent import TerminalExecutionSnapshot
 

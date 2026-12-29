@@ -694,7 +694,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
         if self._dnd_inhibit_cookie is not None:
             return True
         try:
-            from PyQt6 import QtDBus
+            from PySide6 import QtDBus
             bus = QtDBus.QDBusConnection.sessionBus()
             if bus.isConnected():
                 iface = QtDBus.QDBusInterface(
@@ -726,7 +726,7 @@ class LinuxPlatformAdapter(PlatformAdapter):
         enabled = bool(enabled)
         # 1. Persistent in-process D-Bus Inhibition (Freedesktop / KDE Plasma)
         try:
-            from PyQt6 import QtDBus
+            from PySide6 import QtDBus
             bus = QtDBus.QDBusConnection.sessionBus()
             if bus.isConnected():
                 iface = QtDBus.QDBusInterface(
