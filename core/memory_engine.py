@@ -935,14 +935,17 @@ class MemoryEngine:
         m_fgt = re.match(r"(?i)^(?:please\s+)?forget(?:\s+about|\s+that|\s*:?\s+)(.+)$", raw)
         if m_fgt:
             target = m_fgt.group(1).strip().rstrip(".!?")
+            if target.lower() in ("it", "that", "this", "about it", "that one"):
+                return None             # "forget it" means never mind
             if not target:
                 return "Tell me what you want me to forget."
             deleted = self.forget_topic(target, record_rule=True)
             return f"Forgotten ({deleted} removed) and added a do-not-repeat rule for '{target}'."
 
-        m_stop = re.match(r"(?i)^(?:please\s+)?stop\s+(?:doing\s+)?(.+)$", raw)
-        if m_stop and len(m_stop.group(1).strip()) >= 4:
-            rule = m_stop.group(1).strip().rstrip(".!?")
+        # "Stop the timer" and "stop playing music" are for now; these are for always.
+        m_stop = re.match(r"(?i)^(?:please\s+)?stop\s+(?:doing\s+(.+)|((?:calling|asking|telling|reminding|saying|using|answering|speaking)\s.+))$", raw)
+        rule = (m_stop.group(1) or m_stop.group(2)).strip().rstrip(".!?") if m_stop else ""
+        if len(rule) >= 4:
             entry, status = self.upsert_memory("rules/never_do", f"Never do: {rule}", pinned=True)
             if entry is not None:
                 return f"Understood — added rule under `rules/never_do`: Never do: {rule}"

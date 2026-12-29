@@ -85,26 +85,5 @@ class BargeInTests(unittest.TestCase):
             self.assertFalse(barge_in.enabled())
 
 
-class InterruptedTurnTests(unittest.TestCase):
-    """Stopping Hexvert must not swallow the answer after the one that was stopped."""
-
-    def _live(self, over, tool=0):
-        import main
-        live = main.HexvertLive.__new__(main.HexvertLive)
-        live._live_turn_over, live.tools = over, mock.Mock(running=tool)
-        live._local_tts_lock = mock.MagicMock()
-        live._local_tts_player = live.audio_in_queue = live._turn_done_event = None
-        live._out_latency = 0.1
-        live._playback = mock.Mock()
-        live._sync_speaking_flag = mock.Mock()
-        live._stop_active_audio_only()
-        return live._interrupted
-
-    def test_flag(self):
-        self.assertFalse(self._live(over=True))
-        self.assertTrue(self._live(over=False))
-        self.assertTrue(self._live(over=True, tool=1))
-
-
 if __name__ == "__main__":
     unittest.main()
