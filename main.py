@@ -85,7 +85,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor, shutdown_app,
 # system_status).
-from actions.screen_processor  import _capture_camera, _capture_screen
+from actions.screen_processor  import camera_picture, screen_picture
 from actions.system_monitor    import SystemMonitor
 from actions.proactive         import ProactiveEngine
 from actions.background_monitor import (
@@ -2164,7 +2164,7 @@ class HexvertLive:
         camera = str(args.get("angle") or "screen").strip().lower() == "camera"
         self._last_picture = None
         try:
-            image, mime = _capture_camera() if camera else _capture_screen()
+            image, mime = camera_picture() if camera else screen_picture()
         except Exception as exc:
             raise ToolError(f"The picture could not be taken: {exc}") from exc
         if not image:
