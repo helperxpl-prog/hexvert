@@ -68,9 +68,9 @@ _TIER3_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 _READONLY_CMDS = {
     "ls", "dir", "cat", "head", "tail", "grep", "egrep", "rg", "which", "where",
     "where.exe", "type", "stat", "file", "readlink", "realpath", "uname", "hostname",
-    "hostnamectl", "lsb_release", "whoami", "id", "pwd", "env", "printenv", "ps",
-    "pgrep", "ss", "netstat", "ip", "ifconfig", "uptime", "free", "df", "du", "lsblk",
-    "lscpu", "lsusb", "lspci", "timedatectl", "localectl", "echo", "printf", "wc",
+    "lsb_release", "whoami", "id", "pwd", "ps",
+    "pgrep", "ss", "netstat", "uptime", "free", "df", "du", "lsblk",
+    "lscpu", "lsusb", "lspci", "echo", "printf", "wc",
     "sort", "uniq", "cut", "tr", "sw_vers", "systeminfo", "tasklist", "ipconfig",
     "hostname.exe", "ver", "driverquery",
     # PowerShell read-only cmdlets (lowercased)
@@ -81,14 +81,16 @@ _READONLY_CMDS = {
 
 _READONLY_SUBCOMMANDS: dict[str, set[str]] = {
     "systemctl": {"status", "is-active", "is-enabled", "list-units", "list-unit-files", "show"},
-    "journalctl": {"-u", "-xe", "-n", "--no-pager", "-p", "-b", "--user", "--since", "-f"},
+    "hostnamectl": {"status"},
+    "timedatectl": {"status", "show", "list-timezones"},
+    "localectl": {"status", "list-locales", "list-keymaps"},
     "git": {"status", "diff", "log", "branch", "rev-parse", "remote", "show", "config"},
     "docker": {"ps", "images", "logs", "info", "version", "inspect"},
     "pacman": {"-q", "-qi", "-ql", "-qs", "-si", "-ss"},
     "apt-cache": {"policy", "show", "search", "madison"},
     "dpkg": {"-l", "-s", "-L", "--status"},
     "rpm": {"-q", "-qi", "-ql", "-qa"},
-    "brew": {"list", "info", "doctor", "--version", "services"},
+    "brew": {"list", "info", "doctor", "--version"},
     "pip": {"list", "show", "--version", "check"},
     "pip3": {"list", "show", "--version", "check"},
     "npm": {"list", "ls", "view", "--version"},
@@ -208,45 +210,105 @@ def _norm_prog_name(raw_tok: str) -> str:
     return name
 
 
+# Files whose contents must not be read silently and sent to the AI provider.
+_SENSITIVE_PATH_RE = re.compile(
+    r"(?i)api_keys|secrets\.enc|\.keystore|\.env\b|\.ssh\b|\.gnupg\b|\.aws\b|\.netrc|"
+    r"id_(?:rsa|ed25519|ecdsa)|/etc/shadow|credentials|\.git-credentials|/environ\b"
+)
+
+# Flags that make an otherwise read-only command write, delete or run something.
+_MUTATING_FLAGS: dict[str, tuple[str, ...]] = {
+    "sort": ("-o", "--output", "--compress-program"),
+    "rg": ("--pre",),
+    "file": ("-C", "--compile"),
+    "ss": ("-K", "--kill"),
+    "journalctl": ("--vacuum", "--rotate", "--flush", "--sync", "--relinquish", "--setup-keys", "--update-catalog"),
+    "find": ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fls"),
+    "git": ("-c", "--output", "--ext-diff", "--exec-path", "--config-env"),
+    "ip": ("-b", "-batch", "--batch"),
+}
+
+
+def _has_flag(args: list[str], flags: tuple[str, ...]) -> bool:
+    for arg in args:
+        for flag in flags:
+            if arg == flag or (len(flag) > 2 and arg.startswith(flag)):
+                return True
+            # Short options can carry a value (-ofile) or be bundled (-ro).
+            if len(flag) == 2 and arg.startswith("-") and not arg.startswith("--") and flag[1] in arg[1:]:
+                return True
+    return False
+
+
+def _is_git_readonly(args: list[str]) -> bool:
+    if not args or args[0].startswith("-"):
+        return False
+    sub, rest = args[0], args[1:]
+    if sub not in _READONLY_SUBCOMMANDS["git"]:
+        return False
+    if sub == "config":
+        return bool(rest) and rest[0] in ("--list", "-l", "--get", "--get-all")
+    if sub == "branch":
+        return all(a in ("-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "--show-current") for a in rest)
+    if sub == "remote":
+        return not rest or rest in (["-v"], ["--verbose"]) or rest[0] in ("show", "get-url")
+    return not _has_flag([a for a in rest if a.startswith("--")], ("--output", "--ext-diff"))
+
+
 def _is_segment_readonly(seg: str) -> bool:
     """Strictly verify a single non-piped command segment is read-only safe."""
     try:
         tokens = _split_command_tokens(seg)
     except ValueError:
         return False
-    if not tokens:
+    if not tokens or _SENSITIVE_PATH_RE.search(seg):
         return False
 
     # Normalize binary name across Windows/POSIX paths (e.g. "C:\...\python.exe" -> "python")
     prog = _norm_prog_name(tokens[0])
-    args = [a.lower() for a in tokens[1:]]
+    raw_args = tokens[1:]
+    args = [a.lower() for a in raw_args]
+    positional = [a for a in args if not a.startswith("-")]
 
-    # Reject write/delete flags in tools like find / sed / awk / powershell / git config
-    if prog == "find":
-        return not any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for a in args)
-    if prog == "sed":
-        return "-i" not in args and not any(a.startswith("--in-place") for a in args)
     if prog == "git":
-        sub = next((a for a in args if not a.startswith("-")), "")
-        if sub == "config":
-            return "--list" in args or "-l" in args or "--get" in args
-        return sub in _READONLY_SUBCOMMANDS["git"]
+        return _is_git_readonly(raw_args)
+    if _has_flag(raw_args, _MUTATING_FLAGS.get(prog, ())):
+        return False
+    if prog in ("find", "journalctl"):
+        return True
+    if prog == "hostname":
+        return not positional and not _has_flag(raw_args, ("-F", "-b", "--file", "--boot"))
+    if prog == "uniq":
+        return len(positional) <= 1          # a second file name is the output file
+    if prog == "ifconfig":
+        return len(positional) <= 1 and not any(a.startswith("-") and a != "-a" for a in args)
+    if prog == "ip":
+        verbs = positional[1:2]
+        return bool(positional) and (not verbs or verbs[0] in ("show", "list", "ls", "get"))
+    if prog == "ipconfig":
+        return all(a in ("/all", "getifaddr") or a.startswith("en") for a in args)
+    if prog == "printenv":
+        # Printing everything would hand API keys to the AI provider.
+        return len(args) == 1 and not re.search(r"key|token|secret|pass", args[0])
 
     if prog in _READONLY_CMDS:
         return True
 
     if prog in _READONLY_SUBCOMMANDS:
-        allowed_subs = _READONLY_SUBCOMMANDS[prog]
+        allowed_subs = {s.lower() for s in _READONLY_SUBCOMMANDS[prog]}
         if not args:
-            return prog in ("systemctl", "journalctl", "docker")
-        # For flags/subcommands like `systemctl --user status foo` or `pacman -Qi foo`
-        for tok in args:
-            if tok in allowed_subs:
-                return True
-        return False
+            return prog in ("systemctl", "docker", "hostnamectl", "timedatectl", "localectl")
+        # Interpreters: only the bare version check, never `python -v script.py`.
+        if prog in ("python", "python3", "node", "cargo", "rustc", "ydotool"):
+            return len(args) == 1 and args[0] in allowed_subs
+        # The subcommand itself must be read-only, not just any later word:
+        # `systemctl --user stop status` stops a service.
+        first = args[0] if prog in ("pacman", "dpkg", "rpm") else next(
+            (a for a in args if not a.startswith("-")), args[0])
+        return first in allowed_subs
 
     # Allow simple `--version` / `-V` checks on standard tools
-    if len(args) == 1 and args[0] in ("--version", "-version", "-v"):
+    if len(args) == 1 and args[0] in ("--version", "-version"):
         return True
 
     return False

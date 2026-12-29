@@ -15,7 +15,7 @@ MAX_BUILD_ATTEMPTS = 3
 # Model choice lives in core/gemini.py, and so does the timeout and the
 # fallback ladder. Writing a model name here is what left this file hanging
 # forever whenever that one alias was unwell.
-from core import gemini
+from core import confirm, gemini
 
 
 def _get_api_key() -> str:
@@ -634,10 +634,20 @@ def code_helper(
         return _explain_action(file_path, code, player)
 
     elif action == "run":
-        return _run_action(file_path, args, timeout, player)
+        if not file_path:
+            return _run_action(file_path, args, timeout, player)
+        return confirm.request(
+            key="code_run", title=f"Run {Path(file_path).name}",
+            detail=f"{file_path}\nArguments: {args or 'none'}",
+            run=lambda: _run_action(file_path, args, timeout, player),
+        )
 
     elif action == "build":
-        return _build(description, language, output_path, args, timeout, speak, player)
+        return confirm.request(
+            key="code_build", title="Write a program and run it",
+            detail=f"{description}\n\nBT will run the code it writes on this computer.",
+            run=lambda: _build(description, language, output_path, args, timeout, speak, player),
+        )
 
     elif action == "optimize":
         return _optimize_action(file_path, code, language, output_path, player)

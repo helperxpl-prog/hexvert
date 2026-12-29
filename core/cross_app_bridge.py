@@ -379,6 +379,8 @@ def type_into_active_app(
             }
 
         target_is_term = is_terminal_window(cur_win)
+        if target_is_term:
+            allow_execute = False   # only the user presses Enter in a terminal
         typer = LiveTyper(kill_switch=ks, min_delay_ms=min_delay_ms, max_delay_ms=max_delay_ms)
         res = typer.type_prose(
             clean,

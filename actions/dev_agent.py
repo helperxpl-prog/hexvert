@@ -13,7 +13,7 @@ API_CONFIG_PATH  = get_api_keys_path()
 PROJECTS_DIR     = Path.home() / "Desktop" / "BTProjects"
 MAX_FIX_ATTEMPTS = 5
 # Model choice, timeout and fallback ladder all live in core/gemini.py.
-from core import gemini
+from core import confirm, gemini
 
 MODEL_PLANNER    = gemini.SMART
 MODEL_WRITER     = gemini.SMART
@@ -593,13 +593,19 @@ def dev_agent(
     if not description:
         return "Please describe the project you want me to build, sir."
 
-    return _build_project(
-        description  = description,
-        language     = language,
-        project_name = project_name,
-        timeout      = timeout,
-        speak        = speak,
-        player       = player,
+    return confirm.request(
+        key="dev_agent",
+        title="Build a project and run its code",
+        detail=(f"{description}\n\nBT will write the files, install the packages it needs, "
+                f"and run the result on this computer."),
+        run=lambda: _build_project(
+            description  = description,
+            language     = language,
+            project_name = project_name,
+            timeout      = timeout,
+            speak        = speak,
+            player       = player,
+        ),
     )
 
 
