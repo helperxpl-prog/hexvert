@@ -2,13 +2,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import urllib.parse
 from datetime import date, datetime, timedelta
+from typing import Any
 
 from core import gemini
+from core.platform import get_platform_adapter
 from core.tool_host import ToolError
 from core.user_folders import folder
+
+log = logging.getLogger("hexvert.flights")
 
 _CABINS = {"economy": "", "premium": "premium economy", "business": "business class", "first": "first class"}
 _DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
@@ -54,6 +59,30 @@ def _address(start: str, goal: str, leave: date, back: date | None, people: int,
     words = f"flights from {start} to {goal} on {leave}" + (f" returning {back}" if back else " one way")
     words += (f" for {people} adults" if people > 1 else "") + (f" {_CABINS[cabin]}" if _CABINS[cabin] else "")
     return "https://www.google.com/travel/flights?" + urllib.parse.urlencode({"q": words, "hl": "en"})
+
+
+def _search(page: Any, start: str, goal: str) -> tuple[str, str]:
+    """(text, address) of the results. The address fills in the day, the travellers and the cabin; the cities are typed."""
+    if "/sorry/" in page.url:                       # Google wants a person here; that is for the user, not for us
+        raise ToolError("Google asks for a check that a person is there")
+    for field, city in (("Where from?", start), ("Where to?", goal)):
+        page.get_by_role("combobox", name=field).first.click(timeout=6000)
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.type(city, delay=30)
+        first = page.get_by_role("option").first
+        first.wait_for(timeout=6000)
+        page.wait_for_timeout(500)                  # the list still changes while it is being filled
+        first.click()
+        page.wait_for_timeout(300)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Search").filter(visible=True).first.click(timeout=4000)
+    text = ""
+    for _ in range(30):
+        page.wait_for_timeout(500)
+        text = page.inner_text("body")
+        if re.search(r"(?i)\b(nonstop|\d stops?)\b\n|no results returned|something went wrong", text):
+            break
+    return text, page.url
 
 
 _WANTED = ('Answer with JSON only, a list of at most five, the best first: [{"airline": "", "departure": "HH:MM", "arrival": "HH:MM", '
@@ -102,18 +131,26 @@ def flight_finder(parameters: dict, player=None) -> str:
     if player:
         player.write_log(f"[flights] {route}")
 
-    address = _address(start, goal, leave, back, people, cabin)
+    address, flights, why = _address(start, goal, leave, back, people, cabin), [], ""
     try:
-        from actions.browser_control import page_text
-        flights = _read(page_text(address, r"(?i)\b(nonstop|\d stops?)\b", 20), route)
-    except ToolError as exc:                    # no browser that can be read: search the web instead
+        from actions.browser_control import steer
+        text, address = steer(address, lambda page: _search(page, start, goal))
+        if re.search(r"(?i)\b(nonstop|\d stops?)\b", text):
+            flights = _read(text, route)
+        why = "Google Flights showed no flights to this browser"
+    except ToolError as exc:
         if "language model" in str(exc):
             raise
+        why = f"Google Flights could not be read ({exc})"
+    except Exception as exc:                    # the page has changed, or did not load in time
+        log.info("Google Flights: %s", exc)
+        why = "Google Flights could not be read"
+    if not flights:                             # let the user see the page itself, and look around on the web
         from actions.web_search import web_search
+        opened = get_platform_adapter().open_url(address).ok
         found = web_search({"query": f"{route} flights {_CABINS[cabin]} price {f'{people} passengers' if people > 1 else ''}".strip()})
-        return f"Google Flights could not be read here ({exc}). From a web search:\n{found}"
-    if not flights:
-        raise ToolError(f"Google Flights shows no flights for {route}. The page is open for the user to look at.")
+        return (f"{why}, so there are no exact times and prices. {'The search is open in the browser of the user. ' if opened else ''}"
+                f"From a web search, which may be out of date:\n{found}")
     cheapest = min(flights, key=_price)
     said = f"Flights from {route}:\n" + "\n".join(f"{n}. {_in_words(f)}" for n, f in enumerate(flights, 1))
     if _price(cheapest) < float("inf"):

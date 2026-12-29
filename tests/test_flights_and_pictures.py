@@ -32,20 +32,23 @@ class FlightTests(unittest.TestCase):
 
     def test_flights(self):
         ask = {"origin": "Delhi", "destination": "Goa", "date": "tomorrow", "cabin": "business", "passengers": 2}
-        with mock.patch("actions.browser_control.page_text", return_value="page") as page, \
+        desk = mock.Mock()
+        with mock.patch("actions.browser_control.steer", return_value=("Nonstop\n", "https://g/search")) as page, \
+                mock.patch.object(ff, "get_platform_adapter", return_value=desk), \
+                mock.patch("actions.web_search.web_search", return_value="results"), \
                 mock.patch("core.gemini.text", return_value=f"```json\n{FOUND}\n```") as model:
-            said = ff.flight_finder(ask)
-            self.assertIn("The cheapest is B at 09:00 for ₹4,200", said)
+            self.assertIn("The cheapest is B at 09:00 for ₹4,200", ff.flight_finder(ask))
             self.assertIn("business", page.call_args[0][0])
-            model.return_value = "[]"
-            with self.assertRaisesRegex(ToolError, "no flights"):
-                ff.flight_finder(ask)
+            desk.open_url.assert_not_called()
             model.return_value = ""
             with self.assertRaisesRegex(ToolError, "language model"):
                 ff.flight_finder(ask)
-        with mock.patch("actions.browser_control.page_text", side_effect=ToolError("no browser")), \
-                mock.patch("actions.web_search.web_search", return_value="results"):
-            self.assertIn("From a web search:\nresults", ff.flight_finder(ask))
+            for trouble in (("Oops", "https://g/search"), ToolError("no browser"), RuntimeError("timeout")):
+                page.side_effect = [trouble]
+                said = ff.flight_finder(ask)
+                self.assertIn("no exact times", said)
+                self.assertIn("results", said)
+            self.assertEqual(desk.open_url.call_count, 3)
         for wrong in ({"date": ""}, {"date": "2020-01-01"}, {"return_date": "2020-01-01"}):
             with self.assertRaises(ToolError):
                 ff.flight_finder({**ask, **wrong})
