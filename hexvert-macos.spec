@@ -139,6 +139,12 @@ hiddenimports = [
     "pdfplumber",
 ]
 
+# The listener for the wake phrase, with its library
+_vosk = collect_all("vosk")
+datas += _vosk[0]
+binaries += _vosk[1]
+hiddenimports += _vosk[2]
+
 asset_files = [
     ("config/api_keys.example.json", "config"),
     ("config/hexvert.png", "config"),

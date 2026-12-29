@@ -33,7 +33,7 @@ Up to version 1.1 this app was called BT-7274. Your settings, keys, memory and h
 - **By voice**, in any language, through Gemini Live. Hexvert keeps the language you speak. If the connection drops, or you change the voice or the microphone, the conversation goes on.
 - **By typing**, with files and screenshots, at any time.
 - **Hold to talk:** hold **Ctrl+Space** and the microphone is only open while you do. On Windows this works in every window, elsewhere in Hexvert's own.
-- **A wake phrase**, recognised on your computer: *"Hey Marvin"*. Until Hexvert hears it, no sound leaves the computer, and after two quiet minutes Hexvert sleeps again.
+- **A wake phrase**, recognised on your computer: *"Hey Hexvert"*. Until Hexvert hears it, no sound leaves the computer, and after two quiet minutes Hexvert sleeps again.
 - **Other voices:** Piper or your system's own voice without the internet, or ElevenLabs and Fish Audio with your own key.
 - Hexvert recognises its own voice from the speakers and does not answer itself.
 
@@ -178,7 +178,7 @@ Everything else is in **⚙ Settings**, which has a search box.
 | **Speakers** | Required for voice replies |
 | **API Key** | Free Gemini API key (entered on first launch → `~/.config/hexvert/api_keys.json` on Linux, `%APPDATA%\Hexvert\api_keys.json` on Windows) |
 | **GPU** | **Not required.** Everything is drawn in software |
-| **Wake word** *(optional)* | One click in ⚙ → Controls when you run from source (`openwakeword`, fully local). There is no ready-made "Hey Hexvert" model, so the phrase is **"Hey Marvin"**. If you train a model for another phrase, put its `.onnx` file in a `wakeword` folder next to your settings |
+| **Wake phrase** *(optional)* | One click in ⚙ → Controls. It fetches a 40 MB speech model once (Vosk, Apache 2.0) and then works without the internet |
 
 ---
 

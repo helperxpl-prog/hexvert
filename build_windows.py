@@ -195,6 +195,7 @@ def build_with_pyinstaller() -> bool:
         "--hidden-import=PIL",
         "--hidden-import=PIL.Image",
         "--hidden-import=sounddevice",
+        "--collect-all=vosk",
         "--hidden-import=numpy",
         "--hidden-import=requests",
         "--hidden-import=core.platform",

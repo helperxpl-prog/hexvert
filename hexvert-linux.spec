@@ -202,9 +202,10 @@ try:
 except Exception:
     pass
 
-# Collect optional openwakeword data
+# The listener for the wake phrase and its library
 try:
-    datas += collect_data_files("openwakeword")
+    datas += collect_data_files("vosk")
+    hiddenimports += ["vosk"]
 except Exception:
     pass
 

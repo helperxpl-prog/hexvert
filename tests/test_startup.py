@@ -122,5 +122,19 @@ class StreamTests(unittest.TestCase):
         self.assertEqual([ai_router._arguments(text) for text in ('{"a": 1}', "", "[1]", "{")], [{"a": 1}, {}, {}, {}])
 
 
+class MainTests(unittest.TestCase):
+    def test_main_opens_the_window_and_runs_it(self):
+        """The window is a stand-in with the real one's methods and arguments."""
+        import main
+        import ui
+        with (mock.patch.object(main, "HexvertUI", mock.create_autospec(ui.HexvertUI)) as window, mock.patch.object(main, "HexvertLive"),
+              mock.patch.object(main.asyncio, "run"), mock.patch.object(main.os, "_exit") as leave, mock.patch.object(sys, "argv", ["main.py"]),
+              mock.patch.object(main, "ensure_user_config_initialized"), mock.patch.object(main, "_hexvert_clean_exit"),
+              mock.patch.object(main.time, "sleep"), mock.patch("core.version.newer_release", return_value=None)):
+            main.main()
+        window.return_value.run.assert_called_once_with()
+        leave.assert_called_once_with(0)
+
+
 if __name__ == "__main__":
     unittest.main()

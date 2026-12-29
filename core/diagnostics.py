@@ -80,9 +80,9 @@ def run_self_check() -> list[DiagnosticCheck]:
     # 6. Wake Word
     try:
         from core.wake_word import is_ready
-        checks.append(DiagnosticCheck("Wake Word", "OK" if is_ready() else "OFF", "openWakeWord ready" if is_ready() else "Not installed/downloaded", "Optional: enable in Settings -> Wake Word."))
+        checks.append(DiagnosticCheck("Wake Word", "OK" if is_ready() else "OFF", "Hey Hexvert ready" if is_ready() else "Not installed/downloaded", "Optional: enable in Settings -> Wake Word."))
     except Exception:
-        checks.append(DiagnosticCheck("Wake Word", "OFF", "Unavailable", "Optional: pip install openwakeword."))
+        checks.append(DiagnosticCheck("Wake Word", "OFF", "Unavailable", "Optional: pip install vosk."))
 
     # 7. hexvert_memory.db
     try:

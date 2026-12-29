@@ -34,6 +34,7 @@ send2trash>=1.8,<3
 
 # The computer
 psutil>=5.9,<8
+vosk>=0.3.45,<0.4              # hears "Hey Hexvert"; its model comes with one click in Settings
 pyperclip>=1.8,<2
 cryptography>=42,<50            # the store for keys and passwords
 nvidia-ml-py>=12                # NVIDIA temperature and load
@@ -57,4 +58,3 @@ winrt-Windows.Storage.Streams; sys_platform == "win32"
 
 # Only when you want them:
 #   kokoro>=0.9      a natural voice without the internet (large)
-#   openwakeword     the wake phrase; Settings can install it
