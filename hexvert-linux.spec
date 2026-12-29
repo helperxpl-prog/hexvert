@@ -138,7 +138,7 @@ hiddenimports = [
     "docx",
     "pptx",
     "openpyxl",
-    "PyPDF2",
+    "pypdf",
     "pdfplumber",
 ]
 

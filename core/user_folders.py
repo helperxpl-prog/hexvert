@@ -30,12 +30,26 @@ def _linux_setting(name: str) -> Path | None:
     return Path(found[1].replace("$HOME", str(Path.home()))) if found else None
 
 
+# The names Windows gives them in its registry. OneDrive likes to move these folders.
+_WINDOWS = {"desktop": "Desktop", "downloads": "{374DE290-123F-4565-9164-39C4925E467B}", "documents": "Personal", "pictures": "My Pictures",
+            "music": "My Music", "videos": "My Video"}
+
+
+def _windows_setting(word: str) -> Path | None:
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+            return Path(os.path.expandvars(winreg.QueryValueEx(key, _WINDOWS[word])[0]))
+    except OSError:
+        return None
+
+
 def folder(word: str) -> Path:
     """The folder for one of our words: desktop, downloads, documents, pictures, music, videos, home."""
     if word == "home":
         return Path.home()
     setting, usual = _KNOWN[word]
-    chosen = _linux_setting(setting) if sys.platform.startswith("linux") else None
+    chosen = _windows_setting(word) if sys.platform == "win32" else _linux_setting(setting) if sys.platform.startswith("linux") else None
     return chosen if chosen and chosen.is_dir() else Path.home() / usual
 
 

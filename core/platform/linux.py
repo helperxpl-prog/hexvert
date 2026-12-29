@@ -19,6 +19,7 @@ from typing import Optional
 
 import psutil
 
+from core.platform import startup
 from core.platform.base import (
     APP_ALIASES,
     ActionResult,
@@ -1164,91 +1165,39 @@ class LinuxPlatformAdapter(PlatformAdapter):
         stats.gpu_mem_total_mb = gpu_mt
         return stats
 
-    # ── Desktop / Autostart ───────────────────────────────────────────────────
-
-    def get_desktop_dir(self) -> Path:
-        home = Path.home()
-        if shutil.which("xdg-user-dir"):
-            ok, out = self._run(["xdg-user-dir", "DESKTOP"], timeout=2.0)
-            if ok and out:
-                p = Path(out.strip())
-                if p != home and p.is_dir():
-                    return p
-        try:
-            cfg = home / ".config" / "user-dirs.dirs"
-            if cfg.exists():
-                for line in cfg.read_text(encoding="utf-8").splitlines():
-                    line = line.strip()
-                    if line.startswith("XDG_DESKTOP_DIR"):
-                        val = line.split("=", 1)[1].strip().strip('"')
-                        p = Path(val.replace("$HOME", str(home)))
-                        if p != home and p.is_dir():
-                            return p
-        except Exception:
-            pass
-        return home / "Desktop"
+    # ── Icon on the desktop, and starting at login ────────────────────────────
 
     def create_desktop_shortcut(self, script_path: Path, icon_path: Optional[Path] = None) -> ActionResult:
         try:
-            desktop = self.get_desktop_dir()
-            desktop.mkdir(parents=True, exist_ok=True)
-            is_frozen = getattr(sys, "frozen", False)
-            python = Path(sys.executable)
-            exec_line = f'"{python}"' if is_frozen else f'"{python}" "{script_path}"'
-            work_dir = python.parent if is_frozen else script_path.parent
-            icon_line = f"Icon={icon_path}\n" if (icon_path and icon_path.exists()) else ""
-            desk = desktop / "Hexvert.desktop"
-            desk.write_text(
-                "[Desktop Entry]\n"
-                "Version=1.0\n"
-                "Name=Hexvert\n"
-                "GenericName=Voice assistant\n"
-                f"Exec={exec_line}\n"
-                f"Path={work_dir}\n"
-                "Type=Application\n"
-                "Terminal=false\n"
-                "StartupNotify=true\n"
-                "StartupWMClass=hexvert\n"
-                "Categories=Utility;\n"
-                + icon_line,
-                encoding="utf-8",
-            )
-            desk.chmod(desk.stat().st_mode | 0o755)
-            return ActionResult(True, f"Desktop shortcut created at {desk}.")
-        except Exception as exc:
+            made = self.get_desktop_dir() / "Hexvert.desktop"
+            made.parent.mkdir(parents=True, exist_ok=True)
+            made.write_text(startup.linux_entry(script_path, icon=icon_path), encoding="utf-8")
+            made.chmod(0o755)
+        except (OSError, subprocess.SubprocessError) as exc:
             return ActionResult(False, f"Desktop shortcut failed: {exc}")
+        return ActionResult(True, f"Desktop shortcut created at {made}.")
 
     def is_autostart_enabled(self) -> bool:
-        return (Path.home() / ".config" / "autostart" / "hexvert.desktop").exists()
+        return startup.linux_login_file().exists()
 
     def _drop_old_autostart(self) -> bool:
-        try:
-            (Path.home() / ".config" / "autostart" / "bt-7274.desktop").unlink()
-            return True
-        except OSError:
+        old = startup.linux_login_file("bt-7274")
+        if not old.exists():
             return False
+        old.unlink()
+        return True
 
     def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
         try:
-            desk_dir = Path.home() / ".config" / "autostart"
-            desk_dir.mkdir(parents=True, exist_ok=True)
-            desk = desk_dir / "hexvert.desktop"
-            if not enabled:
-                desk.unlink(missing_ok=True)
-                return ActionResult(True, "Auto-start disabled.")
-            is_frozen = getattr(sys, "frozen", False)
-            exec_line = f'"{sys.executable}"' if is_frozen else f'"{sys.executable}" "{script_path}"'
-            desk.write_text(
-                "[Desktop Entry]\n"
-                f"Name={assistant_name}\n"
-                f"Exec={exec_line}\n"
-                "Type=Application\nTerminal=false\n"
-                "X-GNOME-Autostart-enabled=true\n",
-                encoding="utf-8",
-            )
-            return ActionResult(True, "Auto-start enabled.")
-        except Exception as exc:
+            place = startup.linux_login_file()
+            if enabled:
+                place.parent.mkdir(parents=True, exist_ok=True)
+                place.write_text(startup.linux_entry(script_path, assistant_name, **{"X-GNOME-Autostart-enabled": "true"}), encoding="utf-8")
+            else:
+                place.unlink(missing_ok=True)
+        except OSError as exc:
             return ActionResult(False, f"Auto-start failed: {exc}")
+        return ActionResult(True, "Auto-start enabled." if enabled else "Auto-start disabled.")
 
     # ── Input Automation ──────────────────────────────────────────────────────
 

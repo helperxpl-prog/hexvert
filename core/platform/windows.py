@@ -8,15 +8,13 @@ and mss screen capture — zero Linux commands, zero visible console flashes.
 from __future__ import annotations
 
 import ctypes
+import html
 import logging
-import math
 import os
-import re
 import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -24,6 +22,7 @@ from typing import Callable, Optional
 
 import psutil
 
+from core.platform import startup
 from core.platform.base import (
     ActionResult,
     ActiveWindowInfo,
@@ -870,9 +869,10 @@ class WindowsPlatformAdapter(PlatformAdapter):
             return True
         except Exception:
             pass
-        safe_t = title.replace("'", "''")
-        safe_m = message.replace("'", "''")
+        safe_t, safe_m = (html.escape(words, quote=False).replace("'", "''") for words in (title, message))
         ps = (
+            "$name = 'HKCU:\\Software\\Classes\\AppUserModelId\\Hexvert';"          # Windows shows nothing from a name it does not know
+            "if (-not (Test-Path $name)) { New-Item $name -Force | Set-ItemProperty -Name DisplayName -Value 'Hexvert' };"
             "[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] | Out-Null;"
             "[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime] | Out-Null;"
             "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
@@ -1007,13 +1007,6 @@ class WindowsPlatformAdapter(PlatformAdapter):
     # ── Telemetry ─────────────────────────────────────────────────────────────
 
     def _read_cpu_temp(self) -> Optional[float]:
-        try:
-            temps = psutil.sensors_temperatures()
-            for entries in temps.values():
-                if entries:
-                    return float(entries[0].current)
-        except Exception:
-            pass
         if not self._wmi_failed and sys.platform == "win32":
             com_init = False
             pythoncom_mod = None
@@ -1100,159 +1093,30 @@ class WindowsPlatformAdapter(PlatformAdapter):
         stats.gpu_mem_total_mb = gpu_mt
         return stats
 
-    # ── Desktop / Autostart ───────────────────────────────────────────────────
-
-    def get_desktop_dir(self) -> Path:
-        home = Path.home()
-        if sys.platform == "win32":
-            try:
-                from ctypes import wintypes
-
-                class _GUID(ctypes.Structure):
-                    _fields_ = [
-                        ("Data1", wintypes.DWORD),
-                        ("Data2", wintypes.WORD),
-                        ("Data3", wintypes.WORD),
-                        ("Data4", ctypes.c_ubyte * 8),
-                    ]
-
-                fid = _GUID(0xB4BFCC3A, 0xDB2C, 0x424C, (ctypes.c_ubyte * 8)(0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41))
-                buf = ctypes.c_wchar_p()
-                if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(fid), 0, None, ctypes.byref(buf)) == 0:  # type: ignore[attr-defined]
-                    p = Path(buf.value)
-                    ctypes.windll.ole32.CoTaskMemFree(buf)  # type: ignore[attr-defined]
-                    if p.is_dir():
-                        return p
-            except Exception:
-                pass
-            try:
-                import winreg
-                with winreg.OpenKey(
-                    winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
-                ) as key:
-                    val, _ = winreg.QueryValueEx(key, "Desktop")
-                p = Path(os.path.expandvars(val))
-                if p.is_dir():
-                    return p
-            except Exception:
-                pass
-        return home / "Desktop"
+    # ── Icon on the desktop, and starting at login ────────────────────────────
 
     def create_desktop_shortcut(self, script_path: Path, icon_path: Optional[Path] = None) -> ActionResult:
         try:
-            desktop = self.get_desktop_dir()
-            desktop.mkdir(parents=True, exist_ok=True)
-            is_frozen = getattr(sys, "frozen", False)
-            python = Path(sys.executable)
-            if is_frozen:
-                target = str(python)
-                args = ""
-                work_dir = str(python.parent)
-            else:
-                pythonw = python.parent / "pythonw.exe"
-                target = str(pythonw if pythonw.exists() else python)
-                args = str(script_path)
-                work_dir = str(script_path.parent)
-            lnk = str(desktop / "Hexvert.lnk")
-            icon_loc = str(icon_path) if (icon_path and icon_path.exists()) else f"{target},0"
-
-            try:
-                from win32com.client import Dispatch  # type: ignore
-                sh = Dispatch("WScript.Shell")
-                sc = sh.CreateShortCut(lnk)
-                sc.TargetPath = target
-                sc.Arguments = f'"{args}"' if args else ""
-                sc.WorkingDirectory = work_dir
-                sc.Description = "Hexvert voice assistant"
-                sc.IconLocation = icon_loc
-                sc.save()
-                return ActionResult(True, f"Desktop shortcut created at {lnk}.")
-            except ImportError:
-                pass
-
-            vbs = "\n".join([
-                'Set ws = CreateObject("WScript.Shell")',
-                f'Set sc = ws.CreateShortcut("{lnk}")',
-                f'sc.TargetPath = "{target}"',
-                f'sc.Arguments = "{args}"',
-                f'sc.WorkingDirectory = "{work_dir}"',
-                'sc.Description = "Hexvert voice assistant"',
-                f'sc.IconLocation = "{icon_loc}"',
-                "sc.Save",
-            ])
-            fd, tmp = tempfile.mkstemp(suffix=".vbs")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(vbs)
-                proc = subprocess.Popen(
-                    ["wscript.exe", "/nologo", tmp],
-                    creationflags=subprocess.DETACHED_PROCESS | _CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-                )
-                proc.wait(timeout=10)
-            finally:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-            return ActionResult(True, f"Desktop shortcut created at {lnk}.")
-        except Exception as exc:
+            made = startup.windows_shortcut(self.get_desktop_dir(), script_path, icon_path)
+        except (OSError, subprocess.SubprocessError) as exc:
             return ActionResult(False, f"Desktop shortcut failed: {exc}")
+        return ActionResult(True, f"Desktop shortcut created at {made}.")
 
     def is_autostart_enabled(self) -> bool:
-        try:
-            import winreg
-            with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run",
-                0,
-                winreg.KEY_READ,
-            ) as key:
-                winreg.QueryValueEx(key, "Hexvert_AI")
-                return True
-        except Exception:
-            return False
+        return startup.windows_login() is not None
 
     def _drop_old_autostart(self) -> bool:
-        try:
-            import winreg
-            with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run",
-                0,
-                winreg.KEY_ALL_ACCESS,
-            ) as reg:
-                winreg.DeleteValue(reg, "BT_AI")
-                return True
-        except Exception:
+        if startup.windows_login("BT_AI") is None:
             return False
+        startup.set_windows_login(None, "BT_AI")
+        return True
 
     def set_autostart(self, enabled: bool, script_path: Path, assistant_name: str = "Hexvert") -> ActionResult:
         try:
-            import winreg
-            with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Run",
-                0,
-                winreg.KEY_ALL_ACCESS,
-            ) as reg:
-                if not enabled:
-                    try:
-                        winreg.DeleteValue(reg, "Hexvert_AI")
-                    except FileNotFoundError:
-                        pass
-                    return ActionResult(True, "Auto-start disabled.")
-                is_frozen = getattr(sys, "frozen", False)
-                if is_frozen:
-                    run_cmd = f'"{sys.executable}"'
-                else:
-                    pythonw = Path(sys.executable).parent / "pythonw.exe"
-                    exe = str(pythonw if pythonw.exists() else sys.executable)
-                    run_cmd = f'"{exe}" "{script_path}"'
-                winreg.SetValueEx(reg, "Hexvert_AI", 0, winreg.REG_SZ, run_cmd)
-                return ActionResult(True, "Auto-start enabled.")
-        except Exception as exc:
+            startup.set_windows_login(subprocess.list2cmdline(startup.command(script_path)) if enabled else None)
+        except OSError as exc:
             return ActionResult(False, f"Auto-start failed: {exc}")
+        return ActionResult(True, "Auto-start enabled." if enabled else "Auto-start disabled.")
 
     # ── Input Automation ──────────────────────────────────────────────────────
 
