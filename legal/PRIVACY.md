@@ -84,13 +84,30 @@ Documents Hexvert writes for you are in the folder you chose, usually `Hexvert` 
 - Everything: close Hexvert and delete the folders in the table. **Uninstalling Hexvert does not delete them.** If you used the app when it was still called BT-7274, delete the folders with the name `bt-7274` in the same places too, and `.bt_profiles`.
 - What an AI service or another company has received can only be deleted there. For Google, start at https://myaccount.google.com and https://aistudio.google.com.
 
-## Your rights
+## If you buy Hexvert or write to us
 
-We hold no data about you from the app, so there is nothing we could look up, correct or delete for you. If you buy Hexvert or write to us, the shop and we receive what you enter there, such as your name and address; we use it only to handle your purchase or answer you, and keep it as long as the law requires. Depending on where you live, you can ask us to show, correct or delete that data, and you can complain to the data protection authority.
+We hold no data about you from the app, so there is nothing of it that we could look up, correct or delete for you. We do receive:
 
-## Children
+- **when you buy Hexvert**: what the shop passes on to us about the purchase, such as your name, your email address, and what you paid and when. We use it to give you your copy, handle refunds and keep the accounts. The shop and the payment service have their own privacy notices;
+- **when you write to us**: your address and what you write. We use it to answer you. Our mailbox is with Google (Gmail).
 
-Hexvert is not meant for people under 18.
+We do not sell this data or use it for advertising. We delete it when it is no longer needed for these purposes, unless the law requires us to keep it longer.
+
+You can write to {contact} to:
+
+- learn which data about you we have, and who has received it;
+- have it corrected, completed or deleted;
+- take back a consent you have given. That is as easy as giving it, and does not affect what happened before;
+- name a person who may use these rights for you if you die or can no longer do so;
+- complain about how we handle your data.
+
+Write from the address you used with us, so that we can find your data. We answer as soon as we can, and within 90 days at the latest, or sooner where the law where you live says so.
+
+We are in {country}. Its Digital Personal Data Protection Act, 2023 gives you these rights by law from May 2027; we grant them already now. If our answer does not settle a complaint, you can then turn to the Data Protection Board of India. If you live elsewhere, for example in the European Union or the United Kingdom, you may have further rights and can complain to the data protection authority there. This notice does not take any of them away.
+
+## People under 18
+
+Hexvert is not meant for people under 18, and we do not knowingly collect data about them. If you believe that someone under 18 has bought Hexvert or written to us, tell us and we delete the data.
 
 ## Changes and contact
 

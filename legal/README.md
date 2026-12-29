@@ -10,9 +10,14 @@
 
 ## Changing from the free to the paid licence
 
-Set `edition = paid` in `settings.ini` and fill in `country`. All builds then show and carry `TERMS.md` in place of `LICENSE`. They never carry both.
+Set `edition = paid` in `settings.ini`. That is the only step. All builds then show and carry `TERMS.md` in place of `LICENSE`. They never carry both.
 
-Before doing that: Hexvert is based on the "Mark" assistant by FatihMakes, which is under CC BY-NC 4.0 and may not be used commercially. The setting changes only what the builds say, not what is allowed. Get FatihMakes' permission in writing, or have a lawyer confirm that Hexvert may be sold. A lawyer should also read `TERMS.md` and `PRIVACY.md`.
+Before doing that: Hexvert is based on the "Mark" assistant by FatihMakes, which is under CC BY-NC 4.0 and may not be used commercially. The setting changes only what the builds say, not what is allowed. Get FatihMakes' permission in writing, or have a lawyer confirm that Hexvert may be sold. A lawyer should also read `TERMS.md` and `PRIVACY.md`, and settle these points:
+
+- whether the seller's legal name and postal address have to appear, since helperXpl is a user name;
+- which courts in India should be named (the terms name none);
+- what customers in other countries, such as the EU and the UK, must be told or given;
+- the choices made in the terms: one payment without subscription, one licence per person, 14 days to get the money back, no use under 18, liability up to the price paid.
 
 Versions that were already published under CC BY-NC 4.0 stay under it for everyone who has them. The file `LICENSE` in the main folder describes the published source code; `settings.ini` does not change it.
 

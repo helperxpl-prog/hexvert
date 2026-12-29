@@ -84,6 +84,8 @@ Your licence ends if you seriously break these terms and do not stop within 14 d
 
 We may change these terms for later versions. The terms that came with your version keep applying to it.
 
-The law of {country} applies. If you are a consumer, you also keep the protection of the mandatory laws of the country where you live, and you can go to court there.
+The law of {country} applies, and its courts decide disputes. Please write to us first; most things can be settled that way.
+
+If you are a consumer, you keep every right that the law of the country where you live gives you and that an agreement cannot take away, for example in the European Union and the United Kingdom. You can also go to the courts and consumer bodies that this law opens to you.
 
 If a part of these terms turns out not to be valid, the rest stays valid.
