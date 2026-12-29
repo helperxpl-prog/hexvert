@@ -75,6 +75,7 @@ def _read_full_config() -> dict:
 # badge and the readme must never disagree again.
 APP_VERSION  = "SRS // BT-7274 — MARK LV"
 APP_PROTOCOL = "ONLINE"
+_SETUP_TITLE = "SETUP NEEDED"
 
 _DEFAULT_W, _DEFAULT_H = 1024, 762
 _MIN_W,     _MIN_H     = 880,  640
@@ -1607,7 +1608,7 @@ class HudCanvas(QWidget):
 
         # 5. Symmetrical Audio Waveforms & Status Pill
         sy = eye_cy + r + 36
-        pill_w, pill_h = 150, 30
+        pill_w, pill_h = (178 if self.state == "SETUP" else 150), 30
         pill_rect = QRectF(cx - pill_w / 2.0, sy - pill_h / 2.0, pill_w, pill_h)
 
         if self.muted:
@@ -1622,8 +1623,12 @@ class HudCanvas(QWidget):
             txt, col = "THINKING", sec_qc
         elif self.state == "PROCESSING":
             txt, col = "PROCESSING", sec_qc
-        elif self.state in ("LISTENING", "INITIALISING"):
+        elif self.state == "LISTENING":
             txt, col = "LISTENING", qcol(C.GREEN)
+        elif self.state == "INITIALISING":
+            txt, col = "STARTING", sec_qc
+        elif self.state == "SETUP":
+            txt, col = "SETUP NEEDED", QColor(255, 170, 0)
         else:
             txt, col = self.state.upper(), pri_qc
 
@@ -1634,12 +1639,13 @@ class HudCanvas(QWidget):
         # Dot
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(col))
-        p.drawEllipse(QPointF(cx - 45, sy), 5, 5)
+        pill_x = pill_rect.left() + 30
+        p.drawEllipse(QPointF(pill_x, sy), 5, 5)
 
         # Text
         p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
         p.setPen(QPen(col, 1))
-        p.drawText(QRectF(cx - 35, sy - 14, 100, 28), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, txt)
+        p.drawText(QRectF(pill_x + 10, sy - 14, pill_w - 44, 28), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, txt)
 
         # Flanking Waveforms (only appear when real sound / audio is detected or talking)
         wave_amp = max(self._amp_disp, speech_amp if self.speaking else 0.0)
@@ -4585,6 +4591,7 @@ class SetupOverlay(QWidget):
     """Zero-friction first-launch onboarding wizard with local server discovery & connection test."""
 
     done = pyqtSignal(object)  # emits dict with provider/model/base_url/api_key/os_system/live_voice
+    size_changed = pyqtSignal()
     _scan_done_sig = pyqtSignal(object)
     _test_done_sig = pyqtSignal(object)
 
@@ -4618,35 +4625,90 @@ class SetupOverlay(QWidget):
             w.setStyleSheet(f"color: {color}; background: transparent;")
             return w
 
-        layout.addWidget(_lbl("◈  BT-7274 NEURAL LINK ONBOARDING", 12, True))
-        layout.addWidget(_lbl("Choose a local LLM or cloud provider — zero .env editing required.", 8, color=C.PRI_DIM))
+        def _col(parent_layout):
+            box = QWidget()
+            box.setStyleSheet("background: transparent;")
+            lay = QVBoxLayout(box)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(7)
+            parent_layout.addWidget(box)
+            return box, lay
+
+        _left = Qt.AlignmentFlag.AlignLeft
+        layout.addWidget(_lbl("◈  CONNECT BT TO AN AI", 13, True))
+        self._intro_lbl = _lbl("", 9, color=C.TEXT)
+        self._intro_lbl.setWordWrap(True)
+        layout.addWidget(self._intro_lbl)
 
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
         sep.setStyleSheet(f"background: {C.BORDER};"); sep.setFixedHeight(1)
         layout.addWidget(sep)
 
-        # ── Local Server Discovery Bar ──
-        scan_row = QHBoxLayout(); scan_row.setSpacing(6)
-        self._scan_lbl = _lbl("Scanning local LLM servers (Ollama :11434, LM Studio :1234)...", 8,
-                              color="#ffaa00", align=Qt.AlignmentFlag.AlignLeft)
-        scan_row.addWidget(self._scan_lbl, 1)
-        rescan_btn = QPushButton("↻ RESCAN LOCAL")
-        rescan_btn.setFixedHeight(22)
-        rescan_btn.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-        rescan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        rescan_btn.setStyleSheet(f"""
-            QPushButton {{ background: #011320; color: {C.PRI}; border: 1px solid {C.BORDER_B}; border-radius: 3px; padding: 0 8px; }}
-            QPushButton:hover {{ border-color: {C.PRI}; }}
+        # ── Step 1: get a key (Gemini only) ──
+        self._get_key_btn = QPushButton("1.  GET A FREE GEMINI KEY  ↗")
+        self._get_key_btn.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        self._get_key_btn.setFixedHeight(34)
+        self._get_key_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._get_key_btn.setToolTip("Opens aistudio.google.com/app/apikey in your browser")
+        self._get_key_btn.setStyleSheet(f"""
+            QPushButton {{ background: rgba(0, 229, 255, 0.12); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 4px; }}
+            QPushButton:hover {{ background: rgba(0, 229, 255, 0.25); }}
         """)
-        rescan_btn.clicked.connect(self._start_scan)
-        scan_row.addWidget(rescan_btn)
-        layout.addLayout(scan_row)
+        from PyQt6.QtGui import QDesktopServices
+        self._get_key_btn.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl("https://aistudio.google.com/app/apikey")))
+        layout.addWidget(self._get_key_btn)
 
+        # ── Step 2: paste it ──
+        self._key_title_lbl = _lbl("", 9, True, C.TEXT, _left)
+        layout.addWidget(self._key_title_lbl)
+        key_row = QHBoxLayout(); key_row.setSpacing(6)
+        self._key_input = QLineEdit()
+        self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._key_input.setPlaceholderText("Paste the key here")
+        self._key_input.setFixedHeight(32)
+        self._key_input.setStyleSheet(f"""
+            QLineEdit {{ background: #010e1a; color: {C.TEXT}; border: 1px solid {C.BORDER_B}; border-radius: 4px; padding: 4px 8px; }}
+            QLineEdit:focus {{ border: 1px solid {C.PRI}; }}
+        """)
+        self._key_input.returnPressed.connect(self._submit)
+        key_row.addWidget(self._key_input, 1)
+
+        self._test_btn = QPushButton("TEST")
+        self._test_btn.setFixedHeight(32)
+        self._test_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        self._test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._test_btn.setToolTip("Check that this key and model work")
+        self._test_btn.setStyleSheet(f"""
+            QPushButton {{ background: rgba(0, 229, 255, 0.12); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 4px; padding: 0 14px; }}
+            QPushButton:hover {{ background: rgba(0, 229, 255, 0.25); }}
+            QPushButton:disabled {{ color: {C.TEXT_DIM}; border-color: {C.BORDER_B}; }}
+        """)
+        self._test_btn.clicked.connect(self._run_test_connection)
+        key_row.addWidget(self._test_btn)
+        layout.addLayout(key_row)
+
+        self._diag_lbl = _lbl("The key is saved only on this computer.", 8,
+                              color=C.TEXT_DIM, align=_left)
+        self._diag_lbl.setWordWrap(True)
+        layout.addWidget(self._diag_lbl)
+
+        # ── Local servers that were found (one click each) ──
         self._local_chips_row = QHBoxLayout(); self._local_chips_row.setSpacing(6)
         layout.addLayout(self._local_chips_row)
 
-        # ── Provider Selector ──
-        layout.addWidget(_lbl("AI BACKEND PROVIDER", 8, True, C.TEXT_DIM, Qt.AlignmentFlag.AlignLeft))
+        # ── Everything else, folded away ──
+        self._more_btn = QPushButton("")
+        self._more_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        self._more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._more_btn.setStyleSheet(f"""
+            QPushButton {{ background: transparent; color: {C.PRI_DIM}; border: none; text-align: left; padding: 2px 0; }}
+            QPushButton:hover {{ color: {C.PRI}; }}
+        """)
+        self._more_btn.clicked.connect(lambda: self._set_more(self._more_box.isHidden()))
+        layout.addWidget(self._more_btn)
+        self._more_box, more = _col(layout)
+
         self._provider_combo = QComboBox()
         self._provider_combo.setFixedHeight(30)
         self._provider_combo.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
@@ -4657,12 +4719,11 @@ class SetupOverlay(QWidget):
         for p_key in AI_PROVIDERS:
             meta = PROVIDER_DEFAULTS[p_key]
             self._provider_combo.addItem(meta["label"], p_key)
-        layout.addWidget(self._provider_combo)
+        more.addWidget(self._provider_combo)
 
-        # ── Model + Base URL ──
         mb_row = QHBoxLayout(); mb_row.setSpacing(8)
         m_col = QVBoxLayout(); m_col.setSpacing(2)
-        m_col.addWidget(_lbl("MODEL", 7, True, C.TEXT_DIM, Qt.AlignmentFlag.AlignLeft))
+        m_col.addWidget(_lbl("MODEL", 8, True, C.TEXT_DIM, _left))
         self._model_combo = QComboBox()
         self._model_combo.setEditable(True)
         self._model_combo.setFixedHeight(28)
@@ -4675,76 +4736,50 @@ class SetupOverlay(QWidget):
         mb_row.addLayout(m_col, 1)
 
         u_col = QVBoxLayout(); u_col.setSpacing(2)
-        u_col.addWidget(_lbl("BASE URL / ENDPOINT", 7, True, C.TEXT_DIM, Qt.AlignmentFlag.AlignLeft))
+        u_col.addWidget(_lbl("SERVER ADDRESS", 8, True, C.TEXT_DIM, _left))
         self._url_input = QLineEdit()
         self._url_input.setFixedHeight(28)
         self._url_input.setFont(QFont("Segoe UI", 8))
         self._url_input.setStyleSheet(f"QLineEdit {{ background: #010e1a; color: {C.TEXT}; border: 1px solid {C.BORDER_B}; border-radius: 4px; padding: 2px 8px; }}")
         u_col.addWidget(self._url_input)
         mb_row.addLayout(u_col, 1)
-        layout.addLayout(mb_row)
+        more.addLayout(mb_row)
 
-        # ── API Key + Test Connection ──
-        key_hdr = QHBoxLayout(); key_hdr.setSpacing(6)
-        self._key_title_lbl = _lbl("API KEY", 7, True, C.TEXT_DIM, Qt.AlignmentFlag.AlignLeft)
-        key_hdr.addWidget(self._key_title_lbl)
-        key_hdr.addStretch()
-        self._studio_link = QLabel('<a href="https://aistudio.google.com/app/apikey" style="color: #00d4ff; text-decoration: none; font-weight: bold;">🔑 Get Gemini Key ↗</a>')
-        self._studio_link.setFont(QFont("Segoe UI", 8))
-        self._studio_link.setOpenExternalLinks(True)
-        self._studio_link.setStyleSheet("background: transparent;")
-        key_hdr.addWidget(self._studio_link)
-        layout.addLayout(key_hdr)
-
-        key_row = QHBoxLayout(); key_row.setSpacing(6)
-        self._key_input = QLineEdit()
-        self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self._key_input.setPlaceholderText("Paste API key (optional for Ollama / LM Studio)")
-        self._key_input.setFixedHeight(30)
-        self._key_input.setStyleSheet(f"""
-            QLineEdit {{ background: #010e1a; color: {C.TEXT}; border: 1px solid {C.BORDER_B}; border-radius: 4px; padding: 4px 8px; }}
-            QLineEdit:focus {{ border: 1px solid {C.PRI}; }}
+        scan_row = QHBoxLayout(); scan_row.setSpacing(6)
+        self._scan_lbl = _lbl("", 8, color="#ffaa00", align=_left)
+        self._scan_lbl.setWordWrap(True)
+        scan_row.addWidget(self._scan_lbl, 1)
+        rescan_btn = QPushButton("↻ LOOK AGAIN")
+        rescan_btn.setFixedHeight(24)
+        rescan_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        rescan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        rescan_btn.setStyleSheet(f"""
+            QPushButton {{ background: #011320; color: {C.PRI}; border: 1px solid {C.BORDER_B}; border-radius: 3px; padding: 0 8px; }}
+            QPushButton:hover {{ border-color: {C.PRI}; }}
         """)
-        key_row.addWidget(self._key_input, 1)
+        rescan_btn.clicked.connect(self._start_scan)
+        scan_row.addWidget(rescan_btn)
+        more.addLayout(scan_row)
 
-        self._test_btn = QPushButton("▸ TEST CONNECTION")
-        self._test_btn.setFixedHeight(30)
-        self._test_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-        self._test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._test_btn.setStyleSheet(f"""
-            QPushButton {{ background: rgba(0, 229, 255, 0.12); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 4px; padding: 0 10px; }}
-            QPushButton:hover {{ background: rgba(0, 229, 255, 0.25); }}
-        """)
-        self._test_btn.clicked.connect(self._run_test_connection)
-        key_row.addWidget(self._test_btn)
-        layout.addLayout(key_row)
-
-        self._diag_lbl = _lbl("Local servers can run offline; cloud APIs require a key.", 8,
-                              color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
-        self._diag_lbl.setWordWrap(True)
-        layout.addWidget(self._diag_lbl)
-
-        self._live_voice_chk = QCheckBox("Enable Gemini Live Bidirectional Audio (when using Gemini)")
+        self._live_voice_chk = QCheckBox("Talk by voice with Gemini Live")
         self._live_voice_chk.setChecked(bool(cur_ai.get("live_voice_enabled", True)))
         self._live_voice_chk.setFont(QFont("Segoe UI", 8))
         self._live_voice_chk.setStyleSheet(f"QCheckBox {{ color: {C.TEXT}; background: transparent; }}")
-        layout.addWidget(self._live_voice_chk)
+        more.addWidget(self._live_voice_chk)
 
-        # ── Submit ──
-        det_label = {"windows": "Windows", "mac": "macOS", "linux": "Linux"}.get(self._sel_os, "Linux")
-        layout.addWidget(_lbl(f"Host OS Detected: {det_label}  (100% Native Adapter Active)", 7,
-                              color="#00ff88", align=Qt.AlignmentFlag.AlignLeft))
+        layout.addStretch()
 
-        init_btn = QPushButton("▸  INITIALISE BT-7274 SYSTEMS")
-        init_btn.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        init_btn.setFixedHeight(34)
-        init_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        init_btn.setStyleSheet(f"""
-            QPushButton {{ background: rgba(0, 255, 136, 0.14); color: #00ff88; border: 1.5px solid #00ff88; border-radius: 4px; letter-spacing: 1px; }}
-            QPushButton:hover {{ background: rgba(0, 255, 136, 0.28); }}
+        # ── Step 3: start ──
+        self._start_btn = QPushButton("START BT-7274")
+        self._start_btn.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        self._start_btn.setFixedHeight(38)
+        self._start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._start_btn.setStyleSheet("""
+            QPushButton { background: rgba(0, 255, 136, 0.14); color: #00ff88; border: 1.5px solid #00ff88; border-radius: 4px; letter-spacing: 1px; }
+            QPushButton:hover { background: rgba(0, 255, 136, 0.28); }
         """)
-        init_btn.clicked.connect(self._submit)
-        layout.addWidget(init_btn)
+        self._start_btn.clicked.connect(self._submit)
+        layout.addWidget(self._start_btn)
 
         self._scan_done_sig.connect(self._on_scan_finished)
         self._test_done_sig.connect(self._on_test_finished)
@@ -4761,7 +4796,20 @@ class SetupOverlay(QWidget):
         if cur_ai.get("api_key"):
             self._key_input.setText(cur_ai["api_key"])
 
+        self._set_more((self._provider_combo.currentData() or "gemini") != "gemini")
         self._start_scan()
+
+    def _set_more(self, show: bool) -> None:
+        self._more_box.setVisible(bool(show))
+        self._more_btn.setText(("▾  " if show else "▸  ") +
+                               "Use another AI, or one running on this computer")
+        self.size_changed.emit()
+
+    def wanted_height(self) -> int:
+        self.layout().activate()
+        w = max(360, self.width())
+        return max(self.layout().totalHeightForWidth(w) if self.layout().hasHeightForWidth()
+                   else 0, self.sizeHint().height(), 320)
 
     def _on_provider_changed(self):
         from memory.config_manager import GEMINI_MODEL_PRESETS, PROVIDER_DEFAULTS, get_provider_api_key
@@ -4783,8 +4831,16 @@ class SetupOverlay(QWidget):
                 if srv.get("models"):
                     self._model_combo.setCurrentText(srv["models"][0])
         needs_key = meta.get("needs_key", True)
-        self._key_title_lbl.setText("API KEY (REQUIRED)" if needs_key else "API KEY (OPTIONAL FOR LOCAL)")
-        self._studio_link.setVisible(p == "gemini")
+        gem = p == "gemini"
+        self._intro_lbl.setText(
+            "BT needs a key before it can hear or answer you. A Gemini key is free and takes about a minute."
+            if gem else
+            ("Paste the key for this provider to start." if needs_key else
+             "This AI runs on your own computer, so no key is needed."))
+        self._key_title_lbl.setText(
+            "2.  PASTE YOUR KEY" if gem else ("PASTE YOUR KEY" if needs_key else "KEY (OPTIONAL)"))
+        self._start_btn.setText("3.  START BT-7274" if gem else "START BT-7274")
+        self._get_key_btn.setVisible(gem)
         self._live_voice_chk.setVisible(p == "gemini")
         saved_key = get_provider_api_key(p)
         if saved_key:
@@ -4793,7 +4849,7 @@ class SetupOverlay(QWidget):
             self._key_input.clear()
 
     def _start_scan(self):
-        self._scan_lbl.setText("Scanning http://localhost:11434 & :1234 ...")
+        self._scan_lbl.setText("Looking for Ollama and LM Studio on this computer...")
         def _worker():
             try:
                 from core.ai_router import scan_local_llm_servers
@@ -4812,12 +4868,12 @@ class SetupOverlay(QWidget):
 
         found = [r for r in self._scan_results if r.get("online") or r.get("reachable")]
         if not found:
-            self._scan_lbl.setText("No local servers active (:11434 / :1234). Configure cloud or start Ollama/LM Studio.")
+            self._scan_lbl.setText("Ollama and LM Studio are not running on this computer.")
             self._scan_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
             return
 
         summary = " • ".join(f"{r.get('name', r.get('label', r['provider']))} ({len(r.get('models', []))} models)" for r in found)
-        self._scan_lbl.setText(f"● Detected local LLMs: {summary}")
+        self._scan_lbl.setText(f"● Found on this computer: {summary}")
         self._scan_lbl.setStyleSheet("color: #00ff88; background: transparent;")
 
         for srv in found:
@@ -4831,6 +4887,7 @@ class SetupOverlay(QWidget):
             btn.setStyleSheet("QPushButton { background: rgba(0,255,136,0.12); color: #00ff88; border: 1px solid #00ff88; border-radius: 3px; padding: 0 8px; }")
             btn.clicked.connect(lambda _=False, s=srv: self._select_scanned(s))
             self._local_chips_row.addWidget(btn)
+        self.size_changed.emit()
 
     def _select_scanned(self, srv: dict):
         idx = self._provider_combo.findData(srv["provider"])
@@ -4843,7 +4900,7 @@ class SetupOverlay(QWidget):
         if srv.get("models"):
             self._model_combo.setCurrentText(srv["models"][0])
         srv_lbl = srv.get("name") or srv.get("label") or srv.get("provider", "local")
-        self._diag_lbl.setText(f"● Selected {srv_lbl} ({srv.get('latency_ms', 0)} ms) — ready to test or initialise.")
+        self._diag_lbl.setText(f"● Selected {srv_lbl} ({srv.get('latency_ms', 0)} ms). Press Start.")
         self._diag_lbl.setStyleSheet("color: #00ff88; background: transparent;")
 
     def _run_test_connection(self):
@@ -4888,7 +4945,7 @@ class SetupOverlay(QWidget):
         url = self._url_input.text().strip() or meta.get("base_url", "")
 
         if meta.get("needs_key") and not key and not (p == "openai_compatible" and "localhost" in url):
-            self._diag_lbl.setText("✕ Cloud provider requires an API key (or choose Ollama / LM Studio for offline).")
+            self._diag_lbl.setText("✕ Paste a key first, or choose an AI that runs on this computer below.")
             self._diag_lbl.setStyleSheet("color: #ff4d6d; background: transparent;")
             self._key_input.setFocus()
             return
@@ -9399,14 +9456,7 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         cw = self.centralWidget()
-        if self._overlay and self._overlay.isVisible():
-            ow = min(560, cw.width() - 24)
-            oh = min(500, cw.height() - 16)
-            self._overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
+        self._place_setup_overlay()
         if self._customize_overlay and self._customize_overlay.isVisible():
             ow = min(CustomizeOverlay._OW, cw.width() - 16)
             oh = min(CustomizeOverlay._OH, cw.height() - 16)
@@ -12189,6 +12239,7 @@ class MainWindow(QMainWindow):
                 self._title_bar.set_titan(ch)
             # 3. Window title & top-center big title / subtitle / clock color
             self.setWindowTitle(ch.titlebar_text)
+            self._sync_ready_ui()
             self._assistant_name = ch.hud_name
             if hasattr(self, "_title_lbl") and self._title_lbl is not None:
                 self._title_lbl.setText(ch.hud_name)
@@ -12258,6 +12309,7 @@ class MainWindow(QMainWindow):
         self._assistant_name = name.strip() or "BT-7274"
         display = self._assistant_name.upper()
         self.setWindowTitle(f"SRS // {display} — {APP_PROTOCOL}")
+        self._sync_ready_ui()
         self._title_lbl.setText(display)
         try:
             from core.titan_modes import get_titan_manager
@@ -12447,6 +12499,8 @@ class MainWindow(QMainWindow):
         self._toggle_mute()
 
     def _toggle_mute(self):
+        if not getattr(self, "_ready", True):
+            return
         self._muted = not self._muted
         self.hud.muted = self._muted
         self._style_mute_btn()
@@ -12458,6 +12512,15 @@ class MainWindow(QMainWindow):
             self._log.append_log("SYS: Microphone active.")
 
     def _style_mute_btn(self):
+        if not getattr(self, "_ready", True):
+            self._mute_btn.setText("MICROPHONE OFF UNTIL SETUP")
+            self._mute_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: #020d18; color: {C.TEXT_DIM};
+                    border: 1px solid {C.BORDER_B}; border-radius: 3px;
+                }}
+            """)
+            return
         if self._muted:
             self._mute_btn.setText("🔇  MICROPHONE MUTED")
             self._mute_btn.setStyleSheet(f"""
@@ -13322,6 +13385,11 @@ class MainWindow(QMainWindow):
         img = self._pending_image
         if not txt and not ctx and not img:
             return
+        if not getattr(self, "_ready", True):
+            self._log.append_log("SYS: Finish setup first, then BT can answer. Your text is still in the box.")
+            if self._overlay is not None:
+                self._overlay.raise_()
+            return
         self._input.clear()
         self._pending_context = None
         self._pending_image = None
@@ -13348,6 +13416,8 @@ class MainWindow(QMainWindow):
             threading.Thread(target=self.on_text_command, args=(txt,), daemon=True).start()
 
     def _apply_state(self, state: str):
+        if not getattr(self, "_ready", True):
+            state = "SETUP"             # nothing is listening before setup is done
         self.hud.state    = state
         self.hud.speaking = (state == "SPEAKING")
 
@@ -13364,17 +13434,41 @@ class MainWindow(QMainWindow):
             self._overlay.deleteLater()
             self._overlay = None
         ov = SetupOverlay(self.centralWidget())
+        ov.done.connect(self._on_setup_done)
+        ov.size_changed.connect(self._place_setup_overlay)
+        self._overlay = ov
+        self._place_setup_overlay()
+        ov.show()
+        ov.raise_()
+        self._sync_ready_ui()
+
+    def _place_setup_overlay(self) -> None:
+        """Keep the setup box centred. The window may not have its real size yet
+        when the box is created, so this also runs on every resize."""
+        ov = getattr(self, "_overlay", None)
+        if ov is None:
+            return
         cw = self.centralWidget()
         ow = min(560, cw.width() - 24)
-        oh = min(500, cw.height() - 16)
-        ov.setGeometry(
-            (cw.width()  - ow) // 2,
-            (cw.height() - oh) // 2,
-            ow, oh,
-        )
-        ov.done.connect(self._on_setup_done)
-        ov.show()
-        self._overlay = ov
+        oh = min(ov.wanted_height(), cw.height() - 16)
+        ov.setGeometry((cw.width() - ow) // 2, (cw.height() - oh) // 2, ow, oh)
+
+    def _sync_ready_ui(self) -> None:
+        """Say "setup needed" everywhere until there is an AI to talk to."""
+        ready = bool(getattr(self, "_ready", True))
+        title = self.windowTitle()
+        if ready:
+            title = title.replace(_SETUP_TITLE, APP_PROTOCOL)
+        elif title.endswith(APP_PROTOCOL):
+            title = title[: -len(APP_PROTOCOL)] + _SETUP_TITLE
+        self.setWindowTitle(title)
+        if getattr(self, "_title_bar", None) is not None:
+            self._title_bar.set_title(title)
+        if not ready:
+            self._apply_state("SETUP")
+        if hasattr(self, "_mute_btn"):
+            self._mute_btn.setEnabled(ready)
+            self._style_mute_btn()
 
     def _on_setup_done(self, payload: dict):
         from memory.config_manager import save_ai_config
@@ -13397,7 +13491,8 @@ class MainWindow(QMainWindow):
             self._overlay.hide()
             self._overlay.deleteLater()
             self._overlay = None
-        self._apply_state("LISTENING")
+        self._sync_ready_ui()
+        self._apply_state("MUTED" if self._muted else "LISTENING")
         self._assistant_name = _read_full_config().get("assistant_name", "BT-7274") or "BT-7274"
         self._log.append_log(
             f"SYS: BT-7274 ONLINE — Backend={provider.upper()} ({model or 'default'}), OS={os_name.upper()}."
