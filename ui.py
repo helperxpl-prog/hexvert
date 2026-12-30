@@ -8246,6 +8246,7 @@ class MainWindow(WindowControls, NewsDeck, QMainWindow):
             ("Attach a file", self._drop_zone._browse),
             ("Past conversations", self._open_history),
             ("Clear the chat view", self._log.clear),
+            ("Start a new conversation", "new conversation"),
             ("Side panels on or off", lambda: self._set_full_view(not self._full_view)),
             ("Tasks and reminders", self._tasks_btn.click),
             ("Add a task", "add task "),

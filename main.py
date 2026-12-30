@@ -147,6 +147,8 @@ from core.paths import (
 PROMPT_PATH = resource_path("core/prompt.txt")
 
 _STT_LOG = logging.getLogger("hexvert.stt")
+_NEW_TALK = ("new conversation", "new chat", "start a new conversation", "start a new chat", "start new chat", "start a fresh conversation")
+
 _STT_CORRECTION_RULE = (
     "[SPEECH-TO-TEXT CORRECTION]\n"
     "What the user says is recognised by a machine, so names and first words can be wrong. Take the closest app, contact or "
@@ -218,6 +220,8 @@ class HexvertLive:
         self._live_model = live_link.ModelChoice()
         self._restart: Optional[asyncio.Event] = None
         self._restart_keeps_talk, self._restart_reason = True, ""
+        self._restart_drops_handle = self._restart_waiting = False
+        self._talking_as = "Hexvert"                # the unit this connection was made for
         # With this the server continues the conversation after a break. It is not saved to
         # disk: a talk ends with the app, and is then summed up in the memory.
         self._resume_handle: Optional[str] = None
@@ -233,7 +237,7 @@ class HexvertLive:
         self._heard, self._answer = live_link.Transcript(), live_link.Transcript()
         self._last_answer = ""
         self._session_log: list[str] = []           # what was said, for the summary
-        self._lately: deque[str] = deque(maxlen=12)     # the same, for a model that takes over in the middle of the talk
+        self._lately: deque[str] = deque(maxlen=60)     # the same, to go on from after a change of unit, voice or model
         self._notes: deque[_Note] = deque()
 
         # Sound
@@ -610,8 +614,7 @@ class HexvertLive:
         with self._local_tts_lock:
             self._local_tts_player = None
         self._live_fallback_active = False
-        self._resume_handle = None
-        self._router_history.clear()
+        self._router_history.clear()                # another company does not get what was said to the last one
         self.request_reconnect(keep_context=False, reason="AI backend change")
 
     def _on_protocol_changed(self, mode: int) -> None:
@@ -668,11 +671,9 @@ class HexvertLive:
                     pass
                 _connected_voice = getattr(self, "_connected_live_voice_name", None)
                 if _use_tv and (_connected_voice != _new_prof.gemini_voice or _prev_voice != _new_prof.gemini_voice):
-                    # Drop any saved resumption handle so Gemini Live cannot restore the old voice
-                    self._resume_handle = None
                     self._last_live_voice_name = _new_prof.gemini_voice
                     if self._restart is not None:
-                        self.request_reconnect(keep_context=False, reason=f"unit voice: {ch.hud_name} ({_new_prof.gemini_voice})")
+                        self.request_reconnect(new_voice=True, reason=f"unit voice: {ch.hud_name} ({_new_prof.gemini_voice})")
                     logging.getLogger("hexvert.unit_modes").info(
                         "unit Gemini Live voice switched: %s -> %s (%s)",
                         _connected_voice or _prev_voice, _new_prof.gemini_voice, ch.hud_name,
@@ -709,21 +710,60 @@ class HexvertLive:
         except Exception:
             pass
 
-    def request_reconnect(self, keep_context: bool = True, reason: str = "") -> None:
+    def request_reconnect(self, keep_context: bool = True, reason: str = "", new_voice: bool = False) -> None:
         """Connect again, because something changed that is fixed for a connection. From any thread.
 
-        Without `keep_context` the conversation starts anew.
+        Without `keep_context` the conversation starts anew. With `new_voice` it goes on from what was
+        said (`_lately`), because Google would continue its own copy of it in the old voice.
         """
-        self._restart_keeps_talk, self._restart_reason = keep_context, reason
+        waiting, self._restart_waiting = self._restart_waiting, True        # two changes at once: both count
+        self._restart_keeps_talk = keep_context and (self._restart_keeps_talk or not waiting)
+        self._restart_drops_handle = new_voice or not keep_context or (self._restart_drops_handle and waiting)
+        self._restart_reason = reason
+        self._forget()
         if self._loop and self._restart:
             self._loop.call_soon_threadsafe(self._restart.set)
 
-    def _apply_restart(self) -> None:
-        self.ui.write_log(f"SYS: Applying {self._restart_reason or 'settings'} — reconnecting"
-                          + ("..." if self._restart_keeps_talk else " (starting a fresh conversation)..."))
-        if not self._restart_keeps_talk:
+    def _forget(self) -> None:
+        if self._restart_drops_handle:
             self._resume_handle = None
+        if not self._restart_keeps_talk:
             self._lately.clear()
+
+    def _apply_restart(self) -> None:
+        self.ui.write_log(f"SYS: Changing to {self._restart_reason or 'the new settings'}. "
+                          + ("The conversation goes on." if self._restart_keeps_talk else "This starts a fresh conversation."))
+        if self._restart_keeps_talk:
+            self._keep_what_was_begun()
+        self._restart_waiting = False
+        self._forget()                              # again: the old connection may have sent a new handle meanwhile
+
+    def _keep_what_was_begun(self) -> None:
+        """The turn that a change of unit cuts off would otherwise be missing from the chat and from the talk."""
+        unanswered = self.session is not None and not self._live_turn_over
+        said, answer = self._heard.take(), self._answer.take()
+        if said:
+            self.ui.write_log(f"You: {said}")
+            self._session_log.append(f"User: {said}")
+            self._lately.append(f"User: {said}")
+        if answer and not self._interrupted and answer not in self._last_answer:
+            self.ui.write_log(f"{self._talking_as}: {answer} …")
+            self._session_log.append(f"{self._talking_as}: {answer}")
+            self._lately.append(f"You: {answer} (cut off)")
+        if unanswered:
+            self.ui.write_log("SYS: The change came in the middle of an answer. Please say your last request again if something is missing.")
+
+    def _earlier(self, most: int = 6000) -> str:
+        """The last things that were said, for a connection that knows nothing of them. It is sent with
+        every request, and a free key has a limit per minute, so long texts are cut and old ones left out."""
+        lines: list[str] = []
+        for line in reversed(list(self._lately)):
+            line = line if len(line) <= 600 else line[:600] + " …"
+            most -= len(line) + 1
+            if most < 0:
+                break
+            lines.append(line)
+        return "\n".join(reversed(lines))
 
     def _active_live_voice_name(self) -> str:
         """Return active unit's Gemini Live voice when unit Voice Identity is enabled."""
@@ -744,8 +784,13 @@ class HexvertLive:
         return chosen
 
     def _on_voice_change(self) -> None:
-        # A continued conversation would also continue in the old voice.
-        self.request_reconnect(keep_context=False, reason="new voice")
+        self.request_reconnect(new_voice=True, reason="new voice")
+
+    def _start_a_new_conversation(self) -> None:
+        """Only when the user asks for it. What was said is summed up in the memory and stays under Past conversations."""
+        self._router_history.clear()
+        self.ui.clear_activity_log()
+        self.request_reconnect(keep_context=False, reason="a new conversation")
 
     def _on_audio_device_change(self) -> None:
         self.request_reconnect(reason="audio device")
@@ -772,6 +817,10 @@ class HexvertLive:
             text = "Analyze what is shown in this capture."
         elif not text and context_info:
             text = "Summarize or assist with the attached active context."
+
+        if not img_bytes and text.lower().strip(" .!") in _NEW_TALK:
+            self._start_a_new_conversation()
+            return
 
         # What needs no model: only when the whole request is one of these commands
         from actions.local_commands import asks_for_more, handle_local_command
@@ -990,7 +1039,7 @@ class HexvertLive:
 
         if self._loop and self.session:
             self._session_log.append(f"User: {text}")
-            self._lately.append(f"User: {text[:400]}")
+            self._lately.append(f"User: {text}")
             if img_bytes:
                 source = "WEBCAM" if img_source == "webcam" else "SCREEN CAPTURE"
                 self._post((img_bytes, img_mime), f"[IMAGE SOURCE: {source}]\n\n{enriched_text}")
@@ -1566,9 +1615,10 @@ class HexvertLive:
 
     def _build_config(self) -> Any:
         instructions, _all_decls = self._build_system_instruction(for_live=True)
-        if self._lately and not self._resume_handle:
+        earlier = "" if self._resume_handle else self._earlier()
+        if earlier:
             instructions += ("\n[EARLIER IN THIS TALK: what was said before the connection changed. All of it is over; act only on "
-                             "what the user says from now on]\n" + "\n".join(self._lately))
+                             "what the user says from now on, and use this when it is about something from before]\n" + earlier)
         return live_link.build_config(types, instructions=instructions, tools=_all_decls, voice=self._active_live_voice_name(),
                                       handle=self._resume_handle, extras=self._extras, model=self._live_model.current)
 
@@ -1781,7 +1831,7 @@ class HexvertLive:
             self._last_answer = ""
             self.ui.write_log(f"You: {said}")
             self._session_log.append(f"User: {said}")
-            self._lately.append(f"User: {said[:400]}")
+            self._lately.append(f"User: {said}")
             if stack is not None:
                 stack.handle_user_utterance(said)
             logging.getLogger("hexvert.comprehension").debug("STT final transcript=%r", said)
@@ -1790,7 +1840,7 @@ class HexvertLive:
             self._asst_name = self._live_unit_name()
             self.ui.write_log(f"{self._asst_name}: {answer}")
             self._session_log.append(f"{self._asst_name}: {answer}")
-            self._lately.append(f"You: {answer[:400]}")
+            self._lately.append(f"You: {answer}")
             if self._outside_voice():
                 self._speak_external_tts(answer)
             elif stack is not None and stack.interrupted:
@@ -1899,6 +1949,7 @@ class HexvertLive:
 
         while True:
             settings = get_ai_config()
+            self._restart_waiting = False
             self._restart.clear()                   # what changed until now is in the settings that are read next
             if self._can_talk_live(settings):
                 wait = await self._run_live_session()
@@ -1954,7 +2005,7 @@ class HexvertLive:
             client = genai.Client(api_key=get_gemini_key(), http_options={"api_version": "v1alpha" if self._extras.proactive else "v1beta"})
             async with client.aio.live.connect(model=model, config=self._build_config()) as session:
                 connected_at = time.monotonic()
-                self._begin(session, bool(continued))
+                self._begin(session, bool(continued or self._lately))
                 await _until_one_ends(
                     self._restart.wait(), self._receive(), self._listen(), self._speaker.run(get_output_device(), self.ui.write_log),
                     self._say_notes(), self._watch_computer(), self._watch_topics(), self._start_a_chat(), self._fall_asleep())
@@ -1967,7 +2018,8 @@ class HexvertLive:
         finally:
             self.set_speaking(False)
             self.session = None
-            if len(self._session_log) > 2:
+            goes_on = self._restart.is_set() and self._restart_keeps_talk        # then it is not over yet
+            if len(self._session_log) > 2 and not goes_on:
                 summing_up = asyncio.create_task(self._save_session_summary())
                 summing_up.add_done_callback(lambda task: task.cancelled() or task.exception())
         if wait and not self._sleep_mode:
@@ -1976,14 +2028,14 @@ class HexvertLive:
 
     def _begin(self, session, continued: bool) -> None:
         """A new connection: nothing of the last one is still under way."""
-        self.session = session
+        self.session, self._talking_as = session, self._live_unit_name()
         self._speaker = live_audio.Speaker(self.set_speaking, self._about_to_play)
         self._heard.take(), self._answer.take()
         self._live_turn_over, self._interrupted, self._vad_active = True, False, False
         self._pending_vision, self._vision_busy, self._camera_answer_due = None, False, False
         self._health.set_status("ai_backend", "online", "Gemini Live Voice")
         if continued:
-            self.ui.write_log("SYS: Reconnected — conversation restored.")
+            self.ui.write_log("SYS: Connected again.")
         if self._wake_enabled:
             self._listen_for_phrase()
         self._awake = not self._wake_enabled or (continued and self._awake)     # a short break does not send it to sleep
@@ -2019,7 +2071,7 @@ class HexvertLive:
         if continued and continued == self._resume_handle and about(
                 "resum", "handle", "invalid_argument", "not_found", "1008", "1011", "internal error", "aborted"):
             self._resume_handle = None
-            self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
+            self.ui.write_log("SYS: Google no longer has this conversation. Hexvert goes on from what was said last.")
             return 0.0
         given_up = self._extras.give_up_one(text)
         if given_up:

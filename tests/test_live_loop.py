@@ -210,6 +210,66 @@ class MicrophoneTests(LiveCase):
             self.assertEqual(self.heard(), [b"beginning", self.block.tobytes()])
 
 
+class SwitchTests(LiveCase):
+    """Another unit or voice needs a new connection, but the talk goes on."""
+
+    def setUp(self):
+        super().setUp()
+        self.app._resume_handle = "h"
+        self.app._lately.extend(["User: my cat is called Milo", "You: A lovely name."])
+
+    def instructions(self):
+        return str(self.app._build_config().system_instruction)
+
+    def test_another_unit_knows_what_was_said(self):
+        self.app._connected_live_voice_name = "another"
+        with mock.patch("core.suite_tab.load_suite_prefs", return_value={"unit_chime_enabled": False}):
+            self.app._restart = asyncio.Event()
+            self.app._on_unit_changed("kiln")
+        self.app._resume_handle = "came late"
+        self.app._apply_restart()
+        self.assertIsNone(self.app._resume_handle)          # it would bring the old voice back
+        self.assertIn("Milo", self.instructions())
+        self.assertNotIn("fresh", " ".join(self.log()))
+
+    def test_another_voice_too(self):
+        self.app._on_voice_change()
+        self.app._apply_restart()
+        self.assertIn("Milo", self.instructions())
+
+    def test_a_change_of_the_microphone_uses_googles_own_copy(self):
+        self.app._on_audio_device_change()
+        self.app._apply_restart()
+        self.assertEqual(self.app._resume_handle, "h")
+        self.assertNotIn("Milo", self.instructions())
+
+    def test_a_turn_that_is_cut_off_is_not_lost(self):
+        self.talk(words(heard="Tell me about owls"), words(said="Owls hunt"), seconds=0.2)
+        self.app._loop = None
+        self.app._on_voice_change()
+        self.app._apply_restart()
+        self.assertIn("You: Tell me about owls", self.log())
+        self.assertIn("Owls hunt", self.instructions())
+        self.assertIn("say your last request again", self.log()[-1])
+
+    def test_a_new_conversation_on_purpose(self):
+        self.app._router_history.append({"role": "user", "content": "x"})
+        self.app._on_text_command("New conversation.")
+        self.app._on_voice_change()                         # both are still to come, and starting over wins
+        self.app._lately.append("User: late")
+        self.app._apply_restart()
+        self.assertEqual((self.app._resume_handle, list(self.app._lately), self.app._router_history), (None, [], []))
+        self.assertNotIn("Milo", self.instructions())
+        self.ui.clear_activity_log.assert_called_once()
+
+    def test_a_long_talk_is_cut(self):
+        self.app._lately.extend(f"User: number {n} " + "x" * 2000 for n in range(60))
+        earlier = self.app._earlier()
+        self.assertLessEqual(len(earlier), 6000)
+        self.assertTrue(earlier.splitlines()[-1].startswith("User: number 59 "))
+        self.assertNotIn("number 40 ", earlier)
+
+
 class FailureTests(LiveCase):
     def after(self, error, continued=None, lasted=0.0):
         self.app._resume_handle = continued

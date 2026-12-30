@@ -30,7 +30,7 @@ If you used an earlier version, your settings, keys, memory and history move ove
 | 🛡️ Risky steps wait for you | Messages, code and other risky actions run only after you click |
 
 ### Talking
-- **By voice**, in any language, through Gemini Live. Hexvert keeps the language you speak. If the connection drops, or you change the voice or the microphone, the conversation goes on.
+- **By voice**, in any language, through Gemini Live. Hexvert keeps the language you speak. If the connection drops, or you switch to another unit, voice or microphone, the conversation goes on. Type *"new conversation"* to start over.
 - **By typing**, with files and screenshots, at any time.
 - **Hold to talk:** hold **Ctrl+Space** and the microphone is only open while you do. On Windows this works in every window, elsewhere in Hexvert's own.
 - **A wake phrase**, recognised on your computer: *"Hey Hexvert"*. Until Hexvert hears it, no sound leaves the computer, and after two quiet minutes Hexvert sleeps again.

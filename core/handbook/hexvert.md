@@ -22,7 +22,7 @@ Settings, Camera and wake word. The first time it fetches a speech model of abou
 Esc stops Hexvert at once. "Interrupt by talking" in Settings, Camera and wake word, lets the user just speak; it works best with headphones.
 
 ## The eight units | unit switch quill prism kiln dart tempo anvil loom personality
-Hexvert, Prism, Kiln, Quill, Dart, Tempo, Anvil and Loom. Each has its own eye, voice and way of working; Quill is the one for studying. "Switch to Quill" or Ctrl+Shift+T changes the unit. Hexvert can also switch by itself; that is in Settings, on the page with units, notes and smart home.
+Hexvert, Prism, Kiln, Quill, Dart, Tempo, Anvil and Loom. Each has its own eye, voice and way of working; Quill is the one for studying. "Switch to Quill" or Ctrl+Shift+T changes the unit, and the conversation goes on. To start over on purpose, type "new conversation" or choose it with Ctrl+K. Hexvert can also switch by itself; that is in Settings, on the page with units, notes and smart home.
 
 ## Hand gestures | camera hand control mouse pinch
 "Turn on gestures" starts them, F8 or "turn off gestures" ends them. The camera follows one hand: it moves the pointer, and a pinch clicks and drags. Good light and one hand in view help. The camera is chosen in Settings, Camera and wake word.
