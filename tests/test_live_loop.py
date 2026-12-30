@@ -235,6 +235,18 @@ class FailureTests(LiveCase):
         extras = live_link.Extras()
         self.assertEqual(extras.give_up_one("proactivity is not supported"), "proactive")
 
+    def test_a_used_up_limit_changes_the_model_and_keeps_the_talk(self):
+        self.app._lately.append("User: my cat is called Milo")
+        self.app._live_turn_over = False
+        self.assertEqual(self.after("1011 None. You exceeded your current quota", "h", lasted=90), 0.0)
+        self.assertEqual(self.app._live_model.current, live_link.MODELS[1])
+        self.assertIsNone(self.app._resume_handle)
+        self.assertIn("say your last request again", self.log()[-1])
+        self.assertIn("Milo", str(self.app._build_config().system_instruction))
+        for _ in live_link.MODELS[1:]:
+            wait = self.after("1011 None. You exceeded your current quota")
+        self.assertGreater(wait, 30)
+
     def test_the_key(self):
         self.app._extras.transcript = 0
         with mock.patch("core.ai_router.test_provider_connection", return_value=Obj(ok=True)):

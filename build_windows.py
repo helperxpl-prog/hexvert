@@ -96,6 +96,9 @@ def stage_non_secret_assets(target_dir: Path):
         dst_skills = dist_core / "skills" / "builtin_skills"
         shutil.copytree(src_skills, dst_skills, dirs_exist_ok=True)
 
+    shutil.copytree(ROOT_DIR / "core" / "handbook", dist_core / "handbook", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+
     face_png = ROOT_DIR / "face.png"
     if face_png.exists():
         shutil.copy2(face_png, target_dir / "face.png")

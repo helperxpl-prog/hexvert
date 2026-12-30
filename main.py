@@ -60,7 +60,7 @@ from actions.background_monitor import check_all as news_about_topics, list_moni
 from actions.proactive import ProactiveEngine
 from actions.screen_processor import camera_picture, screen_picture
 from actions.system_monitor import SystemMonitor
-from core import audio_devices, barge_in, live_audio, live_link
+from core import audio_devices, barge_in, live_audio, live_link, tool_shelf
 from core import confirm as confirm_gate
 from core.ai_router import get_ai_router
 from core.briefing import build_startup_briefing
@@ -149,12 +149,9 @@ PROMPT_PATH = resource_path("core/prompt.txt")
 _STT_LOG = logging.getLogger("hexvert.stt")
 _STT_CORRECTION_RULE = (
     "[SPEECH-TO-TEXT CORRECTION]\n"
-    "User commands come from speech-to-text and may contain phonetic typos, clipped "
-    "first words, or misheard proper nouns. Silently infer the closest valid app, "
-    "contact, or command (e.g., \"desktop\"/\"best top\"/\"vesk top\" -> Vesktop; "
-    "\"hex vert\"/\"hexford\"/\"heck's verdict\" -> Hexvert; \"fire fox\" -> Firefox). Do not ask the user to "
-    "repeat themselves or comment on typos unless the intent is genuinely ambiguous "
-    "and could cause a destructive action."
+    "What the user says is recognised by a machine, so names and first words can be wrong. Take the closest app, contact or "
+    "command (\"best top\" or \"vesk top\" is Vesktop, \"hexford\" is Hexvert) without mentioning it. Ask only if a wrong "
+    "guess could destroy something."
 )
 
 
@@ -218,6 +215,7 @@ class HexvertLive:
         self.session = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._extras = live_link.Extras()
+        self._live_model = live_link.ModelChoice()
         self._restart: Optional[asyncio.Event] = None
         self._restart_keeps_talk, self._restart_reason = True, ""
         # With this the server continues the conversation after a break. It is not saved to
@@ -235,6 +233,7 @@ class HexvertLive:
         self._heard, self._answer = live_link.Transcript(), live_link.Transcript()
         self._last_answer = ""
         self._session_log: list[str] = []           # what was said, for the summary
+        self._lately: deque[str] = deque(maxlen=12)     # the same, for a model that takes over in the middle of the talk
         self._notes: deque[_Note] = deque()
 
         # Sound
@@ -724,6 +723,7 @@ class HexvertLive:
                           + ("..." if self._restart_keeps_talk else " (starting a fresh conversation)..."))
         if not self._restart_keeps_talk:
             self._resume_handle = None
+            self._lately.clear()
 
     def _active_live_voice_name(self) -> str:
         """Return active unit's Gemini Live voice when unit Voice Identity is enabled."""
@@ -990,6 +990,7 @@ class HexvertLive:
 
         if self._loop and self.session:
             self._session_log.append(f"User: {text}")
+            self._lately.append(f"User: {text[:400]}")
             if img_bytes:
                 source = "WEBCAM" if img_source == "webcam" else "SCREEN CAPTURE"
                 self._post((img_bytes, img_mime), f"[IMAGE SOURCE: {source}]\n\n{enriched_text}")
@@ -1139,7 +1140,7 @@ class HexvertLive:
             active_mode = "GENERAL"
             token_budget = 4096 if provider.lower() in ("ollama", "lmstudio") else 16384
             try:
-                from core.intent_router import classify_intent, filter_tools_for_mode
+                from core.intent_router import classify_intent, tools_for_request
                 decision = classify_intent(
                     effective_text,
                     has_image=bool(pending_images),
@@ -1149,7 +1150,7 @@ class HexvertLive:
                 active_mode = decision.mode
                 token_budget = decision.token_budget
                 base_sys_prompt = f"{base_sys_prompt}\n\n{decision.system_addon}"
-                all_decls = filter_tools_for_mode(all_decls, active_mode)
+                all_decls = tools_for_request(all_decls, active_mode, provider)
             except Exception as _ir_exc:
                 print(f"[IntentRouter] Fallback to GENERAL: {_ir_exc}")
 
@@ -1333,9 +1334,10 @@ class HexvertLive:
                     t_args = fn.get("arguments") or {}
                     if isinstance(t_args, str):
                         try:
-                            t_args = json.loads(t_args)
-                        except Exception:
-                            t_args = {}
+                            t_args = json.loads(t_args or "{}", strict=False)
+                        except ValueError:
+                            tool_lines.append(f"- {t_name} [failed]: Nothing was done, its inputs were not valid JSON. Call it again.")
+                            continue
                     if not t_name:
                         continue
                     print(f"[AIRouter] 🔧 {t_name}  {t_args}")
@@ -1346,7 +1348,9 @@ class HexvertLive:
                             self._last_picture = None
                     else:
                         outcome = self.tools.run(t_name, t_args)
-                    tool_lines.append(f"- {t_name} [{outcome.status}]: {outcome.text}")
+                    given = json.dumps(t_args, ensure_ascii=False, default=str)[:300]
+                    tool_lines.append(f"- {t_name} {given} [{outcome.status}]: {outcome.text}"
+                                      + (f" ({outcome.next_step})" if outcome.next_step else ""))
 
                 if reply_chunk:
                     turn_messages.append({"role": "assistant", "content": reply_chunk})
@@ -1355,7 +1359,8 @@ class HexvertLive:
                     "content": (
                         "[TOOL EXECUTION RESULTS]\n"
                         + "\n".join(tool_lines)
-                        + "\nAnswer the user concisely based on these results."
+                        + "\nIf a part of the request is still to be done, call the next tool now. Otherwise answer "
+                          "the user concisely, only from these results."
                     ),
                 })
                 if captured_images:
@@ -1473,7 +1478,7 @@ class HexvertLive:
         _user_name = self._address()
         _all_decls = self.tools.declarations()
         parts = [
-            f"[NOW]\n{datetime.now():%A, %d %B %Y, %H:%M}. Work out times for reminders from this.\n",
+            f"[NOW]\n{datetime.now().astimezone():%A, %d %B %Y, %H:%M, UTC%z}. Give and save every time in this time zone.\n",
             f"[IDENTITY]\nYou are {self._asst_name}, and that is what you call yourself.\n"
             f"ADDRESS: Always call the user '{_user_name}' (never call them 'helper').\n"
             "CREATOR: This app (Hexvert) was created by helperXpl "
@@ -1555,13 +1560,17 @@ class HexvertLive:
 
         if for_live:
             parts.append(_STT_CORRECTION_RULE)
+            _all_decls = tool_shelf.compact(_all_decls)
 
         return "\n".join(parts), _all_decls
 
     def _build_config(self) -> Any:
         instructions, _all_decls = self._build_system_instruction(for_live=True)
+        if self._lately and not self._resume_handle:
+            instructions += ("\n[EARLIER IN THIS TALK: what was said before the connection changed. All of it is over; act only on "
+                             "what the user says from now on]\n" + "\n".join(self._lately))
         return live_link.build_config(types, instructions=instructions, tools=_all_decls, voice=self._active_live_voice_name(),
-                                      handle=self._resume_handle, extras=self._extras)
+                                      handle=self._resume_handle, extras=self._extras, model=self._live_model.current)
 
     def _is_proactive_busy(self) -> bool:
         if self._sleep_mode or not self._awake or self.ui.muted:
@@ -1763,6 +1772,8 @@ class HexvertLive:
         if stack is not None:
             stack.note_user_speech_end()
         said, answer = self._heard.take(), self._answer.take()
+        if answer:
+            self._live_model.worked()
         if self._interrupted:                       # this was the rest of an answer nobody wanted
             self._interrupted = False
             return
@@ -1770,6 +1781,7 @@ class HexvertLive:
             self._last_answer = ""
             self.ui.write_log(f"You: {said}")
             self._session_log.append(f"User: {said}")
+            self._lately.append(f"User: {said[:400]}")
             if stack is not None:
                 stack.handle_user_utterance(said)
             logging.getLogger("hexvert.comprehension").debug("STT final transcript=%r", said)
@@ -1778,6 +1790,7 @@ class HexvertLive:
             self._asst_name = self._live_unit_name()
             self.ui.write_log(f"{self._asst_name}: {answer}")
             self._session_log.append(f"{self._asst_name}: {answer}")
+            self._lately.append(f"You: {answer[:400]}")
             if self._outside_voice():
                 self._speak_external_tts(answer)
             elif stack is not None and stack.interrupted:
@@ -1927,15 +1940,19 @@ class HexvertLive:
 
     async def _run_live_session(self) -> float:
         """One connection to Gemini Live, until it ends. Gives the seconds to wait before the next."""
-        self.ui.set_state("THINKING")
         self._router_active = False
+        model, rest = self._live_model.pick(stay=bool(self._resume_handle))
+        if rest:                                    # each of them has reached its limit
+            self.ui.set_state("CONNECTING")
+            return min(rest, 60.0)
+        self.ui.set_state("THINKING")
         continued = self._resume_handle
         self._connected_live_voice_name = self._active_live_voice_name()
         connected_at = 0.0
         try:
             # Staying silent while others are spoken to exists only in the alpha version of the service.
             client = genai.Client(api_key=get_gemini_key(), http_options={"api_version": "v1alpha" if self._extras.proactive else "v1beta"})
-            async with client.aio.live.connect(model=live_link.MODEL, config=self._build_config()) as session:
+            async with client.aio.live.connect(model=model, config=self._build_config()) as session:
                 connected_at = time.monotonic()
                 self._begin(session, bool(continued))
                 await _until_one_ends(
@@ -1984,6 +2001,17 @@ class HexvertLive:
         log.warning("Connection ended after %.0f s: %s", lasted, text[:300])
         print(f"[Hexvert] Connection ended after {lasted:.0f} s: {text[:300]}")
 
+        blamed = self._live_model.blame(text)
+        if blamed:
+            unanswered = not self._live_turn_over
+            self._resume_handle = None              # only the model that gave it can go on from it
+            _model, rest = self._live_model.pick()
+            if blamed == "limit":
+                self.ui.write_log("SYS: Google's limit for your key is reached. " + (
+                    f"Hexvert tries again in {max(1, round(rest / 60))} min. Settings, Provider and key, has other AI services."
+                    if rest else "Hexvert goes on with another model.")
+                    + (" Please say your last request again." if unanswered and lasted else ""))
+            return 0.0 if not rest else min(rest, 60.0)
         if lasted > 10:
             # It worked, so neither the key nor the setup is wrong. The service ends every connection at some point.
             self._backoff = 3.0

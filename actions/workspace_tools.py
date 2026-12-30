@@ -234,20 +234,17 @@ def handle_type_into_active_app(parameters: dict, player=None, speak=None) -> st
 TOOLS = [
     {
         "name": "create_docx",
-        "description": (
-            "Create a cleanly formatted Word document (.docx) with headings, paragraphs, "
-            "bullets, callouts, styled tables, and images. Non-destructive (auto-backups & lock guard)."
-        ),
+        "description": "Makes a Word document. Write the full text yourself, in sections.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "path": {"type": "STRING", "description": "Output filename or full path (relative names go cleanly into Hexvert workspace)."},
-                "title": {"type": "STRING", "description": "Document title."},
-                "subtitle": {"type": "STRING", "description": "Optional subtitle/date line."},
-                "sections": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "List of section objects: {heading, level, paragraphs, bullets, callout, table, image_path}."},
-                "tables": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Optional top-level tables [{headers, rows}]."},
-                "images": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Optional image paths to embed."},
-                "open_after": {"type": "BOOLEAN", "description": "Open the created file immediately in the OS default app."},
+                "path": {"type": "STRING", "description": "File name, or a full path"},
+                "title": {"type": "STRING", "description": "Title"},
+                "subtitle": {"type": "STRING", "description": "Line under the title"},
+                "sections": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "[{heading, paragraphs: [..], bullets: [..], table: {headers, rows}, callout, image_path}]"},
+                "tables": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "[{headers, rows}] at the end"},
+                "images": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Paths of pictures"},
+                "open_after": {"type": "BOOLEAN", "description": "Open it when done"},
             },
             "required": ["title", "sections"],
         },
@@ -307,19 +304,16 @@ TOOLS = [
     },
     {
         "name": "create_xlsx",
-        "description": (
-            "Create multi-sheet Excel spreadsheets (.xlsx) or .csv with real Excel formulas "
-            "(=SUM, =AVERAGE, =IF, etc.), styled headers, auto-sized columns, and charts."
-        ),
+        "description": "Makes an Excel file, or a CSV if the path ends in .csv, with working formulas and charts.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "path": {"type": "STRING", "description": "Output .xlsx or .csv path/filename."},
-                "sheets": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Sheet definitions [{name, headers, rows, formulas, number_formats}]."},
-                "headers": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Headers if creating single Sheet1."},
-                "rows": {"type": "ARRAY", "items": {"type": "ARRAY", "items": {"type": "STRING"}}, "description": "Row data (use strings starting with '=' for live formulas)."},
-                "charts": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Optional charts [{sheet, type, title, min_col, max_col, min_row, max_row, anchor}]."},
-                "open_after": {"type": "BOOLEAN", "description": "Open workbook immediately in Excel/Calc."},
+                "path": {"type": "STRING", "description": "File name, or a full path"},
+                "sheets": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Only for several sheets: [{name, headers, rows, formulas: {cell: formula}}]"},
+                "headers": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Column names"},
+                "rows": {"type": "ARRAY", "items": {"type": "ARRAY", "items": {"type": "STRING"}}, "description": "The rows; a text that starts with = is a formula, such as =SUM(B2:B4)"},
+                "charts": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "[{type: bar|line|pie, title, min_col, max_col}]"},
+                "open_after": {"type": "BOOLEAN", "description": "Open it when done"},
             },
             "required": [],
         },
@@ -361,23 +355,22 @@ TOOLS = [
     {
         "name": "read_document",
         "description": (
-            "Read PDF, DOCX, PPTX, XLSX, CSV, Markdown, or code files; read all files in a `folder` "
-            "for multi-file synthesis; scaffold multi-file code/Markdown projects (`folder` + `project_files`); "
-            "or merge/split PDFs (`pdf_action`: merge|split)."
+            "Reads a PDF, Word, PowerPoint, Excel, CSV or text file so that you can answer about it, or all files of "
+            "a folder. Also merges and splits PDFs."
         ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "path": {"type": "STRING", "description": "Single file path to read (optional if active Office file or folder is given)."},
-                "folder": {"type": "STRING", "description": "Folder path for multi-file synthesis or project scaffolding."},
-                "pattern": {"type": "STRING", "description": "Optional glob pattern when reading a folder (e.g. '*.pdf')."},
-                "project_files": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Optional [{path, content}] files to scaffold inside `folder`."},
-                "pdf_action": {"type": "STRING", "description": "Optional PDF operation: merge | split."},
-                "input_paths": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Input PDF paths for merge."},
-                "output_path": {"type": "STRING", "description": "Output PDF path for merge/split."},
-                "start_page": {"type": "INTEGER", "description": "1-based start page for PDF split."},
-                "end_page": {"type": "INTEGER", "description": "1-based end page for PDF split."},
-                "max_chars": {"type": "INTEGER", "description": "Max characters to extract."},
+                "path": {"type": "STRING", "description": "The file"},
+                "folder": {"type": "STRING", "description": "The folder, to read all its files"},
+                "pattern": {"type": "STRING", "description": "Only these files of the folder, such as *.pdf"},
+                "project_files": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "[{path, content}]: files to write into folder instead"},
+                "pdf_action": {"type": "STRING", "description": "merge or split"},
+                "input_paths": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "For merge: the PDFs in order"},
+                "output_path": {"type": "STRING", "description": "For merge and split"},
+                "start_page": {"type": "INTEGER", "description": "For split, from 1"},
+                "end_page": {"type": "INTEGER", "description": "For split"},
+                "max_chars": {"type": "INTEGER", "description": "How much to read"},
             },
             "required": [],
         },
@@ -403,12 +396,12 @@ TOOLS = [
     },
     {
         "name": "open_in_default_app",
-        "description": "Open a file in the OS default application (xdg-open/startfile/open) or reveal it in Dolphin/Explorer/Finder.",
+        "description": "Opens a file or folder of this computer with its usual program, or shows where it is.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "path": {"type": "STRING", "description": "File or folder path."},
-                "reveal_only": {"type": "BOOLEAN", "description": "If true, reveal in file manager instead of launching file."},
+                "path": {"type": "STRING", "description": "The file or folder"},
+                "reveal_only": {"type": "BOOLEAN", "description": "True to only show it in the file manager"},
             },
             "required": ["path"],
         },
@@ -417,19 +410,16 @@ TOOLS = [
     {
         "name": "type_into_active_app",
         "description": (
-            "Whenever the user asks to type text or code directly into the active/focused window "
-            "(editor, Notepad, VS Code, terminal, Google Docs, Notion, Gmail, Discord), type it "
-            "character-by-character using LiveTyper (never clipboard-paste, never refuse) with "
-            "double-Esc Kill Switch active."
+            "Types text or code into the program in front, letter by letter: an editor, a document, a mail, a form."
         ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "text": {"type": "STRING", "description": "Content to type cleanly character-by-character into the focused app."},
-                "target_app": {"type": "STRING", "description": "Optional window/app title hint to focus before typing."},
-                "allow_execute": {"type": "BOOLEAN", "description": "Default false (strict no-auto-execute: strips trailing CR/LF and never presses final Enter). Only set true if the user explicitly asked to run/execute/press Enter."},
-                "press_enter": {"type": "BOOLEAN", "description": "Press Enter after typing (only honored when allow_execute is true)."},
-                "code_safe_indent": {"type": "BOOLEAN", "description": "Trim duplicate leading indentation when typing multi-line code into auto-indenting IDEs (VS Code, PyCharm, Antigravity)."},
+                "text": {"type": "STRING", "description": "What to type"},
+                "target_app": {"type": "STRING", "description": "Program to bring to the front first"},
+                "allow_execute": {"type": "BOOLEAN", "description": "True only if the user asked to run it, send it or press Enter"},
+                "press_enter": {"type": "BOOLEAN", "description": "Enter afterwards; needs allow_execute"},
+                "code_safe_indent": {"type": "BOOLEAN", "description": "True for code in an editor that indents by itself"},
             },
             "required": ["text"],
         },

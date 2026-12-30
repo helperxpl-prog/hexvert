@@ -11,33 +11,28 @@ from core.tool_host import ToolError, worked
 PLUGIN = {
     "name": "browser_tab_control",
     "description": (
-        "Focuses the already-open web browser across Linux and Windows and switches tabs reliably: "
-        "jump to tab 1-9 (including 'first' or 'last'), cycle next/previous tab, find an open tab "
-        "by title keyword (e.g., 'youtube', 'github', 'discord'), open/close/reopen tabs, "
-        "navigate to a URL/search, refresh, go back/forward, or type text."
-    ),
+            "The tabs that are open in the user's browser window: jump to one, close or reopen it, go back, reload."
+        ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
                 "description": (
-                    "Action to perform: 'tab_number' (jump to specific tab 1-9, 'first', or 'last'), "
-                    "'find_tab' (switch to an open tab matching 'value'), 'next_tab', 'prev_tab', "
-                    "'new_tab', 'close_tab', 'reopen_tab', 'navigate', 'type_text', 'refresh', 'back', 'forward'."
-                ),
+            "tab_number, find_tab, next_tab, prev_tab, new_tab, close_tab, reopen_tab, navigate, type_text, refresh, "
+            "back or forward"
+        ),
             },
             "value": {
                 "type": "STRING",
                 "description": (
-                    "Tab position ('1'-'9', 'first', 'last') for 'tab_number'; "
-                    "keyword in tab title (e.g. 'youtube') for 'find_tab'; "
-                    "URL/search query for 'navigate'/'new_tab'; or text for 'type_text'."
-                ),
+            "1 to 9, first or last for tab_number; a word of its title for find_tab; the address or search for "
+            "navigate and new_tab; the text for type_text"
+        ),
             },
             "press_enter": {
                 "type": "BOOLEAN",
-                "description": "Hit Enter after typing or navigating (default True).",
+                "description": "Enter afterwards, true if left out",
             },
         },
         "required": ["action"],

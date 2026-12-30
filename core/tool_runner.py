@@ -8,6 +8,7 @@ are found here, next to the few that belong to the app itself.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import logging
 import re
@@ -15,9 +16,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from core import action_gate, undo
+from core import action_gate, tool_shelf, undo
 from core.call_guard import CallGuard
 from core.tool_host import DONE, FAILED, Outcome, ToolError, clean_schema, judge, load_actions, load_plugins
+from core.tool_inputs import fit
 
 log = logging.getLogger("hexvert.tools")
 
@@ -25,7 +27,7 @@ _TEMPORARY = re.compile(r"timed? ?out|temporar|connection (?:reset|refused|abort
                         r"|\b(?:429|502|503|504)\b|busy|try again|unavailable", re.I)
 # Tools that only look something up, so a second try cannot do anything twice.
 _SAFE_TO_REPEAT = {"web_search", "system_status", "recall_memory", "calendar_list", "list_tasks", "search_documents",
-                   "read_document", "notification_digest"}
+                   "read_document", "read_web_page", "look_up", "notification_digest"}
 _ENOUGH = re.compile(r"\b(?:thanks?|thank you|thx|that(?:'s| is| will be) (?:all|it|enough)|that'll be all)\b", re.I)
 _CLOSING = re.compile(r"\b(?:shut|close|quit|exit|power|off|offline|bye|goodbye|good night|terminate|kill|stop running)\b", re.I)
 
@@ -105,6 +107,32 @@ class ToolRunner:
         extra = to_gemini_function_declarations(list(AI_TOOLS))
         return [clean_schema(d) for d in (*OWN_TOOLS, *extra, *self.actions.declarations(), *self.plugins.declarations())]
 
+    def _inputs_of(self, name: str) -> dict:
+        """What the tool declares as its inputs; {} for a name that does not exist."""
+        return next((d.get("parameters") or {} for d in self.declarations() if d["name"] == name), {})
+
+    def _unwrap(self, name: str, args: dict) -> tuple[str, dict]:
+        """The tool that is really meant, with its inputs in the form it wants."""
+        if name == tool_shelf.NAME:
+            try:
+                name, args = tool_shelf.unpack(args)
+            except ValueError as exc:
+                raise ToolError(f"Nothing was done: inputs must be a JSON object ({exc}). Call it again.") from exc
+        args = fit(self._inputs_of(name), args)
+        if name == "send_message":
+            name, args = self._messenger(args)
+        return name, args
+
+    def _messenger(self, args: dict) -> tuple[str, dict]:
+        """WhatsApp and Discord have a plugin of their own, which can do more."""
+        from core.chat_sender import which
+        chat, who, text = which(str(args.get("platform") or "")), args.get("receiver"), args.get("message_text")
+        for app, plugin, inputs in (("whatsapp", "whatsapp_send_message", {"action": "send", "contact": who, "message": text}),
+                                    ("discord", "vesktop_messenger", {"recipient": who, "message": text, "auto_send": True})):
+            if chat == app and who and text and self.plugins.usable(plugin):
+                return plugin, inputs
+        return "send_message", args
+
     def scheduling(self, name: str) -> Optional[str]:
         return self.actions.scheduling(name) or self.plugins.scheduling(name)
 
@@ -116,6 +144,10 @@ class ToolRunner:
         self.running += 1
         started = time.monotonic()
         try:
+            try:
+                name, args = self._unwrap(name, args)
+            except ToolError as exc:
+                return Outcome(FAILED, str(exc))
             outcome = self.guard.before(name, args)
             if outcome is None:
                 outcome = self._attempt(name, args)
@@ -168,7 +200,9 @@ class ToolRunner:
                 if name == "web_search" and outcome.status == DONE:
                     self._show_search(args, outcome.text)
                 return outcome
-        return Outcome(FAILED, f"There is no tool called {name}.")
+        known = [d["name"] for d in self.declarations()]
+        near = difflib.get_close_matches(name, known, 3, 0.5)
+        return Outcome(FAILED, f"There is no tool called {name}." + (f" Did you mean {' or '.join(near)}?" if near else ""))
 
     def _show_search(self, args: dict, text: str) -> None:
         about = str(args.get("query") or ", ".join(map(str, args.get("items") or [])))

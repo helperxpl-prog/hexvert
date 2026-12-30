@@ -55,6 +55,11 @@ If you used an earlier version, your settings, keys, memory and history move ove
 
 You can take back many of these with *"undo that"*: files that were moved, renamed, created or written, and changed settings.
 
+### Knowing its way around
+- **A built-in handbook:** Hexvert's own settings, shortcuts of common programs, fixes for common computer problems and terminal commands, all without the internet. Your own `.md` files in `~/.config/hexvert/handbook/` (Linux) are read too.
+- **Several steps in one request:** if a step fails, Hexvert tries another way and says what did not work.
+- **Free keys last longer:** when Google's limit for one voice model is reached, Hexvert goes on with the next one.
+
 ### Knowing you
 - **Memory:** what you tell Hexvert about yourself stays on your computer. The memory page in Settings shows every fact and deletes any of them.
 - **Watching for you:** headlines about topics you name, and warnings when the computer runs hot or full.

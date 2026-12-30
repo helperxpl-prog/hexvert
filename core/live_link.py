@@ -9,11 +9,16 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from typing import Any, Optional
 
 log = logging.getLogger("hexvert.live")
 
-MODEL = "models/gemini-3.1-flash-live-preview"
+# The best first. The free limits count for each model alone, so when one is used up the next can go on.
+MODELS = ("models/gemini-4-live", "models/gemini-3.1-flash-live-preview", "models/gemini-live-1")
+_OLDER = ("gemini-2", "gemini-3")               # these think by a budget and always wait for a tool
+_USED_UP = ("exceeded your current quota", "resource_exhausted", "429")
+_NO_SUCH_MODEL = ("is not found", "not_found", "not supported for bidigeneratecontent")
 
 LANGUAGES = ["en-IN", "en-US"]
 # Names and commands that speech recognition gets wrong when it has never heard of them.
@@ -60,13 +65,55 @@ class Extras:
         return guilty
 
 
+class ModelChoice:
+    """Which model talks now. One that cannot is left alone for a while."""
+
+    MINUTE, HOUR = 65.0, 3600.0
+
+    def __init__(self) -> None:
+        self._rests: dict[str, float] = {}
+        self._minutes_used: dict[str, int] = {}
+        self.current = MODELS[0]
+
+    def pick(self, stay: bool = False) -> tuple[str, float]:
+        """The model for the next connection, and the seconds to wait before it can be used.
+        With `stay` it is the same as before: only that one can continue its conversation."""
+        now = time.monotonic()
+        if stay:
+            return self.current, max(0.0, self._rests.get(self.current, 0.0) - now)
+        from memory.config_manager import get_thinking_enabled
+        thinks = get_thinking_enabled()             # then an older one is the better choice
+        self.current = min(MODELS, key=lambda m: (max(0.0, self._rests.get(m, 0.0) - now), thinks and not _is_older(m), MODELS.index(m)))
+        return self.current, max(0.0, self._rests.get(self.current, 0.0) - now)
+
+    def worked(self) -> None:
+        self._minutes_used.pop(self.current, None)
+
+    def blame(self, error: str) -> str:
+        """"limit" or "missing" when the error is about the model itself, and it rests then; else ""."""
+        low = error.lower()
+        if any(words in low for words in _USED_UP):
+            # The limit of a minute is over in a minute. When it is there again at once, it is the one of the day.
+            times = self._minutes_used[self.current] = self._minutes_used.get(self.current, 0) + 1
+            self._rests[self.current] = time.monotonic() + (self.MINUTE if times < 3 else self.HOUR)
+            return "limit"
+        if "model" in low and any(words in low for words in _NO_SUCH_MODEL):
+            self._rests[self.current] = time.monotonic() + 24 * self.HOUR
+            return "missing"
+        return ""
+
+
+def _is_older(model: str) -> bool:
+    return model.removeprefix("models/").startswith(_OLDER)
+
+
 def _transcript_fields(types: Any, level: int) -> dict:
     known = types.AudioTranscriptionConfig.model_fields         # an older package has fewer of them
     wanted = {"language_codes": LANGUAGES, "custom_vocabulary": VOCABULARY, "mode": "SMART"}
     return {name: value for name, value in list(wanted.items())[:(0, 1, 3)[level]] if name in known}
 
 
-def _tuning_fields() -> dict:
+def _tuning_fields(model: str) -> dict:
     from memory.config_manager import get_media_resolution, get_thinking_enabled, get_turn_tuning
     fields: dict[str, Any] = {}
     turn = get_turn_tuning()
@@ -81,16 +128,28 @@ def _tuning_fields() -> dict:
     if size != "default":               # pictures stay in the conversation, so their size counts for every later turn
         fields["media_resolution"] = f"MEDIA_RESOLUTION_{size.upper()}"
     if get_thinking_enabled():
-        fields["thinking_config"] = {"thinking_budget": -1}
+        # Told to think, the newer ones announced what they would do and then called no tool
+        if _is_older(model):
+            fields["thinking_config"] = {"thinking_budget": -1}
     return fields
 
 
-def build_config(types: Any, *, instructions: str, tools: list, voice: str, handle: Optional[str], extras: Extras) -> Any:
+def _tools_for(model: str, tools: list) -> list:
+    """The newer models go on talking while a tool runs, and would report things that have not happened.
+    So they are told to wait, except where a plugin wants it otherwise."""
+    if _is_older(model):
+        return tools
+    return [{**t, "behavior": t.get("behavior") or "BLOCKING"} for t in tools]
+
+
+def build_config(types: Any, *, instructions: str, tools: list, voice: str, handle: Optional[str], extras: Extras,
+                 model: str = MODELS[0]) -> Any:
     """Everything for one connection. With the `handle` of an earlier one, that conversation goes on."""
     from memory.config_manager import get_proactive_audio_enabled
+    tuning = _tuning_fields(model) if extras.tuning else {}
     fields: dict[str, Any] = {
         "system_instruction": instructions,
-        "tools": [{"function_declarations": tools}],
+        "tools": [{"function_declarations": _tools_for(model, tools)}],
         "response_modalities": ["AUDIO"],
         "speech_config": {"voice_config": {"prebuilt_voice_config": {"voice_name": voice}}},
         "input_audio_transcription": _transcript_fields(types, extras.transcript),
@@ -100,8 +159,7 @@ def build_config(types: Any, *, instructions: str, tools: list, voice: str, hand
     }
     if extras.proactive and get_proactive_audio_enabled():
         fields["proactivity"] = {"proactive_audio": True}
-    if extras.tuning:
-        fields.update(_tuning_fields())
+    fields.update(tuning)
     return types.LiveConnectConfig(**fields)
 
 

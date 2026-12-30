@@ -116,64 +116,57 @@ def terminal_agent(
 TOOL = {
     "name": "terminal_agent",
     "description": (
-        "Cross-platform Smart Terminal, Environment Diagnostic & Live-Typing Agent. "
-        "Collects real OS/distro/display/shell/package-manager context, runs SAFE Tier-1 "
-        "read-only diagnostic commands in background to capture stdout/stderr/exit_code, "
-        "and types fixes character-by-character into the native OS terminal (konsole/Linux, "
-        "wt.exe/PowerShell/Windows, Terminal.app/iTerm2/macOS) with ZERO clipboard pollution "
-        "and instant double-Esc/HUD abort support. Tier 3 privileged commands never auto-press Enter."
-    ),
+            "Finds out what is wrong with the computer or a program, and types commands into a terminal. It runs "
+            "harmless checks itself and gives you their output; a command that changes something is typed, and the "
+            "user presses Enter."
+        ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": (
-                    "Operation: diagnose_and_fix (default for errors/fixes), diagnose_only "
-                    "(read-only inspection + fingerprint), type_command (live-type explicit command), "
-                    "send_ctrl_c, abort, or status. Only the user can press Enter on a waiting command."
-                ),
+                "description": "diagnose_and_fix (default), diagnose_only, type_command, send_ctrl_c, abort or status",
             },
             "goal": {
                 "type": "STRING",
-                "description": "Problem description, task goal, or error message to troubleshoot.",
+                "description": "The problem or the aim in words",
             },
             "error_text": {
                 "type": "STRING",
-                "description": "Exact terminal traceback, stderr, or error text if provided.",
+                "description": "The exact error, if there is one",
             },
             "command": {
                 "type": "STRING",
-                "description": "Explicit shell command to classify and type character-by-character (for action=type_command).",
+                "description": "For type_command: the command",
             },
             "explanation": {
                 "type": "STRING",
-                "description": "Concise 1-line plain-English explanation of why the command is run.",
+                "description": "What the command does, in one line for the user",
             },
             "rollback_note": {
                 "type": "STRING",
-                "description": "How to revert changes if the command modifies state or is privileged.",
+                "description": "How to take it back",
             },
             "diagnostic_commands": {
                 "type": "ARRAY",
                 "items": {"type": "STRING"},
-                "description": "Optional list of safe read-only Tier 1 inspection commands to run first.",
+                "description": "Harmless commands to run first, such as ip addr",
             },
             "verify_command": {
                 "type": "STRING",
-                "description": "Optional read-only command to verify success after execution.",
+                "description": "Harmless command that shows it worked",
             },
             "cwd": {
                 "type": "STRING",
-                "description": "Optional working directory path.",
+                "description": "Folder to work in",
             },
             "session_mode": {
                 "type": "STRING",
-                "description": "auto (focus existing terminal or launch one), existing, or dedicated (open new Hexvert terminal).",
+                "description": "auto, existing or dedicated (a new window)",
             },
             "preferred_terminal": {
                 "type": "STRING",
-                "description": "Optional terminal binary override (konsole, kitty, wt, powershell, Terminal, etc.).",
+                "description": "Only if the user names one",
             },
         },
         "required": [],

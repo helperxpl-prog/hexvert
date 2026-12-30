@@ -8,19 +8,15 @@ import threading
 PLUGIN = {
     "name": "sleep_mode",
     "description": (
-        "Put Hexvert into low-power standby mode. "
-        "Trigger ONLY when the user explicitly asks the assistant Hexvert itself to enter standby or go to sleep "
-        "(e.g. 'Hexvert standby', 'enter standby mode', 'go on standby', 'put Hexvert on standby', 'stand by', 'Hexvert go to sleep', 'sleep mode'). "
-        "CRITICAL RESPONSE INSTRUCTION: When calling this tool or responding to entering standby mode, say ONLY 'standby mode active' and absolutely nothing else. "
-        "Do NOT call this when the user asks to pause music, media, or video playback (use media_control for that). "
-        "Do NOT call this for shutting down or exiting the application (use shutdown_app for that)."
-    ),
+            "Puts Hexvert itself on standby when the user tells it to stand by or go to sleep. Then say only: standby "
+            "mode active. Not for pausing music, and not for quitting."
+        ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "reason": {
                 "type": "STRING",
-                "description": "Optional reason for entering standby, e.g. 'user request'.",
+                "description": "Optional",
             },
         },
         "required": [],

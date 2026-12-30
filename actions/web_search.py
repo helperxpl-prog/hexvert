@@ -7,11 +7,15 @@ everything else asks Gemini first, and each stands in for the other.
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
+import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from typing import Callable
+from urllib.parse import urljoin, urlsplit
 
 from core.tool_host import ToolError
 
@@ -61,6 +65,134 @@ def web_results(query: str, count: int = 6) -> list[dict]:
     return _duckduckgo("text", query, count)
 
 
+# ── Pages ────────────────────────────────────────────────────────────────────
+
+PAGE_BYTES = 3_000_000
+PAGE_CHARS = 8_000              # for the model; the free limits count every character
+_BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36"
+
+
+class _PageText(HTMLParser):
+    """The words of a page, without menus, scripts and styles."""
+
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "aside", "form", "template", "iframe", "button", "select"}
+    BREAK = {"p", "br", "li", "tr", "div", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "dt", "dd"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pieces: list[str] = []
+        self.title = ""
+        self._skipping: list[str] = []
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs) -> None:
+        if tag in self.SKIP:
+            self._skipping.append(tag)
+        self._in_title = tag == "title"
+        if tag in self.BREAK:
+            self.pieces.append("\n")
+        elif tag in ("td", "th"):
+            self.pieces.append(" | ")
+
+    def handle_endtag(self, tag) -> None:
+        if tag in self._skipping:               # whatever was left open inside it ends too
+            while self._skipping.pop() != tag:
+                pass
+        self._in_title = False
+        if tag in self.BREAK:
+            self.pieces.append("\n")
+
+    def handle_data(self, data) -> None:
+        if self._in_title and not self.title:
+            self.title = " ".join(data.split())
+        elif not self._skipping:
+            self.pieces.append(data)
+
+    @property
+    def text(self) -> str:
+        lines = (" ".join(line.split()) for line in "".join(self.pieces).split("\n"))
+        return "\n".join(line for line in lines if len(line) > 2)
+
+
+def _is_public(url: str) -> bool:
+    """Only pages of the internet: an address inside the user's own network is not for the model to read."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    try:
+        found = socket.getaddrinfo(parts.hostname, None)
+    except (OSError, UnicodeError):
+        return False
+    return bool(found) and all(ipaddress.ip_address(entry[4][0].split("%")[0]).is_global for entry in found)
+
+
+def page_text(url: str, limit: int = PAGE_CHARS, timeout: float = 10) -> str:
+    """Title and text of a web page. ToolError when it cannot be read."""
+    import requests
+    url = url if "://" in url else f"https://{url}"
+    until = time.monotonic() + timeout
+    try:
+        for _step in range(6):
+            if not _is_public(url):
+                raise ToolError(f"{url} is not a page on the internet that can be reached.")
+            answer = requests.get(url, headers={"User-Agent": _BROWSER, "Accept-Language": "en;q=0.9,*;q=0.5"}, timeout=timeout,
+                                  stream=True, allow_redirects=False)
+            if not answer.is_redirect:
+                break
+            url = urljoin(url, answer.headers["Location"])
+            answer.close()
+        with answer:
+            answer.raise_for_status()
+            kind = answer.headers.get("Content-Type", "").lower()
+            if not re.search(r"html|text/|json|xml", kind):
+                raise ToolError(f"That address is a file ({kind or 'unknown'}), not a page.")
+            raw = bytearray()
+            for piece in answer.iter_content(65_536):
+                raw += piece
+                if len(raw) > PAGE_BYTES or time.monotonic() > until:
+                    break
+    except requests.RequestException as exc:
+        code = getattr(exc.response, "status_code", None)
+        why = f"it answered with {code}" if code else type(exc).__name__
+        raise ToolError(f"The page could not be read: {why}. browser_control can open it for the user.") from exc
+    charset = re.search(rb"charset=[\"']?([\w-]+)", bytes(raw[:3000])) if "charset" not in kind else None
+    encoding = charset[1].decode("ascii") if charset else answer.encoding or "utf-8"
+    try:
+        text = raw.decode(encoding, "replace")
+    except LookupError:
+        text = raw.decode("utf-8", "replace")
+    if "html" not in kind:
+        return text[:limit]
+    page = _PageText()
+    page.feed(text)
+    if len(page.text) < 80:
+        raise ToolError("The page shows its text only in a browser. browser_control can open and read it.")
+    body = page.text
+    return f"{page.title}\n{body[:limit]}" + ("\n[the page goes on]" if len(body) > limit else "")
+
+
+def _with_pages(results: list[dict], count: int) -> str:
+    """The results, and what the first of them say: a list of links alone answers little."""
+    def read(result: dict) -> str:
+        try:
+            return f"From {result['url']}:\n{page_text(result['url'], 2_000, 5)}"
+        except ToolError as exc:
+            log.info("%s", exc)
+            return ""
+    with ThreadPoolExecutor(4) as pool:
+        pages = [text for text in pool.map(read, results[:count]) if text]
+    return "\n\n".join([_as_text(results), *pages]) if results else ""
+
+
+def read_web_page(parameters: dict, player=None) -> str:
+    url = str(parameters.get("url") or "").strip()
+    if not url:
+        raise ToolError("Say which address to read.")
+    if player:
+        player.write_log(f"[Page] {url}")
+    return page_text(url)
+
+
 def news_results(query: str, count: int = 8) -> list[dict]:
     return _duckduckgo("news", query, count) or web_results(query, count)
 
@@ -96,7 +228,7 @@ def _within(seconds: float, work: Callable[[], str]) -> str:
 
 
 def _search(query: str) -> str:
-    return _first(lambda: _ask_gemini(query), lambda: _as_text(web_results(query)))
+    return _first(lambda: _ask_gemini(query), lambda: _with_pages(web_results(query), 2))
 
 
 def _news(query: str) -> str:
@@ -108,7 +240,7 @@ def _news(query: str) -> str:
 def _research(query: str) -> str:
     return _first(lambda: _ask_gemini(f"Explain {query} thoroughly: background, the key facts, where things stand now, "
                                       "and what people often get wrong. Name your sources."),
-                  lambda: _as_text(web_results(query, 10)))
+                  lambda: _with_pages(web_results(query, 8), 3))
 
 
 def _price(query: str) -> str:
@@ -146,7 +278,7 @@ def web_search(parameters: dict, player=None) -> str:
     return text
 
 
-TOOL = {
+TOOLS = [{
     "name": "web_search",
     "description": "Looks something up on the web and returns the answer. Use it for anything current, and for facts, "
                    "prices and events you are not sure of, instead of guessing.",
@@ -162,4 +294,10 @@ TOOL = {
         "required": ["query"],
     },
     "handler": web_search,
-}
+}, {
+    "name": "read_web_page",
+    "description": "Reads the text of one web page without opening it on screen, when you know its address: a link from "
+                   "web_search or from the user.",
+    "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]},
+    "handler": read_web_page,
+}]

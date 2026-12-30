@@ -62,10 +62,15 @@ class Outcome:
     def ok(self) -> bool:
         return self.status != FAILED
 
+    @property
+    def next_step(self) -> str:
+        """What the model should do about a result that is not simply done."""
+        return _NEXT.get(self.status, "")
+
     def for_model(self) -> dict:
         answer = {"status": self.status, "result": self.text}
-        if self.status in _NEXT:
-            answer["next"] = _NEXT[self.status]
+        if self.next_step:
+            answer["next"] = self.next_step
         return answer
 
 
@@ -163,6 +168,9 @@ class ToolSet:
     def has(self, name: str) -> bool:
         return name in self._ready
 
+    def usable(self, name: str) -> bool:
+        return name in self._ready and self._is_enabled(name)
+
     def names(self) -> set[str]:
         return set(self._ready)
 
@@ -180,7 +188,9 @@ class ToolSet:
             return Outcome(FAILED, f"The user has switched the {name} plugin off.")
         lacking = tool.missing(given)
         if lacking:
-            return Outcome(FAILED, f"Nothing was done: {name} also needs {', '.join(lacking)}.")
+            fields = tool.parameters["properties"]
+            about = "; ".join(f"{k} ({fields.get(k, {}).get('description') or 'required'})" for k in lacking)
+            return Outcome(FAILED, f"Nothing was done: {name} also needs {about}. Call it again with that.")
         started = time.monotonic()
         try:
             outcome = judge(tool.call(given, **{k: context.get(k) for k in tool.accepts}))

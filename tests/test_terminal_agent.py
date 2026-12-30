@@ -44,6 +44,7 @@ class TestEnvironmentFingerprinting(unittest.TestCase):
 
 class TestPlatformTerminalAndTypingAdapters(unittest.TestCase):
     def test_linux_konsole_ydotool_char_typing_no_escape_bug(self):
+        # Without a socket path, or the keys would be typed on the screen of whoever runs the tests.
         from core.platform.linux import LinuxPlatformAdapter
 
         adapter = LinuxPlatformAdapter()
@@ -56,6 +57,7 @@ class TestPlatformTerminalAndTypingAdapters(unittest.TestCase):
         with mock.patch("core.platform.linux.shutil.which", side_effect=lambda c: f"/usr/bin/{c}" if c in ("konsole", "kitty", "ydotool", "kdotool") else None), \
              mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE", "XDG_SESSION_TYPE": "wayland"}, clear=False), \
              mock.patch.object(adapter, "_ydotool_daemon_alive", return_value=(True, "ydotoold active")), \
+             mock.patch.object(adapter, "_ydotool_socket_path", return_value=None), \
              mock.patch.object(adapter, "_run", side_effect=fake_run), \
              mock.patch("core.platform.linux.subprocess.Popen", return_value=mock.Mock(pid=999)) as popen_m:
             terms = adapter.detect_terminals()

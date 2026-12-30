@@ -171,6 +171,9 @@ sounds_dir = ROOT / "config" / "sounds"
 if sounds_dir.exists():
     datas.append((str(sounds_dir), "config/sounds"))
 
+for page in sorted((ROOT / "core" / "handbook").glob("*.md")):
+    datas.append((str(page), "core/handbook"))
+
 builtin_skills_dir = ROOT / "core" / "skills" / "builtin_skills"
 if builtin_skills_dir.exists():
     datas.append((str(builtin_skills_dir), "core/skills/builtin_skills"))

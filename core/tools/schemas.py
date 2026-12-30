@@ -150,7 +150,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "load_skill": {
         "name": "load_skill",
-        "description": "Dynamically load a skill's full Markdown instructions and unlock its allowed_tools mid-turn.",
+        "description": "Loads the instructions of a skill from AVAILABLE SKILLS, for a longer task of that kind.",
         "parameters": {
             "type": "object",
             "properties": {

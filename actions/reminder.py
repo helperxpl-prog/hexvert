@@ -143,10 +143,24 @@ def _moment(day: str, clock: str) -> datetime:
     raise ToolError(f"'{day} {clock}' is not a date and time. Use a date like 2026-12-31 and a time like 18:30.")
 
 
+def _when(parameters: dict, now: datetime) -> datetime:
+    minutes, clock = parameters.get("in_minutes"), str(parameters.get("time") or "").strip()
+    if minutes not in (None, "") and not clock:
+        try:
+            return now + timedelta(minutes=float(minutes))
+        except (ValueError, OverflowError) as exc:
+            raise ToolError(f"'{minutes}' is not a number of minutes.") from exc
+    if not clock:
+        raise ToolError("Say when: in_minutes, or a time with its date.")
+    day = str(parameters.get("date") or "").strip()
+    when = _moment(day or f"{now:%Y-%m-%d}", clock)
+    return when if day or when > now else when + timedelta(days=1)      # a time alone is the next one
+
+
 def reminder(parameters: dict, player=None) -> str:
-    when = _moment(str(parameters.get("date") or "").strip(), str(parameters.get("time") or "").strip())
     text = " ".join(str(parameters.get("message") or "Reminder").split())[:200]
     now = datetime.now()
+    when = _when(parameters, now)
     if when <= now:
         raise ToolError(f"{when:%d %B %Y %H:%M} is in the past; it is {now:%d %B %Y %H:%M} now. No reminder was set.")
     job = f"HexvertReminder-{when:%Y%m%d-%H%M}-{uuid4().hex[:6]}"
@@ -162,15 +176,16 @@ def reminder(parameters: dict, player=None) -> str:
 
 TOOL = {
     "name": "reminder",
-    "description": "Shows a notification at a certain date and time, even if Hexvert is closed then.",
+    "description": "Reminders, alarms and timers: a notification at a time or after some minutes, even if Hexvert is closed then.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "date": {"type": "STRING", "description": "Such as 2026-12-31"},
-            "time": {"type": "STRING", "description": "24 hours, such as 18:30"},
             "message": {"type": "STRING", "description": "What to remind the user of"},
+            "in_minutes": {"type": "NUMBER", "description": "For 'in 20 minutes' or a timer; then no date and time"},
+            "date": {"type": "STRING", "description": "Such as 2026-12-31; today if left out"},
+            "time": {"type": "STRING", "description": "24 hours, such as 18:30"},
         },
-        "required": ["date", "time", "message"],
+        "required": ["message"],
     },
     "handler": reminder,
 }

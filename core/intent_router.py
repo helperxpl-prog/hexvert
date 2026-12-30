@@ -94,7 +94,7 @@ MODE_TOOL_ALLOWLIST: dict[str, set[str]] = {
     },
     MODE_TERMINAL: {
         "terminal_agent", "system_status", "file_controller", "open_app",
-        "code_helper", "type_into_active_app", "web_search", "save_memory", "recall_memory",
+        "code_helper", "type_into_active_app", "web_search", "look_up", "save_memory", "recall_memory",
     },
     MODE_DOCS: {
         "create_docx", "edit_docx", "create_pptx", "edit_pptx",
@@ -103,7 +103,7 @@ MODE_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "type_into_active_app", "save_memory", "recall_memory",
     },
     MODE_GENERAL: {
-        "open_app", "web_search", "weather_report", "reminder", "youtube_video",
+        "open_app", "web_search", "look_up", "weather_report", "reminder", "youtube_video",
         "send_message", "browser_control", "protocol_control", "system_status",
         "type_into_active_app", "open_in_default_app", "code_helper",
         "computer_settings", "screen_process", "save_memory", "recall_memory",
@@ -217,6 +217,19 @@ def filter_tools_for_mode(all_decls: list[dict[str, Any]], mode: str) -> list[di
         if str(d.get("name") or "") in allow or str(d.get("name") or "") in always_skill_tools
     ]
     return filtered if filtered else all_decls
+
+
+def tools_for_request(all_decls: list[dict[str, Any]], mode: str, provider: str) -> list[dict[str, Any]]:
+    """What the model gets for one typed request.
+
+    A small model on this computer sees only the tools of the mode. A cloud model
+    sees all of them, so that a request with parts of different kinds, or one that
+    was put into the wrong mode, can still be done; the ones the mode is not about
+    are described briefly."""
+    from core.tool_shelf import compact
+    if (provider or "").strip().lower() in ("ollama", "lmstudio"):
+        return filter_tools_for_mode(all_decls, mode)
+    return compact(all_decls, keep=MODE_TOOL_ALLOWLIST.get(mode, set()) if mode != MODE_GENERAL else ())
 
 
 # ── Fast Local Syntax Sanity Checker ──────────────────────────────────────────

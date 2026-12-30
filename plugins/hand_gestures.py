@@ -7,22 +7,17 @@ from core.tool_host import ToolError
 
 PLUGIN = {
     "name": "hand_gestures",
-    "description": (
-        "Control webcam hand gesture tracking. Call this IMMEDIATELY when the user asks to "
-        "enable, start, turn on, disable, stop, turn off, or toggle hand gestures or gesture controls "
-        "(e.g. 'turn on gestures', 'turn gestures on', 'enable gestures', 'gestures on', 'start gesture tracking', "
-        "'stop gestures', 'turn off gestures', 'turn gestures off', 'disable gestures', 'gestures off')."
-    ),
+    "description": "Switches the control by hand gestures in front of the camera on or off.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "Action: 'enable' (turn on), 'disable' (turn off), or 'toggle'.",
+                "description": "enable, disable or toggle",
             },
             "target": {
                 "type": "STRING",
-                "description": "Target: 'gestures' (default) or 'pip_feed'.",
+                "description": "gestures (default) or pip_feed, the small camera picture",
             },
         },
         "required": [],

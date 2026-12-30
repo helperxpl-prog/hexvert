@@ -23,14 +23,13 @@ def send_message(parameters: dict, player=None) -> str:
 
 TOOL = {
     "name": "send_message",
-    "description": "Sends a text message through Telegram, Signal, Slack, Teams, Instagram, Messenger or another chat program. "
-                   "For WhatsApp use whatsapp_send_message, for Discord vesktop_send_message.",
+    "description": "Sends a text message to a person or group. The user confirms it on screen first.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "receiver": {"type": "STRING", "description": "The name as it is saved in the program"},
+            "receiver": {"type": "STRING", "description": "The name as it is saved there; 'You' for the user's own WhatsApp chat"},
             "message_text": {"type": "STRING", "description": "The message, word for word"},
-            "platform": {"type": "STRING", "description": "Which program"},
+            "platform": {"type": "STRING", "description": "WhatsApp, Discord, Telegram, Signal, Slack, Teams, Instagram, Messenger, ..."},
         },
         "required": ["receiver", "message_text", "platform"],
     },

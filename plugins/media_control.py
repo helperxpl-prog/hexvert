@@ -11,44 +11,41 @@ from core.tool_host import worked
 PLUGIN = {
     "name": "media_control",
     "description": (
-        "Cross-platform media and audio controller (Linux & Windows). "
-        "Controls focused browser YouTube/HTML5 video tabs directly via keyboard shortcuts, "
-        "background media players (Spotify, VLC, mpv, Windows Media), and master system volume."
-    ),
+            "What is playing (Spotify, a video in the browser, VLC, ...) and the volume: pause, skip, jump, set the "
+            "volume."
+        ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "command": {
                 "type": "STRING",
                 "description": (
-                    "Action to perform: 'pause', 'play', 'play-pause', 'next', 'previous', 'stop', "
-                    "'forward', 'backward', 'seek', 'open', 'shuffle', 'loop', 'status', 'metadata', "
-                    "'list-players', 'player-volume', 'system-volume', 'volume-up', 'volume-down', or 'mute'."
-                ),
+            "play, pause, play-pause, next, previous, stop, forward, backward, seek, open, shuffle, loop, status, "
+            "metadata, list-players, system-volume, volume-up, volume-down, mute or player-volume (one program only)"
+        ),
             },
             "seconds": {
                 "type": "INTEGER",
-                "description": "Seconds to seek for 'forward'/'backward' (default 10), or exact timestamp in seconds for 'seek'.",
+                "description": "For forward and backward (10 if left out), or the position for seek",
             },
             "value": {
                 "type": "STRING",
                 "description": (
-                    "Extra argument: URL/file path for 'open'; 'on'/'off'/'toggle' for 'shuffle'; "
-                    "'none'/'track'/'playlist' for 'loop'; percentage 0-100 for 'player-volume'/'system-volume'; "
-                    "or metadata key ('title', 'artist', 'album', 'url') for 'metadata'."
-                ),
+            "Percent for system-volume and player-volume; on or off for shuffle; none, track or playlist for loop; an "
+            "address for open"
+        ),
             },
             "player": {
                 "type": "STRING",
-                "description": "Target a specific app (e.g., 'spotify', 'vlc', 'mpv') or 'browser'.",
+                "description": "Only if the user names a program",
             },
             "ignore_player": {
                 "type": "STRING",
-                "description": "Ignore a specific player (e.g., 'vesktop').",
+                "description": "A program to leave alone",
             },
             "all_players": {
                 "type": "BOOLEAN",
-                "description": "If True, applies the command to ALL active players.",
+                "description": "True for everything that plays",
             },
         },
         "required": ["command"],

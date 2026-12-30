@@ -176,23 +176,19 @@ def open_app(
 TOOL = {
     "name": "open_app",
     "description": (
-        "Opens, focuses, or verifies any native application or program on the computer across Linux, Windows, and macOS. "
-        "Uses native OS application discovery (Start Menu / Registry / UWP on Windows; XDG .desktop / "
-        "Flatpak / PATH / KRunner via qdbus6 on Linux). To open or query KDE KRunner, pass 'krunner' or "
-        "'krunner: <query>'. Returns verified status (window open / process running / still launching / failed) — "
-        "never claim an app opened if the tool reports failure. "
-        "NEVER open browser URLs when asked to open a desktop application."
-    ),
+            "Opens a program that is installed on this computer, or brings it to the front, and says whether that "
+            "worked. Websites go to browser_control."
+        ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "app_name": {
                 "type": "STRING",
-                "description": "Name of the application (e.g. 'Discord', 'Spotify', 'Steam', 'Chrome', 'VS Code', 'Terminal')",
+                "description": "Such as Spotify, Discord, VS Code or Terminal. 'krunner: words' types into KRunner on KDE",
             },
             "confirm_enter": {
                 "type": "BOOLEAN",
-                "description": "Whether to auto-confirm launcher selection where applicable. Defaults to true.",
+                "description": "True if left out",
             },
         },
         "required": ["app_name"],
