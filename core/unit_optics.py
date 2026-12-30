@@ -14,7 +14,7 @@ from core.unit_modes import OpticState, UNITS, get_unit
 
 try:
     from PySide6.QtCore import QRectF, QSize, Qt, QTimer
-    from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QRadialGradient
+    from PySide6.QtGui import QBrush, QColor, QConicalGradient, QPainter, QPen, QRadialGradient
     from PySide6.QtWidgets import QWidget
 
     _QT_OK = True
@@ -354,7 +354,6 @@ def _draw_lens(
     is_think: bool = False,
     draw_vertical_slit: bool = False,
     style: str = "",
-    sweep_deg: float = 0.0,
 ) -> None:
     """The glass barrel of every round eye. `style` chooses its iris, collar, pupil and lids."""
     from PySide6.QtCore import QPointF
@@ -385,7 +384,7 @@ def _draw_lens(
     p.setBrush(QBrush(g_well))
     p.drawEllipse(QRectF(cx - r_bezel, cy - r_bezel, r_bezel * 2, r_bezel * 2))
     unit_iris.paint_collar(p, style, cx, cy, r_shutter, main=pri_hex, second=sec_hex, dim=ret_dim, amp=speech_amp, now=now,
-                           turn=sweep_deg, thinking=is_think)
+                           thinking=is_think)
 
     # Recessed sphere housing gradient
     g_house = QRadialGradient(cx - 8, cy - 8, r_shutter)
@@ -897,68 +896,10 @@ def paint_unit_optic(
         _draw_lens_flare(p, cx + gx * 0.5, cy + gy * 0.2, r * (1.28 + 0.35 * amp), 3.2 + amp * 5.0, pri_hex, int((155 + amp * 95) * ret_dim))
 
     elif style == "sweep":
-        # ── TEMPO: Razor Sonar Lock Dish + 72-Tick Azimuth Dial + Salvo Lock Pips + Glass Radar Barrel ──
-        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim, angles=(0, 90, 180))
-
-        # Outer segmented radar arc ring
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_with_alpha(pri_hex, int(225 * ret_dim)), 2.2))
-        for a_deg in (15, 105, 195, 285):
-            p.drawArc(QRectF(cx - r * 1.00, cy - r * 1.00, r * 2.00, r * 2.00), int(a_deg * 16), int(60 * 16))
-
-        # 3-segment Signature Tempo Salvo Tracker Lock pips at top
-        locks_lit = 3 if (is_think or amp > 0.08) else (1 + int(now * 0.85) % 3)
-        for li in range(3):
-            lx = cx - 44.0 + li * 31.0
-            p.setBrush(QBrush(_with_alpha(sec_hex if li < locks_lit else border_hex, 240 if li < locks_lit else 90)))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawRoundedRect(QRectF(lx, cy - r * 1.14, 26.0, 6.0), 2, 2)
-
-        # 72-tick azimuth dial + dashed range rings
-        _draw_tick_dial(p, cx, cy, r * 0.82, count=72, rot_deg=dial_rot * 0.5, color_hex=pri_hex, dim=ret_dim)
-        for mult in (0.66, 0.50):
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(_with_alpha(sec_hex, int(115 * ret_dim)), 1.0))
-            _draw_dashed_ring(p, cx, cy, r * mult, 1.0)
-
-        # Soft 360° rotating sonar sweep cone + crisp leading edge
-        sweep_deg = (now * (185.0 if is_think else 95.0)) % 360.0
-        p.setBrush(QBrush(_with_alpha(pri_hex, int(48 * ret_dim))))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawPie(QRectF(cx - r * 0.80, cy - r * 0.80, r * 1.60, r * 1.60), int((sweep_deg - 44.0) * 16), int(44 * 16))
-        srad = math.radians(-sweep_deg)
-        p.setPen(QPen(_with_alpha(sec_hex, int(235 * ret_dim)), 1.8))
-        p.drawLine(QPointF(cx, cy), QPointF(cx + math.cos(srad) * r * 0.80, cy + math.sin(srad) * r * 0.80))
-
-        # Target pings with tiny lock rings
-        for ang, dist in ((42, 0.62), (218, 0.72), (305, 0.60)):
-            rad = math.radians(ang)
-            px, py = cx + math.cos(rad) * r * dist, cy + math.sin(rad) * r * dist
-            pa = int((70 + 185 * (1.0 - ((ang + sweep_deg) % 360.0) / 360.0) ** 2) * ret_dim)      # flares up as the sweep passes
-            p.setBrush(QBrush(_with_alpha(sec_hex, pa)))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawEllipse(QPointF(px, py), 3.0, 3.0)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(_with_alpha(sec_hex, int(pa * 0.7)), 1.0))
-            p.drawEllipse(QPointF(px, py), 7.0, 7.0)
-
-        # 4 sharp cardinal lock-on corner brackets (tighten inward on thinking/tasks)
-        lock_dist = r * (0.78 if is_think else 1.02 - 0.04 * breath)
-        p.setPen(QPen(_with_alpha(sec_hex, int(235 * ret_dim)), 2.5))
-        bl = 16.0
-        for sx_c, sy_c in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-            bx, by = cx + sx_c * lock_dist, cy + sy_c * lock_dist
-            p.drawLine(QPointF(bx, by), QPointF(bx - sx_c * bl, by))
-            p.drawLine(QPointF(bx, by), QPointF(bx, by - sy_c * bl))
-
-        # Teal glass radar barrel
-        _draw_lens(
-            p, cx, cy, r * 0.34,
-            pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
-            eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
-            gx=gx, gy=gy, now=now, prism_count=6, prism_hex="#99F6E4", sweep_deg=sweep_deg,
-            pupil_dark="#031617", is_think=is_think, style=style,
-        )
+        # ── TEMPO: a scanner. No rings: a white beacon, a turning beam, and what the beam finds ──
+        from core.unit_iris import paint_scanner
+        paint_scanner(p, cx, cy, r, main=pri_hex, second=sec_hex, ground=bg_hex, is_open=eye_open, dim=ret_dim, amp=amp,
+                      gx=gx, gy=gy, now=now, thinking=is_think)
 
     elif style == "bastion":
         # ── ANVIL: Heavy Quadrant Gun-Shield HUD Frame + 48-Tick Smart-Core Dial + Crimson Glass Barrel ──
@@ -1303,6 +1244,16 @@ if _QT_OK:
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(fill)
                 p.drawEllipse(QRectF(cx - core_r * 0.9, cy - core_r * 0.9, core_r * 1.8, core_r * 1.8))
+            elif ch.optic_style == "sweep":
+                beam = QConicalGradient(cx, cy, -math.degrees(self._phase))
+                beam.setColorAt(0.0, _with_alpha(primary_hex, 210))
+                beam.setColorAt(0.42, _with_alpha(primary_hex, 0))
+                beam.setColorAt(1.0, _with_alpha(primary_hex, 0))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(beam))
+                p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
+                p.setBrush(fill)
+                p.drawEllipse(QRectF(cx - core_r * 1.15, cy - core_r * 1.15, core_r * 2.3, core_r * 2.3))
             else:
                 p.setPen(QPen(sec if ch.optic_style == "orbit" else border, 2.0))
                 p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1310,7 +1261,7 @@ if _QT_OK:
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(fill)
                 p.drawEllipse(QRectF(cx - core_r, cy - core_r, core_r * 2, core_r * 2))
-                if ch.optic_style in ("compass", "sweep"):
+                if ch.optic_style == "compass":
                     p.setPen(QPen(sec, 1.0))
                     p.drawLine(int(cx - r), int(cy), int(cx + r), int(cy))
                     p.drawLine(int(cx), int(cy - r), int(cx), int(cy + r))

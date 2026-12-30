@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QPainterPath, QPen, QPolygonF, QRadialGradient
 
 NONE = Qt.PenStyle.NoPen
 ROUND = Qt.PenCapStyle.RoundCap
@@ -58,7 +58,7 @@ def opening(style: str, cx: float, cy: float, r: float, is_open: float) -> QPain
 
 
 def paint_collar(p, style: str, cx: float, cy: float, r: float, *, main: str, second: str, dim: float, amp: float, now: float,
-                 turn: float, thinking: bool) -> None:
+                 thinking: bool) -> None:
     """The ring between the lens (radius r) and its bezel (1.56 r)."""
     p.setBrush(Qt.BrushStyle.NoBrush)
     box = QRectF(cx - r * 1.28, cy - r * 1.28, r * 2.56, r * 2.56)
@@ -88,14 +88,6 @@ def paint_collar(p, style: str, cx: float, cy: float, r: float, *, main: str, se
             p.drawPolygon(QPolygonF([tip, left, back]))
             p.setBrush(QBrush(see_through(main, 215 * dim)))
             p.drawPolygon(QPolygonF([tip, right, back]))
-    elif style == "sweep":              # beads that light up behind the sweep
-        p.setPen(NONE)
-        for i in range(24):
-            behind = ((i * 15.0 + turn) % 360.0) / 360.0
-            glow = (1.0 - behind) ** 3
-            p.setBrush(QBrush(see_through(second if glow > 0.5 else main, (55 + 200 * glow) * dim)))
-            size = r * (0.030 + 0.030 * glow + 0.02 * amp)
-            p.drawEllipse(_at(cx, cy, r * 1.28, i * 15.0), size, size)
     elif style == "bastion":            # four plates held by bolts
         for i in range(4):
             p.setPen(QPen(see_through(second if i % 2 else main, (70 + 110 * amp) * dim), r * 0.22, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
@@ -137,11 +129,6 @@ def paint_iris(p, style: str, cx: float, cy: float, r: float, *, main: str, seco
         p.drawLines(_spokes(cx, cy, r * 0.42, r * 0.90, [i * 10 + turn * 0.2 for i in range(36)]))
         p.setPen(QPen(see_through(light, 70 * is_open), 0.8))
         p.drawLines(_spokes(cx, cy, r * 0.62, r * 0.90, [i * 10 + 5 + turn * 0.2 for i in range(36)]))
-    elif style == "sweep":              # a beat that runs outwards
-        for i in range(4):
-            far = (now * (0.55 + amp) + i / 4.0) % 1.0
-            p.setPen(QPen(see_through(light, 190 * math.sin(far * math.pi) * is_open), 1.7))
-            p.drawEllipse(QPointF(cx, cy), r * (0.36 + 0.58 * far), r * (0.36 + 0.58 * far))
     elif style == "bastion":            # overlapping steel blades
         for i in range(8):
             a = i * 45 + turn * 0.2
@@ -170,3 +157,107 @@ def pupil(style: str, cx: float, cy: float, r: float, turn: float) -> QPainterPa
     else:
         path.addEllipse(QPointF(cx, cy), r, r)
     return path
+
+
+def _dots() -> list[tuple[float, float, float, float]]:
+    """The field the scanner sweeps over: x, y, distance and direction of every point, for a radius of 1."""
+    found, gap = [], 0.115
+    for row in range(-8, 9):
+        for column in range(-9, 10):
+            x, y = (column + (row % 2) * 0.5) * gap, row * gap * 0.866
+            far = math.hypot(x, y)
+            if 0.44 < far < 0.90:
+                found.append((x, y, far, math.degrees(math.atan2(y, x)) % 360.0))
+    return found
+
+
+_FIELD = _dots()
+_ECHOES = ((318.0, 0.70), (62.0, 0.62), (197.0, 0.76))         # direction and distance of what it finds
+
+
+def paint_scanner(p, cx: float, cy: float, r: float, *, main: str, second: str, ground: str, is_open: float, dim: float, amp: float,
+                  gx: float, gy: float, now: float, thinking: bool) -> None:
+    """Tempo's whole eye. The beam turns clockwise; while it thinks there are two, and in standby none."""
+    beams = 2 if thinking else 1
+    lead = (now * 100.0) % 360.0
+    apart = 360.0 / beams
+
+    def swept(angle: float) -> float:
+        """1 where the beam is, down to 0 just ahead of it."""
+        return (1.0 - ((lead - angle) % apart) / apart) * is_open
+
+    # The light behind the beam
+    p.setPen(NONE)
+    for i in range(beams if is_open > 0.02 else 0):         # only the lit part is filled, the rest would cost time for nothing
+        light = QConicalGradient(cx, cy, -lead - i * apart)
+        light.setColorAt(0.0, see_through(main, 170 * is_open))
+        light.setColorAt(0.10, see_through(main, 80 * is_open))
+        light.setColorAt(0.36, see_through(main, 0))
+        p.setBrush(QBrush(light))
+        p.drawPie(QRectF(cx - r * 0.94, cy - r * 0.94, r * 1.88, r * 1.88), int((-lead - i * apart) * 16), 130 * 16)
+
+    # The field of points: bright where the beam has just been
+    groups: list[list[QPointF]] = [[] for _ in range(5)]
+    for x, y, far, angle in _FIELD:
+        groups[min(4, int(swept(angle) ** 2.2 * 5))].append(QPointF(cx + x * r, cy + y * r))
+    for level, points in enumerate(groups):
+        if points:
+            p.setPen(QPen(see_through(second if level > 2 else main, (55 + 48 * level) * dim), r * (0.012 + 0.0035 * level), Qt.PenStyle.SolidLine, ROUND))
+            p.drawPoints(points)
+
+    # The rim: bars like a sound picture, which jump as the beam passes them
+    bars: list[list[QLineF]] = [[] for _ in range(4)]
+    for i in range(72):
+        angle = i * 5.0
+        lit = swept(angle) ** 3
+        beat = 0.5 + 0.5 * math.sin(i * 1.7 + now * 5.0) * math.sin(i * 0.61 - now * 2.3)
+        long = 0.035 + (0.13 * lit + 0.03 * beat + 0.20 * amp * beat) * is_open
+        bars[min(3, int((lit + amp * beat * 0.5) * 4))].append(_spokes(cx, cy, r * 0.99, r * (0.99 + long), (angle,))[0])
+    for level, lines in enumerate(bars):
+        if lines:
+            p.setPen(QPen(see_through(second if level > 1 else main, (105 + 50 * level) * dim), r * 0.017, Qt.PenStyle.SolidLine, ROUND))
+            p.drawLines(lines)
+
+    # The edge of the beam
+    p.setPen(QPen(see_through("#FFFFFF", 215 * is_open), r * 0.014, Qt.PenStyle.SolidLine, ROUND))
+    p.drawLines(_spokes(cx, cy, r * 0.42, r * 0.95, [lead + i * apart for i in range(beams)]))
+
+    # What it finds flares up and spreads
+    for angle, far in _ECHOES:
+        fresh = swept(angle)
+        at, size = _at(cx, cy, r * far, angle), r * 0.034
+        p.setPen(NONE)
+        p.setBrush(QBrush(see_through("#FFFFFF" if fresh > 0.8 else second, 255 * fresh ** 1.6 * dim)))
+        p.drawPolygon(_regular(at.x(), at.y(), size, 4, 0.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(see_through(second, 200 * fresh ** 3 * dim), 1.3))
+        p.drawPolygon(_regular(at.x(), at.y(), size * (1.6 + 2.6 * (1.0 - fresh)), 4, 0.0))
+
+    # The beacon: large and white, with a thin dark gap and two blades that circle it
+    x, y = cx + gx * r * 0.008, cy + gy * r * 0.008
+    pulse = 1.0 + 0.035 * math.sin(now * 2.6) + 0.16 * amp
+    core = r * 0.25 * pulse
+    glow = QRadialGradient(x, y, r * 0.62 * pulse)
+    glow.setColorAt(0.0, see_through(second, 235 * is_open))
+    glow.setColorAt(0.42, see_through(main, 150 * is_open))
+    glow.setColorAt(1.0, see_through(main, 0))
+    p.setPen(NONE)
+    p.setBrush(QBrush(glow))
+    p.drawEllipse(QPointF(x, y), r * 0.62 * pulse, r * 0.62 * pulse)
+    p.setBrush(QBrush(QColor(ground)))
+    p.drawEllipse(QPointF(x, y), r * 0.345, r * 0.345)
+    wide = r * 0.345
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(see_through(second, 235 * dim), r * 0.030, Qt.PenStyle.SolidLine, ROUND))
+    for half in (0, 180):
+        p.drawArc(QRectF(x - wide, y - wide, wide * 2, wide * 2), int((half - lead * 0.5 + 30) * 16), int((70 + 50 * is_open) * 16))
+    lid = max(0.05, is_open)                            # it shuts to a line
+    p.setPen(NONE)
+    ball = QRadialGradient(x, y, core * 1.12)
+    ball.setColorAt(0.0, QColor("#FFFFFF"))
+    ball.setColorAt(0.66, QColor("#FFFFFF"))
+    ball.setColorAt(0.86, QColor(second))
+    ball.setColorAt(1.0, see_through(main, 0))
+    p.setOpacity(p.opacity() * (0.45 + 0.55 * is_open))
+    p.setBrush(QBrush(ball))
+    p.drawEllipse(QPointF(x, y), core * 1.12, core * 1.12 * lid)
