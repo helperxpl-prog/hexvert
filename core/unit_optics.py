@@ -14,7 +14,7 @@ from core.unit_modes import OpticState, UNITS, get_unit
 
 try:
     from PySide6.QtCore import QRectF, QSize, Qt, QTimer
-    from PySide6.QtGui import QColor, QPainter, QPen
+    from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QRadialGradient
     from PySide6.QtWidgets import QWidget
 
     _QT_OK = True
@@ -289,27 +289,23 @@ def _draw_tick_dial(
     major_w: float = 1.8,
     minor_w: float = 1.0,
 ) -> None:
-    from PySide6.QtCore import QPointF
+    from PySide6.QtCore import QLineF
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(_with_alpha(color_hex, int(220 * dim)), 1.4))
     p.drawEllipse(QRectF(cx - radius, cy - radius, radius * 2, radius * 2))
     step = 360.0 / max(1, count)
+    long, middle, short = [], [], []
     for ti in range(count):
         rad = math.radians(ti * step + rot_deg)
-        if cardinal_every and ti % cardinal_every == 0:
-            ln, wd, al = cardinal_len, cardinal_w, int(255 * dim)
-            cap = Qt.PenCapStyle.RoundCap
-        elif major_every and ti % major_every == 0:
-            ln, wd, al = major_len, major_w, int(200 * dim)
-            cap = Qt.PenCapStyle.FlatCap
-        else:
-            ln, wd, al = minor_len, minor_w, int(145 * dim)
-            cap = Qt.PenCapStyle.FlatCap
-        p.setPen(QPen(_with_alpha(color_hex, al), wd, Qt.PenStyle.SolidLine, cap))
-        p.drawLine(
-            QPointF(cx + math.cos(rad) * (radius - ln), cy + math.sin(rad) * (radius - ln)),
-            QPointF(cx + math.cos(rad) * radius, cy + math.sin(rad) * radius),
-        )
+        lines, ln = ((long, cardinal_len) if cardinal_every and ti % cardinal_every == 0 else
+                     (middle, major_len) if major_every and ti % major_every == 0 else (short, minor_len))
+        c, s = math.cos(rad), math.sin(rad)
+        lines.append(QLineF(cx + c * (radius - ln), cy + s * (radius - ln), cx + c * radius, cy + s * radius))
+    for lines, wd, al, cap in ((short, minor_w, 145, Qt.PenCapStyle.FlatCap), (middle, major_w, 200, Qt.PenCapStyle.FlatCap),
+                               (long, cardinal_w, 255, Qt.PenCapStyle.RoundCap)):
+        if lines:
+            p.setPen(QPen(_with_alpha(color_hex, int(al * dim)), wd, Qt.PenStyle.SolidLine, cap))
+            p.drawLines(lines)
 
 
 def _draw_lens_flare(p, fx: float, fy: float, fw: float, fh: float, hex_col: str, alpha: int = 185) -> None:
@@ -325,10 +321,11 @@ def _draw_lens_flare(p, fx: float, fy: float, fw: float, fh: float, hex_col: str
     p.drawEllipse(QRectF(fx - fw, fy - fh / 2.0, fw * 2.0, fh))
 
 
-def _draw_cardinal_crosshairs(p, cx: float, cy: float, dist: float, hex_col: str, dim: float, size: float = 5.5) -> None:
+def _draw_cardinal_crosshairs(p, cx: float, cy: float, dist: float, hex_col: str, dim: float, size: float = 5.5,
+                           angles: tuple = (0, 90, 180, 270)) -> None:
     from PySide6.QtCore import QPointF
     p.setPen(QPen(_with_alpha(hex_col, int(245 * dim)), 1.5))
-    for ang in (0, 90, 180, 270):
+    for ang in angles:
         rad = math.radians(ang)
         px = cx + math.cos(rad) * dist
         py = cy + math.sin(rad) * dist
@@ -356,23 +353,39 @@ def _draw_lens(
     pupil_dark: str = "#020A14",
     is_think: bool = False,
     draw_vertical_slit: bool = False,
+    style: str = "",
+    sweep_deg: float = 0.0,
 ) -> None:
-    """Multi-layer glass optical barrel shared by every round eye."""
+    """The glass barrel of every round eye. `style` chooses its iris, collar, pupil and lids."""
     from PySide6.QtCore import QPointF
-    from PySide6.QtGui import QBrush, QPainterPath, QRadialGradient
+    from PySide6.QtGui import QBrush, QLinearGradient, QRadialGradient
+    from core import unit_iris
 
     ret_dim = 0.42 + 0.58 * max(0.0, min(1.0, eye_open))
     breath = 0.036 * math.sin(now * 2.1)
     p_col = prism_hex or _blend_qcolor(pri_hex, "#FFFFFF", 0.58).name()
-    dark_mid = _blend_qcolor(pri_hex, "#000000", 0.52)
     dark_edge = _blend_qcolor(pri_hex, "#000000", 0.78)
     tint_hi = _blend_qcolor(pri_hex, "#FFFFFF", 0.76)
 
     # Outer recessed aperture well bezel
     r_bezel = r_shutter * 1.56
+    r_halo = r_bezel * (1.55 + 0.25 * speech_amp)
+    g_halo = QRadialGradient(cx, cy, r_halo)
+    g_halo.setColorAt(0.55, _with_alpha(pri_hex, int((46 + 70 * speech_amp) * ret_dim)))
+    g_halo.setColorAt(1.0, _with_alpha(pri_hex, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(g_halo))
+    p.drawEllipse(QRectF(cx - r_halo, cy - r_halo, r_halo * 2, r_halo * 2))
+
+    g_well = QRadialGradient(cx, cy, r_bezel)       # lit from the lens, dark at the outside
+    g_well.setColorAt(0.60, _blend_qcolor(bg_hex, pri_hex, (0.26 + 0.20 * speech_amp) * ret_dim))
+    g_well.setColorAt(0.80, _blend_qcolor(bg_hex, "#000000", 0.45))
+    g_well.setColorAt(1.0, _blend_qcolor(bg_hex, "#000000", 0.75))
     p.setPen(QPen(_with_alpha(pri_hex, int(215 * ret_dim)), 1.8))
-    p.setBrush(QBrush(_blend_qcolor(bg_hex, "#000000", 0.55)))
+    p.setBrush(QBrush(g_well))
     p.drawEllipse(QRectF(cx - r_bezel, cy - r_bezel, r_bezel * 2, r_bezel * 2))
+    unit_iris.paint_collar(p, style, cx, cy, r_shutter, main=pri_hex, second=sec_hex, dim=ret_dim, amp=speech_amp, now=now,
+                           turn=sweep_deg, thinking=is_think)
 
     # Recessed sphere housing gradient
     g_house = QRadialGradient(cx - 8, cy - 8, r_shutter)
@@ -386,10 +399,8 @@ def _draw_lens(
     if eye_open <= 0.02:
         return
 
-    clip = QPainterPath()
-    clip.addEllipse(QRectF(cx - r_shutter, cy - r_shutter, r_shutter * 2, r_shutter * 2))
     p.save()
-    p.setClipPath(clip)
+    p.setClipPath(unit_iris.opening(style, cx, cy, r_shutter, eye_open))
 
     # Deep multi-stop optical glass iris
     r_lens = r_shutter * (1.0 + (speech_amp * 0.22 + breath) * 0.35)
@@ -398,12 +409,15 @@ def _draw_lens(
     g_lens.setColorAt(0.00, QColor("#FFFFFF"))
     g_lens.setColorAt(w_bloom, tint_hi)
     g_lens.setColorAt(0.36, QColor(pri_hex))
-    g_lens.setColorAt(0.66, dark_mid)
+    g_lens.setColorAt(0.70, _blend_qcolor(pri_hex, "#000000", 0.38))
     g_lens.setColorAt(0.90, dark_edge)
     g_lens.setColorAt(1.00, QColor(pupil_dark))
     p.setBrush(QBrush(g_lens))
     p.setPen(Qt.PenStyle.NoPen)
     p.drawEllipse(QRectF(cx - r_lens, cy - r_lens, r_lens * 2, r_lens * 2))
+
+    unit_iris.paint_iris(p, style, cx, cy, r_shutter, main=pri_hex, second=sec_hex, light=p_col, is_open=eye_open,
+                         amp=speech_amp, now=now, turn=servo_ang)
 
     # Inner retainer neon ring
     r_inner_neon = r_shutter * 0.62 * (1.0 + speech_amp * 0.10 + breath * 0.35)
@@ -421,11 +435,12 @@ def _draw_lens(
                 p.setPen(QPen(_with_alpha(pri_hex, wa), 1.4))
                 p.drawEllipse(QRectF(cx + gx - wr, cy + gy - wr, wr * 2, wr * 2))
 
-    # Laser collimator ring + rotating micro-prism ticks
+    # Collimator ring + rotating ticks. Prism has the corners of its pupil there, Kiln a tall one.
     r_collim = r_shutter * 0.38
-    p.setPen(QPen(_with_alpha(p_col, int(185 * eye_open)), 1.2))
-    p.drawEllipse(QRectF(cx - r_collim, cy - r_collim, r_collim * 2, r_collim * 2))
-    if prism_count > 0:
+    if style not in ("hexagon", "ember"):
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(_with_alpha(p_col, int(185 * eye_open)), 1.2))
+        p.drawEllipse(QRectF(cx - r_collim, cy - r_collim, r_collim * 2, r_collim * 2))
         ang_step = 360.0 / prism_count
         for pi in range(prism_count):
             pa = math.radians(pi * ang_step - servo_ang * 0.6)
@@ -439,12 +454,11 @@ def _draw_lens(
     r_pup = r_shutter * (0.16 + 0.08 * eye_open)
     p.setPen(QPen(_blend_qcolor(pri_hex, "#000000", 0.72), 1.3))
     p.setBrush(QBrush(QColor(pupil_dark)))
-    p.drawEllipse(QRectF(cx - r_pup, cy - r_pup, r_pup * 2, r_pup * 2))
+    p.drawPath(unit_iris.pupil(style, cx + gx * 0.5, cy + gy * 0.5, r_pup, servo_ang))
 
     if draw_vertical_slit:
-        from PySide6.QtGui import QLinearGradient
-        sw = r_shutter * 0.14
-        sh = r_shutter * 0.50
+        sw = r_shutter * (0.10 + 0.05 * speech_amp)
+        sh = r_shutter * 0.72
         gs = QLinearGradient(cx + gx - sw, cy, cx + gx + sw, cy)
         gs.setColorAt(0.0, _with_alpha(sec_hex, 0))
         gs.setColorAt(0.35, QColor(sec_hex))
@@ -453,7 +467,7 @@ def _draw_lens(
         gs.setColorAt(1.0, _with_alpha(sec_hex, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(gs))
-        p.drawRoundedRect(QRectF(cx + gx - sw, cy + gy - sh / 2.0, sw * 2, sh), 4, 4)
+        p.drawEllipse(QRectF(cx + gx * 0.7 - sw, cy + gy * 0.5 - sh / 2.0, sw * 2, sh))
     else:
         r_diode = r_shutter * (0.13 + 0.04 * eye_open) * (1.0 + speech_amp * 0.75)
         gd = QRadialGradient(cx + gx, cy + gy, r_diode)
@@ -482,7 +496,15 @@ def _draw_lens(
         p.setPen(QPen(_with_alpha(sec_hex, 230), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawArc(QRectF(cx - r_shutter * 0.96, cy - r_shutter * 0.96, r_shutter * 1.92, r_shutter * 1.92), int(scan_ang * 16), int(50 * 16))
 
-    # Twin curved specular glass glints (gives real convex glass depth!)
+    # Light from above on the glass
+    g_glass = QLinearGradient(cx, cy - r_shutter, cx, cy + r_shutter * 0.1)
+    g_glass.setColorAt(0.0, QColor(255, 255, 255, int(74 * eye_open)))
+    g_glass.setColorAt(1.0, QColor(255, 255, 255, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(g_glass))
+    p.drawEllipse(QRectF(cx - r_shutter * 0.74, cy - r_shutter * 0.95, r_shutter * 1.48, r_shutter * 1.02))
+
+    # Twin curved glints
     shimmer = math.sin(now * 3.0) * 4.0
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(255, 255, 255, int(235 * eye_open)), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
@@ -495,6 +517,18 @@ def _draw_lens(
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(_with_alpha(pri_hex, int(235 * ret_dim)), 1.9))
     p.drawEllipse(QRectF(cx - r_shutter, cy - r_shutter, r_shutter * 2, r_shutter * 2))
+
+
+def _draw_dashed_ring(p, cx: float, cy: float, radius: float, width: float) -> None:
+    """As short lines. Qt takes several times as long for a circle with a dashed pen."""
+    from PySide6.QtCore import QLineF
+    count = max(8, int(2 * math.pi * radius / (6.0 * width)))
+    step = 2 * math.pi / count
+    lines = []
+    for i in range(count):
+        a, b = i * step, (i + 0.62) * step
+        lines.append(QLineF(cx + math.cos(a) * radius, cy + math.sin(a) * radius, cx + math.cos(b) * radius, cy + math.sin(b) * radius))
+    p.drawLines(lines)
 
 
 def paint_unit_optic(
@@ -517,7 +551,7 @@ def paint_unit_optic(
     """Paint a unit's eye on the main screen. Hexvert's own is drawn in ui.py."""
     if not _QT_OK:
         return
-    from PySide6.QtCore import QPointF
+    from PySide6.QtCore import QLineF, QPointF
     from PySide6.QtGui import QBrush, QFont, QLinearGradient, QPainterPath, QPolygonF, QRadialGradient
 
     ch = get_unit(unit_id)
@@ -541,7 +575,7 @@ def paint_unit_optic(
 
     if style == "hexagon":
         # ── PRISM: Razor Hexagonal Precision Shroud + Splitter Capacitor HUD Bars + Glass Laser Barrel ──
-        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
+        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim, angles=(90, 270))
 
         # Outer 6-segment beveled hexagonal arc shroud (transparent HUD rings, NO chunky solid slab!)
         hex_outer = [
@@ -569,8 +603,8 @@ def paint_unit_optic(
         # Precision 72-tick dial & inner dashed ring
         _draw_tick_dial(p, cx, cy, r * 0.80, count=72, rot_deg=dial_rot, color_hex=pri_hex, dim=ret_dim, cardinal_every=12)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_with_alpha(sec_hex if is_alert else pri_hex, int(155 * ret_dim)), 1.2, Qt.PenStyle.DashLine))
-        p.drawEllipse(QRectF(cx - r * 0.65, cy - r * 0.65, r * 1.30, r * 1.30))
+        p.setPen(QPen(_with_alpha(sec_hex if is_alert else pri_hex, int(155 * ret_dim)), 1.2))
+        _draw_dashed_ring(p, cx, cy, r * 0.65, 1.2)
 
         # Subtle corner Splitter-Rifle triangular lock pips at 60° vertices
         for a_deg in (30, 150, 270):
@@ -607,12 +641,12 @@ def paint_unit_optic(
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
             gx=gx, gy=gy, now=now, prism_count=6, prism_hex="#CFFAFE",
-            pupil_dark="#011222", is_think=is_think,
+            pupil_dark="#011222", is_think=is_think, style=style,
         )
 
     elif style == "ember":
         # ── KILN: Heavy Segmented Thermal Rings + Precision Furnace Louvers + Molten Optical Barrel (ZERO BLUE!) ──
-        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
+        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim, angles=(0, 180))
 
         # Heavy chamfered outer segmented arc ring (thick armored arcs)
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -641,8 +675,8 @@ def paint_unit_optic(
 
         # Dashed heat-containment ring
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_with_alpha(sec_hex, int(170 * ret_dim)), 1.3, Qt.PenStyle.DashLine))
-        p.drawEllipse(QRectF(cx - r * 0.65, cy - r * 0.65, r * 1.30, r * 1.30))
+        p.setPen(QPen(_with_alpha(sec_hex, int(170 * ret_dim)), 1.3))
+        _draw_dashed_ring(p, cx, cy, r * 0.65, 1.3)
 
         # Precision translucent thermal exhaust louver fins (top/bottom + angled flanks — razor HUD lines!)
         for side_y in (-1, 1):
@@ -667,7 +701,7 @@ def paint_unit_optic(
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
             gx=gx, gy=gy, now=now, prism_count=8, prism_hex="#FDE68A",
-            pupil_dark="#1B0A04", is_think=is_think, draw_vertical_slit=True,
+            pupil_dark="#1B0A04", is_think=is_think, style=style, draw_vertical_slit=True,
         )
 
     elif style == "compass":
@@ -694,8 +728,8 @@ def paint_unit_optic(
 
         # Dashed altitude & range rings
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_with_alpha(sec_hex, int(130 * ret_dim)), 1.1, Qt.PenStyle.DashLine))
-        p.drawEllipse(QRectF(cx - r * 0.69, cy - r * 0.69, r * 1.38, r * 1.38))
+        p.setPen(QPen(_with_alpha(sec_hex, int(130 * ret_dim)), 1.1))
+        _draw_dashed_ring(p, cx, cy, r * 0.69, 1.1)
 
         # Crisp degree compass readouts
         p.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
@@ -727,11 +761,22 @@ def paint_unit_optic(
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
             gx=gx, gy=gy, now=now, prism_count=4, prism_hex="#E2E8F0",
-            pupil_dark="#030B18", is_think=is_think,
+            pupil_dark="#030B18", is_think=is_think, style=style,
         )
 
     elif style == "visor":
         # ── DART: Razor-Sharp Visor Frame + Phase Scanline Sweep (NO BIG CIRCLE!) ──
+        halo = QRadialGradient(0, 0, r * 1.25)
+        halo.setColorAt(0.0, _with_alpha(pri_hex, int((70 + 90 * amp) * ret_dim)))
+        halo.setColorAt(1.0, _with_alpha(pri_hex, 0))
+        p.save()
+        p.translate(cx, cy)
+        p.scale(1.0, 0.6)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(halo))
+        p.drawEllipse(QRectF(-r * 1.25, -r * 1.25, r * 2.5, r * 2.5))
+        p.restore()
+
         # Swept multi-layer translucent HUD wireframe mask
         def _visor_poly(sx: float, sy: float):
             return QPolygonF([
@@ -750,6 +795,14 @@ def paint_unit_optic(
         p.setBrush(QBrush(_with_alpha(bg_hex, 195)))
         p.setPen(QPen(_with_alpha(pri_hex, int(235 * ret_dim)), 2.2))
         p.drawPolygon(_visor_poly(1.0, 1.0))
+
+        # Plates of the mask, lit from above
+        for side in (-1, 1):
+            for pts, shade in ((((0, -0.56), (0.78, -0.40), (0.56, -0.24), (0, -0.14)), 40), (((0.78, -0.40), (1.24, -0.14), (1.04, -0.10), (0.56, -0.24)), 26),
+                               (((0, 0.46), (0.58, 0.56), (0.60, 0.20), (0, 0.24)), 13), (((0.58, 0.56), (1.12, 0.22), (0.94, 0.14), (0.60, 0.20)), 20)):
+                p.setPen(QPen(_with_alpha(pri_hex, int(70 * ret_dim)), 0.8))
+                p.setBrush(QBrush(_with_alpha(pri_hex, int(shade * ret_dim))))
+                p.drawPolygon(QPolygonF([QPointF(cx + side * r * x, cy + r * y) for x, y in pts]))
 
         # Inner dashed frame
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -772,7 +825,7 @@ def paint_unit_optic(
             p.drawLine(QPointF(cx + side * r * 1.38, cy), QPointF(cx + side * r * 1.28, cy + r * 0.24))
 
         # Deep recessed horizontal visor channel
-        slit_h = max(11.0, r * (0.13 + 0.10 * amp + 0.02 * breath) * max(0.32, eye_open))
+        slit_h = max(2.0, r * (0.15 + 0.10 * amp + 0.02 * breath) * max(0.12, eye_open))
         channel = QPolygonF([
             QPointF(cx - r * 1.08, cy - slit_h * 0.9),
             QPointF(cx - r * 0.56, cy - slit_h * 1.45),
@@ -797,20 +850,35 @@ def paint_unit_optic(
                 QPointF(cx + side * r * 0.44, cy + slit_h * 0.68),
                 QPointF(cx + side * r * 0.07, cy + slit_h * 0.40),
             ])
-            gv = QLinearGradient(cx, cy, cx + side * r * 0.98, cy)
-            gv.setColorAt(0.0, QColor("#FFFFFF"))
-            gv.setColorAt(0.24, _blend_qcolor(pri_hex, "#FFFFFF", 0.50))
-            gv.setColorAt(0.70, _with_alpha(pri_hex, int(245 * ret_dim)))
-            gv.setColorAt(1.0, _with_alpha(pri_hex, int(65 * ret_dim)))
+            # The brightest point is the pupil, and it looks where the mouse is
+            look = cx + side * r * 0.47 + gx * r * 0.022
+            gv = QRadialGradient(look, cy + gy * 0.6, r * 0.52)
+            gv.setColorAt(0.0, _blend_qcolor(pri_hex, "#FFFFFF", 0.72))
+            gv.setColorAt(0.30, _blend_qcolor(pri_hex, "#FFFFFF", 0.22))
+            gv.setColorAt(0.75, _blend_qcolor(pri_hex, "#000000", 0.42, int(250 * ret_dim)))
+            gv.setColorAt(1.0, _blend_qcolor(pri_hex, "#000000", 0.72, int(235 * ret_dim)))
             p.setBrush(QBrush(gv))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawPolygon(seg)
 
-            # Fine interior micro-shutter vertical ticks inside the visor
-            for mt in range(1, 5):
-                mx = cx + side * r * (0.18 + mt * 0.16)
-                p.setPen(QPen(_with_alpha("#0B0616", 125), 1.0))
-                p.drawLine(QPointF(mx, cy - slit_h * 0.72), QPointF(mx, cy + slit_h * 0.55))
+            glass = QPainterPath()
+            glass.addPolygon(seg)
+            glass.closeSubpath()
+            p.save()
+            p.setClipPath(glass)
+            p.setPen(QPen(_with_alpha("#0B0616", 90), 1.0))         # fine slats that fan out from the pupil
+            p.drawLines([QLineF(look + k * r * 0.050, cy - slit_h, look + k * r * 0.072, cy + slit_h) for k in range(-11, 12) if abs(k) > 2])
+            if eye_open > 0.10:
+                wide, high = r * (0.050 + 0.020 * amp), slit_h * 1.05
+                p.setPen(QPen(_blend_qcolor(pri_hex, "#FFFFFF", 0.55), 1.2))
+                p.setBrush(QBrush(QColor("#0B0616")))
+                p.drawPolygon(QPolygonF([QPointF(look, cy - high), QPointF(look + wide, cy), QPointF(look, cy + high), QPointF(look - wide, cy)]))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(QColor(255, 255, 255, int(245 * eye_open))))
+                p.drawEllipse(QPointF(look, cy), wide * 0.42, high * 0.34)
+            p.setPen(QPen(QColor(255, 255, 255, int(150 * eye_open)), 1.6))     # light on the upper edge
+            p.drawLines([QLineF(seg[0], seg[1]), QLineF(seg[1], seg[2])])
+            p.restore()
 
         # Fine center titanium spine seam
         p.setPen(QPen(_with_alpha(sec_hex, int(200 * ret_dim)), 1.6))
@@ -821,7 +889,7 @@ def paint_unit_optic(
         sweep_speed = 2.6 if is_think or amp > 0.05 else 1.25
         sp = (now * sweep_speed) % 1.0
         sw_x = sp * r * 1.04
-        p.setPen(QPen(_with_alpha(sec_hex, int((1.0 - sp) * 255 * ret_dim)), 2.8))
+        p.setPen(QPen(_with_alpha(sec_hex, int((1.0 - sp) * 150 * ret_dim)), 1.8))
         p.drawLine(QPointF(cx - sw_x, cy - slit_h * 1.4), QPointF(cx - sw_x, cy + slit_h * 1.3))
         p.drawLine(QPointF(cx + sw_x, cy - slit_h * 1.4), QPointF(cx + sw_x, cy + slit_h * 1.3))
 
@@ -830,7 +898,7 @@ def paint_unit_optic(
 
     elif style == "sweep":
         # ── TEMPO: Razor Sonar Lock Dish + 72-Tick Azimuth Dial + Salvo Lock Pips + Glass Radar Barrel ──
-        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
+        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim, angles=(0, 90, 180))
 
         # Outer segmented radar arc ring
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -850,23 +918,23 @@ def paint_unit_optic(
         _draw_tick_dial(p, cx, cy, r * 0.82, count=72, rot_deg=dial_rot * 0.5, color_hex=pri_hex, dim=ret_dim)
         for mult in (0.66, 0.50):
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(_with_alpha(sec_hex, int(115 * ret_dim)), 1.0, Qt.PenStyle.DashLine))
-            p.drawEllipse(QRectF(cx - r * mult, cy - r * mult, r * mult * 2, r * mult * 2))
+            p.setPen(QPen(_with_alpha(sec_hex, int(115 * ret_dim)), 1.0))
+            _draw_dashed_ring(p, cx, cy, r * mult, 1.0)
 
         # Soft 360° rotating sonar sweep cone + crisp leading edge
         sweep_deg = (now * (185.0 if is_think else 95.0)) % 360.0
         p.setBrush(QBrush(_with_alpha(pri_hex, int(48 * ret_dim))))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawPie(QRectF(cx - r * 0.80, cy - r * 0.80, r * 1.60, r * 1.60), int(sweep_deg * 16), int(44 * 16))
+        p.drawPie(QRectF(cx - r * 0.80, cy - r * 0.80, r * 1.60, r * 1.60), int((sweep_deg - 44.0) * 16), int(44 * 16))
         srad = math.radians(-sweep_deg)
         p.setPen(QPen(_with_alpha(sec_hex, int(235 * ret_dim)), 1.8))
         p.drawLine(QPointF(cx, cy), QPointF(cx + math.cos(srad) * r * 0.80, cy + math.sin(srad) * r * 0.80))
 
         # Target pings with tiny lock rings
-        for idx, (ang, dist) in enumerate(((42, 0.62), (218, 0.72), (305, 0.56))):
+        for ang, dist in ((42, 0.62), (218, 0.72), (305, 0.60)):
             rad = math.radians(ang)
             px, py = cx + math.cos(rad) * r * dist, cy + math.sin(rad) * r * dist
-            pa = int(105 + 145 * max(0.0, math.sin(now * 3.0 + idx * 2.1)))
+            pa = int((70 + 185 * (1.0 - ((ang + sweep_deg) % 360.0) / 360.0) ** 2) * ret_dim)      # flares up as the sweep passes
             p.setBrush(QBrush(_with_alpha(sec_hex, pa)))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(px, py), 3.0, 3.0)
@@ -888,13 +956,13 @@ def paint_unit_optic(
             p, cx, cy, r * 0.34,
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
-            gx=gx, gy=gy, now=now, prism_count=6, prism_hex="#99F6E4",
-            pupil_dark="#031617", is_think=is_think,
+            gx=gx, gy=gy, now=now, prism_count=6, prism_hex="#99F6E4", sweep_deg=sweep_deg,
+            pupil_dark="#031617", is_think=is_think, style=style,
         )
 
     elif style == "bastion":
         # ── ANVIL: Heavy Quadrant Gun-Shield HUD Frame + 48-Tick Smart-Core Dial + Crimson Glass Barrel ──
-        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim)
+        _draw_cardinal_crosshairs(p, cx, cy, r * 1.15, pri_hex, ret_dim, angles=(90, 270))
 
         # Heavy segmented quadrant gun-shield outer arcs (steel-gold & crimson!)
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -929,8 +997,8 @@ def paint_unit_optic(
 
         # Wide subtle recessed inner visor guide frame + dashed ring
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_with_alpha(sec_hex, int(155 * ret_dim)), 1.2, Qt.PenStyle.DashLine))
-        p.drawEllipse(QRectF(cx - r * 0.66, cy - r * 0.66, r * 1.32, r * 1.32))
+        p.setPen(QPen(_with_alpha(sec_hex, int(155 * ret_dim)), 1.2))
+        _draw_dashed_ring(p, cx, cy, r * 0.66, 1.2)
         p.setPen(QPen(_with_alpha(pri_hex, int(130 * ret_dim)), 1.4))
         p.drawRoundedRect(QRectF(cx - r * 0.88, cy - r * 0.44, r * 1.76, r * 0.88), 8, 8)
 
@@ -940,7 +1008,7 @@ def paint_unit_optic(
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
             gx=gx, gy=gy, now=now, prism_count=4, prism_hex="#FECACA",
-            pupil_dark="#1A0507", is_think=is_think,
+            pupil_dark="#1A0507", is_think=is_think, style=style,
         )
 
     elif style == "orbit":
@@ -972,8 +1040,8 @@ def paint_unit_optic(
 
         # Inner dashed neural-link ring (gold accent!)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_with_alpha(sec_hex, int(165 * ret_dim)), 1.2, Qt.PenStyle.DashLine))
-        p.drawEllipse(QRectF(cx - r * 0.66, cy - r * 0.66, r * 1.32, r * 1.32))
+        p.setPen(QPen(_with_alpha(sec_hex, int(165 * ret_dim)), 1.2))
+        _draw_dashed_ring(p, cx, cy, r * 0.66, 1.2)
 
         # Royal indigo/gold glass barrel
         _draw_lens(
@@ -981,7 +1049,7 @@ def paint_unit_optic(
             pri_hex=pri_hex, sec_hex=sec_hex, bg_hex=bg_hex,
             eye_open=eye_open, speech_amp=amp, servo_ang=servo_ang,
             gx=gx, gy=gy, now=now, prism_count=6, prism_hex="#FDE68A",
-            pupil_dark="#0C0D1E", is_think=is_think,
+            pupil_dark="#0C0D1E", is_think=is_think, style=style,
         )
 
     p.restore()
@@ -1187,6 +1255,14 @@ if _QT_OK:
             cx, cy = w / 2.0, h / 2.0
             r = min(w, h) * 0.42
             pulse = 0.5 + 0.5 * math.sin(self._phase)
+            # Hexvert's own keeps its plain dot, the others get some depth
+            fill = QBrush(prim)
+            if ch.optic_style != "aperture":
+                fill = QRadialGradient(cx - r * 0.10, cy - r * 0.12, r * (0.95 if ch.optic_style == "visor" else 0.50))
+                fill.setColorAt(0.0, _blend_qcolor(primary_hex, "#FFFFFF", 0.85))
+                fill.setColorAt(0.38, prim)
+                fill.setColorAt(1.0, _blend_qcolor(primary_hex, "#000000", 0.50))
+                fill = QBrush(fill)
             core_r = r * (0.34 + 0.12 * (self._amplitude if self._state == OpticState.SPEAKING else pulse))
 
             p.setPen(QPen(border, 1.5))
@@ -1196,7 +1272,7 @@ if _QT_OK:
             if ch.optic_style == "visor":
                 # Dart: angled horizontal visor slit
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(prim)
+                p.setBrush(fill)
                 sh = max(3.0, r * 0.30 * (0.8 + 0.3 * pulse))
                 p.drawRoundedRect(QRectF(cx - r * 0.90, cy - sh / 2.0, r * 1.8, sh), 2, 2)
                 p.setPen(QPen(sec, 1.2))
@@ -1209,7 +1285,7 @@ if _QT_OK:
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawPolygon(QPolygonF(pts))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(prim)
+                p.setBrush(fill)
                 p.drawEllipse(QRectF(cx - core_r * 0.7, cy - core_r * 0.7, core_r * 1.4, core_r * 1.4))
             elif ch.optic_style == "ember":
                 p.setPen(QPen(border, 1.6))
@@ -1218,21 +1294,21 @@ if _QT_OK:
                 p.drawLine(int(cx - r * 0.7), int(cy - r * 0.52), int(cx + r * 0.7), int(cy - r * 0.52))
                 p.drawLine(int(cx - r * 0.7), int(cy + r * 0.52), int(cx + r * 0.7), int(cy + r * 0.52))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(prim)
+                p.setBrush(fill)
                 p.drawEllipse(QRectF(cx - core_r, cy - core_r, core_r * 2, core_r * 2))
             elif ch.optic_style == "bastion":
                 p.setPen(QPen(sec, 1.8))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(QRectF(cx - r * 0.92, cy - r * 0.64, r * 1.84, r * 1.28), 3, 3)
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(prim)
+                p.setBrush(fill)
                 p.drawEllipse(QRectF(cx - core_r * 0.9, cy - core_r * 0.9, core_r * 1.8, core_r * 1.8))
             else:
                 p.setPen(QPen(sec if ch.optic_style == "orbit" else border, 2.0))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(prim)
+                p.setBrush(fill)
                 p.drawEllipse(QRectF(cx - core_r, cy - core_r, core_r * 2, core_r * 2))
                 if ch.optic_style in ("compass", "sweep"):
                     p.setPen(QPen(sec, 1.0))

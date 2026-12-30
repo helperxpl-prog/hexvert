@@ -25,6 +25,21 @@ class UnitEyeTests(unittest.TestCase):
         self.assertTrue(p.isActive())
         p.end()
 
+    def test_each_eye_shuts_and_looks_around(self):
+        def shot(unit, **how):
+            im = QImage(300, 300, QImage.Format.Format_ARGB32)
+            im.fill(0)
+            p = QPainter(im)
+            paint_unit_optic(p, unit, 150, 150, 110, now=3.3, **how)
+            p.end()
+            return im
+        for t in UNIT_ORDER[1:]:
+            usual = shot(t)
+            self.assertNotEqual(usual, shot(t, eye_open=0.5), t)
+            self.assertNotEqual(shot(t, eye_open=0.5), shot(t, eye_open=0.0), t)
+            self.assertNotEqual(usual, shot(t, gaze_x=5.0), t)
+            self.assertNotEqual(usual, shot(t, speech_amp=0.8), t)
+
     def test_small_eyes_differ(self):
         shots = []
         for t in UNIT_ORDER:
