@@ -129,10 +129,13 @@ class Ear:
         """The next piece of sound, or b"" when there is none for so long."""
         if not self._sound:
             self._there.clear()
+            # Not asyncio.wait_for: before Python 3.12 that could miss being cancelled when sound arrived at the
+            # same moment, and then the old connection never ended.
+            enough = asyncio.get_running_loop().call_later(seconds, self._there.set)
             try:
-                await asyncio.wait_for(self._there.wait(), seconds)
-            except asyncio.TimeoutError:
-                return b""
+                await self._there.wait()
+            finally:
+                enough.cancel()
         return self._sound.popleft() if self._sound else b""
 
 
