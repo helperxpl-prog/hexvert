@@ -276,24 +276,49 @@ class MicrophoneTests(LiveCase):
         return go()
 
     def test_words_said_while_connecting_anew_are_kept(self):
-        async def device(_chosen, hear, _tell):
-            for n in range(1000):
+        # Without timers: the clock of Windows is so coarse that a short sleep may take no time at all.
+        async def until(true):
+            for _ in range(1000):
+                if true():
+                    return
                 await asyncio.sleep(0.01)
-                for sound in hear(n):
-                    yield sound
+            self.fail("It took too long")
 
         async def go():
-            ear = live_audio.Ear(lambda n: [b"%d" % n], print)
-            first, second = Connection(), Connection()
-            await self.listen(first, 0.1, ear)
-            await asyncio.sleep(0.1)                    # nobody is connected
-            await self.listen(second, 0.1, ear)
-            await ear.close()
-            return [int(n) for n in first.sound + second.sound]
-        with mock.patch.object(live_audio, "microphone", device):
-            numbers = asyncio.run(go())
-        self.assertGreater(len(numbers), 15)
-        self.assertEqual(numbers, list(range(len(numbers))))
+            spoken = asyncio.Queue()
+
+            async def device(_chosen, _hear, _tell):
+                while True:
+                    yield await spoken.get()
+
+            def say(*numbers):
+                for n in numbers:
+                    spoken.put_nowait(n)
+
+            async def connected(*numbers):
+                connection = Connection()
+                self.app.session = connection
+                listening = asyncio.create_task(self.app._listen())
+                await until(lambda: ear.connected)
+                say(*numbers)
+                await until(lambda: numbers[-1] in connection.sound)
+                listening.cancel()
+                await asyncio.wait([listening])
+                return connection.sound
+
+            ear = self.app._ear = live_audio.Ear(lambda n: [n], print)
+            ear._last_block = float("inf")              # this device delivers
+            with mock.patch.object(live_audio, "microphone", device):
+                self.assertEqual(await connected(*range(1, 10)), list(range(1, 10)))
+                say(*range(10, 20))                     # nobody is connected
+                await until(lambda: len(ear._sound) == 10)
+                self.assertEqual(await connected(*range(20, 30)), list(range(10, 30)))
+                say(*range(1, 1000))                     # and nobody is for long: the last seconds count
+                await until(lambda: spoken.empty())
+                self.assertEqual(list(ear._sound), list(range(1000 - ear.KEPT, 1000)))
+                await ear.close()
+        with mock.patch.object(main.types, "Blob", lambda data, mime_type: Obj(data=data)):
+            asyncio.run(go())
 
     def test_a_muted_microphone_does_not_end_the_connection(self):
         self.ui.muted = True
