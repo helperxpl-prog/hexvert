@@ -20,7 +20,7 @@ SAY = (
     ("Control the computer", "“Open Spotify.”  “Turn the volume down.”  “Take a note: buy milk.”"),
     ("Work with files", "Drop a file on the window, or: “Find where my notes talk about entropy.”"),
     ("Routines", "“Start study mode.”  “Make a routine called movie night.”"),
-    ("Change unit", "“Switch to Quill.”"),
+    ("Change unit", "“Switch to Quill.” It also changes by itself when a job needs another unit."),
 )
 
 _SHORTCUTS = (

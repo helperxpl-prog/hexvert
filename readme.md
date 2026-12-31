@@ -19,7 +19,7 @@ If you used an earlier version, your settings, keys, memory and history move ove
 | 🕑 Past conversations | **Ctrl+H** to search everything you talked about, and export it |
 | ❔ Help and search | **F1** for examples and shortcuts, **Ctrl+K** to find any action, setting, skill or routine |
 | ⚙️ Clearer settings | Five groups and a search box |
-| 👁️ Eight units | Hexvert, Prism, Kiln, Quill, Dart, Tempo, Anvil and Loom: each has its own eye, voice and way of working |
+| 👁️ Eight units | Hexvert, Prism, Kiln, Quill, Dart, Tempo, Anvil and Loom: each has its own eye, voice, way of working and tools at hand. The right one takes over by itself: ask for code and Kiln comes, ask about homework and it is Quill |
 | ✅ To-do list | *"Add buy milk to my list, remind me at 6"*. Hexvert reminds you when it is due |
 | 🗓️ Calendar and notes | Hexvert's own calendar on your computer, and daily notes in any Markdown or Obsidian folder |
 | 🔎 Document search | *"Find where my notes talk about entropy"*, in the folders you choose |

@@ -23,9 +23,12 @@ _NO_SUCH_MODEL = ("is not found", "not_found", "not supported for bidigenerateco
 LANGUAGES = ["en-IN", "en-US"]
 # Names and commands that speech recognition gets wrong when it has never heard of them.
 VOCABULARY = [
-    "Hexvert", "Prism", "Kiln", "Quill", "Tempo", "Anvil", "Loom", "Vesktop", "Discord", "EndeavourOS", "Firefox", "Chrome",
-    "Spotify", "minimize", "maximize", "switch tab",
-    "close window", "volume up", "volume down", "mute", "pause", "play",
+    "Hexvert", "Prism", "Kiln", "Quill", "Dart", "Tempo", "Anvil", "Loom", "switch to Prism", "switch to Kiln", "switch to Quill",
+    "switch to Dart", "switch to Tempo", "switch to Anvil", "switch to Loom", "switch to Hexvert", "switch mode",
+    "Vesktop", "Discord", "WhatsApp", "EndeavourOS", "Firefox", "Chrome", "Spotify", "YouTube", "Steam", "Roblox", "Kate", "Konsole",
+    "Dolphin", "VS Code", "Arduino", "ESP32", "Python", "code something", "write code", "do coding", "type code", "new file",
+    "minimize", "maximize", "switch tab", "close window", "volume up", "volume down", "mute", "unmute", "pause", "play",
+    "CPU boost", "remind me", "remove the reminder", "send it",
 ]
 
 _REFUSED = ("invalid_argument", "unknown name", "unexpected keyword")
@@ -36,7 +39,7 @@ class Extras:
 
     def __init__(self) -> None:
         self.tuning = True              # pauses, picture size, thinking
-        self.transcript = 2             # 2: languages, vocabulary and mode; 1: languages; 0: only on
+        self.transcript = 2             # 2: languages and vocabulary; 1: languages; 0: only on
         self.proactive = True           # staying silent when somebody else is spoken to
 
     def give_up_one(self, error: str) -> str:
@@ -109,8 +112,8 @@ def _is_older(model: str) -> bool:
 
 def _transcript_fields(types: Any, level: int) -> dict:
     known = types.AudioTranscriptionConfig.model_fields         # an older package has fewer of them
-    wanted = {"language_codes": LANGUAGES, "custom_vocabulary": VOCABULARY, "mode": "SMART"}
-    return {name: value for name, value in list(wanted.items())[:(0, 1, 3)[level]] if name in known}
+    wanted = {"language_codes": LANGUAGES, "custom_vocabulary": VOCABULARY}
+    return {name: value for name, value in list(wanted.items())[:(0, 1, 2)[level]] if name in known}
 
 
 def _tuning_fields(model: str) -> dict:

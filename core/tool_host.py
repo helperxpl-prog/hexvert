@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import inspect
+import json
 import logging
 import pkgutil
 import re
@@ -79,6 +80,17 @@ def judge(text: Any) -> Outcome:
     said = "" if text is None else str(text)
     if PENDING in said:
         return Outcome(WAITING, said)
+    if said.lstrip().startswith("{") and '"ok"' in said:
+        # Some tools answer with a record, and "Typing stopped" was taken for done
+        try:
+            record = json.loads(said)
+        except ValueError:
+            record = None
+        if isinstance(record, dict) and record.get("ok") is False:
+            why = str(record.get("message") or record.get("error") or "It did not work.")
+            if record.get("chars_typed"):
+                why += f" {record['chars_typed']} of {record.get('total_chars')} characters are in {record.get('target_app') or 'the program'}."
+            return Outcome(FAILED, " ".join(p for p in (why, str(record.get("setup_hint") or "")) if p))
     first_line = said.strip().split("\n", 1)[0][:300]
     return Outcome(FAILED if _SOUNDS_FAILED.search(first_line) else DONE, said or "Done.")
 

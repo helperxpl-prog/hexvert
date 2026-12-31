@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from collections import deque
 from typing import Any, AsyncIterator, Callable, Iterable
 
@@ -78,6 +79,61 @@ async def microphone(chosen: str, hear: Callable[[Any], Iterable[bytes]], tell: 
         if stream is not None:
             with DOOR:
                 stream.close()
+
+
+class Ear:
+    """The microphone, open for as long as Hexvert runs rather than for one connection.
+
+    Connecting anew takes a second or two, and Google ends every connection at some point. What is said
+    meanwhile is kept here and goes to the next one, or the first words of a sentence would be missing.
+    """
+
+    KEPT = 5 * MIC_RATE // BLOCK        # blocks: the last five seconds
+
+    def __init__(self, hear: Callable[[Any], Iterable[bytes]], tell: Callable[[str], None]) -> None:
+        self._hear, self._tell = hear, tell
+        self._sound: deque[bytes] = deque()
+        self._there = asyncio.Event()
+        self._task: Any = None
+        self._device = ""
+        self._last_block = 0.0
+        self.connected = False
+
+    def _heard(self, block: Any) -> Iterable[bytes]:
+        self._last_block = time.monotonic()
+        return self._hear(block)
+
+    async def _collect(self, device: str) -> None:
+        async for sound in microphone(device, self._heard, self._tell):
+            self._sound.append(sound)
+            while len(self._sound) > (200 if self.connected else self.KEPT):
+                self._sound.popleft()
+            self._there.set()
+
+    async def open(self, device: str) -> None:
+        """Nothing happens when this device is open and delivers sound."""
+        works = self._task and not self._task.done() and time.monotonic() - self._last_block < 2
+        if works and device == self._device:
+            return
+        await self.close()
+        self._device, self._task = device, asyncio.create_task(self._collect(device))
+
+    async def close(self) -> None:
+        task, self._task = self._task, None
+        if task:
+            task.cancel()
+            await asyncio.wait([task])
+        self._sound.clear()
+
+    async def next(self, seconds: float) -> bytes:
+        """The next piece of sound, or b"" when there is none for so long."""
+        if not self._sound:
+            self._there.clear()
+            try:
+                await asyncio.wait_for(self._there.wait(), seconds)
+            except asyncio.TimeoutError:
+                return b""
+        return self._sound.popleft() if self._sound else b""
 
 
 class Speaker:

@@ -21,7 +21,7 @@ PLUGIN = {
                 "type": "STRING",
                 "description": (
             "play, pause, play-pause, next, previous, stop, forward, backward, seek, open, shuffle, loop, status, "
-            "metadata, list-players, system-volume, volume-up, volume-down, mute or player-volume (one program only)"
+            "metadata, list-players, system-volume, volume-up, volume-down, mute, unmute or player-volume (one program only)"
         ),
             },
             "seconds": {
@@ -98,8 +98,10 @@ def run(parameters: dict, **kwargs) -> str:
     adapter = get_platform_adapter()
 
     # 1. System volume controls
-    if cmd == "mute":
-        state = {"1": "mute", "0": "unmute", "toggle": "toggle"}.get(value, "toggle")
+    if cmd in ("mute", "unmute", "toggle-mute", "mute-toggle"):
+        # "Turn the volume off" twice must not turn it on again
+        wanted = "toggle" if "toggle" in cmd else cmd
+        state = {"0": "unmute", "off": "unmute", "false": "unmute", "toggle": "toggle"}.get(value.lower(), wanted) if cmd == "mute" else wanted
         return worked(adapter.volume_control(state))
     if cmd == "volume-up":
         return worked(adapter.volume_control("up", value or "5"))

@@ -20,6 +20,7 @@ from core import action_gate, confirm, tool_shelf, undo
 from core.call_guard import CallGuard
 from core.tool_host import DONE, FAILED, Outcome, ToolError, clean_schema, judge, load_actions, load_plugins
 from core.tool_inputs import fit
+from core.unit_modes import UNITS
 
 log = logging.getLogger("hexvert.tools")
 
@@ -38,8 +39,8 @@ def _schema(name: str, description: str, required: tuple[str, ...] = (), **prope
             "parameters": {"type": "OBJECT", "properties": fields, "required": list(required)}}
 
 
-# The app's own tools. screen_process and shutdown_app need the session, so the
-# main loop registers them.
+# The app's own tools. screen_process, switch_unit and shutdown_app need the session,
+# so the main loop registers them.
 OWN_TOOLS = [
     _schema("screen_process",
             "Lets you see: takes one picture of the screen or the webcam and shows it to you. You are blind without it, "
@@ -75,6 +76,12 @@ OWN_TOOLS = [
             "Passes on the user's answer after you asked aloud whether the message that send_message typed should be sent: "
             "yes sends it, no takes it out again. Only after the user has answered; the app checks their words itself.",
             ("answer",), answer={"type": "STRING", "enum": ["yes", "no"]}),
+    _schema("switch_unit",
+            "Changes which of your eight units you are: your way of working, voice and eye. These names are you, never programs or "
+            "windows. Call it when the user asks for one, and by yourself, first, when a request belongs to another unit than "
+            "the active one: " + "; ".join(f"{u.name}: {u.field}" for u in UNITS.values())
+            + ". The answer says how to work from then on. Not for one quick action such as opening a program or the volume.",
+            ("unit",), unit={"type": "STRING", "enum": list(UNITS)}),
 ]
 
 

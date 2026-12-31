@@ -81,6 +81,10 @@ class CallGuard:
                 self._failures[call] += 1
                 return
             self._failures.pop(call, None)
+            if tool == "reminder" and args.get("action") in ("cancel", "list"):
+                # A cancelled one may be set again, and a list is out of date after every change
+                self._done = {k: v for k, v in self._done.items() if not k.startswith("reminder ")}
+                return
             if outcome.status == WAITING and (tool == "confirm_message" or PENDING not in outcome.text):
                 return                  # nothing was begun, so the next try has to be a real one
             if opens:

@@ -61,6 +61,10 @@ class BargeIn:
         self._fired = True
         return True
 
+    def begun(self) -> list[bytes]:
+        """What sounds like the user starting to talk in the last moment of our own voice, too short to interrupt for."""
+        return list(self._kept)[-self._run:] if not self._fired and self._run >= 3 and self._guard.reliable else []
+
     def take(self) -> list[bytes]:
         """Hexvert is quiet again: what the user said while interrupting, else []."""
         said = list(self._kept) if self._fired else []

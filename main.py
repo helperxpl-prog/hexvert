@@ -65,7 +65,7 @@ from core import confirm as confirm_gate
 from core.spoken_answer import yes_or_no
 from core.ai_router import get_ai_router
 from core.briefing import build_startup_briefing
-from core.echo import EchoGuard
+from core.echo import QUIET, EchoGuard
 from core.platform import get_platform_adapter
 from core.protocols import get_protocol_manager
 from core.subsystem_health import get_health_tracker
@@ -154,12 +154,16 @@ _STT_CORRECTION_RULE = (
     "[SPEECH-TO-TEXT CORRECTION]\n"
     "What the user says is recognised by a machine, so names and first words can be wrong. Take the closest app, contact or "
     "command (\"best top\" or \"vesk top\" is Vesktop, \"hexford\" is Hexvert) without mentioning it. Ask only if a wrong "
-    "guess could destroy something."
+    "guess could destroy something.\n"
+    "Think of what they are doing just then: right after an editor was opened, \"good something\" is \"code something\". But when "
+    "the words still make no sense as a request, do nothing with them: no reminder, no message, no file, no program. Say in one "
+    "short sentence what you heard and ask what they meant. Never invent a request to fit the words."
 )
 
 
 # After the last sound has left the speakers, the room still carries it for a moment.
 _TAIL_MARGIN = 0.25
+_KEEP_ALIVE = 45.0          # seconds without a sound for the service, while muted or on standby
 
 
 def _limits(can_see: bool, can_hear: bool) -> str:
@@ -248,6 +252,9 @@ class HexvertLive:
         self._barge = barge_in.BargeIn(self._echo)
         self._out_latency = 0.2
         self._tail_until = 0.0                      # until then the room still carries our voice
+        self._tail_kept: deque = deque(maxlen=8)    # (sound, loudness) of that time: the start of a word may be in it
+        self._voice_at = self._quiet_at = 0.0       # when the microphone last heard more than the room, and only the room
+        self._ear: Optional[live_audio.Ear] = None
         self._ptt = None                            # core.hotkey.PushToTalk
         self._ptt_enabled = self._ptt_held = False
 
@@ -320,6 +327,9 @@ class HexvertLive:
         )
         self.tools.register("screen_process", self._look)
         self.tools.register("shutdown_app", self._quit_by_request)
+        self.tools.register("switch_unit", self._switch_by_model)
+        self._unit_due = False                      # the unit has changed, and the connection does not know it yet
+        self._unit_decided = False                  # for the request of this turn
         self.ui.get_plugins = self.tools.plugins.overview
         self.ui.get_plugin_settings = self.tools.plugins.settings_forms
         ui.request_say = self.plugin_say
@@ -630,8 +640,64 @@ class HexvertLive:
         except Exception:
             return self._asst_name or "Hexvert"
 
-    def _on_unit_changed(self, unit_id: str, *, manual: bool = True) -> None:
-        """Keep backend assistant sender label, distinct voice profile, triggers & memory scope synced with UI switcher."""
+    def _auto_unit_allowed(self, clear: bool) -> bool:
+        """A unit chosen by hand stays for a while, except when the user's own words are `clear` about another job."""
+        from core.suite_tab import load_suite_prefs
+        return bool(load_suite_prefs().get("auto_switch_unit", True)) and (clear or time.monotonic() >= getattr(self, "_manual_unit_until", 0.0))
+
+    def _become(self, unit_id: str, *, manual: bool) -> Any:
+        """Change the unit in the middle of a talk. The eye, the name and the way of working change at once; the voice
+        belongs to the connection and follows in the next quiet moment (`_settle_unit`)."""
+        from core.unit_modes import get_unit_manager
+        manager = get_unit_manager()
+        if manager.active_id != unit_id:
+            unit = manager.switch(unit_id, persist=True)
+            self._on_unit_changed(unit.unit_id, manual=manual, later=True)
+            self.ui.apply_unit_theme(unit.unit_id, notify=False)
+        return manager.active
+
+    def _switch_by_model(self, args: dict) -> Outcome:
+        from core.unit_modes import handover, parse_unit_switch, unit_for_request, unit_id_for
+        unit_id = unit_id_for(args.get("unit"))
+        if unit_id is None:
+            return Outcome(FAILED, "There is no such unit.")
+        asked = parse_unit_switch(self.tools.request) == unit_id or bool(re.search(rf"\b{unit_id}\b", self.tools.request, re.I))
+        if not asked and not self._auto_unit_allowed(clear=unit_for_request(self.tools.request, "") == unit_id):
+            return Outcome(DONE, "Stay the unit you are: the user chose it. Go on with the request.")
+        self._unit_decided = True
+        return Outcome(DONE, handover(self._become(unit_id, manual=asked), asked))
+
+    def _fit_unit(self, request: str, tools: Iterable[str] = ()) -> str:
+        """Change to the unit this request belongs to. Gives what the model has to know then, else ""."""
+        from core.unit_modes import get_unit_manager, handover, parse_unit_switch, unit_for_request
+        question = confirm_gate.current()
+        if not request or self._unit_decided or (question and question.open):       # then it is the answer to that
+            return ""
+        asked = parse_unit_switch(request)
+        active = get_unit_manager().active_id
+        by_words = unit_for_request(request, active)
+        unit_id = asked or (by_words or unit_for_request(request, active, tools) if self._auto_unit_allowed(clear=bool(by_words)) else None)
+        if unit_id is None:
+            return ""
+        self._unit_decided = True
+        if unit_id == active:
+            return ""
+        return handover(self._become(unit_id, manual=bool(asked)), bool(asked))
+
+    async def _settle_unit(self) -> None:
+        """Connect as the new unit, with its voice, when nobody is speaking and nothing waits for an answer."""
+        while True:
+            await asyncio.sleep(0.3)
+            now, question = time.monotonic(), confirm_gate.current()
+            if now - self._voice_at < 2.0 and now - self._quiet_at < 20:
+                continue        # someone is talking, and the transcript of it comes late. (A noisy room is never quiet.)
+            if (self._unit_due and self._between_turns() and not (question and question.open)
+                    and time.monotonic() - max(self._last_user_speech, self._tail_until) > 2.0):
+                self.request_reconnect(new_voice=True, reason=f"{self._live_unit_name().title()}'s voice")
+
+    def _on_unit_changed(self, unit_id: str, *, manual: bool = True, later: bool = False) -> None:
+        """Keep backend assistant sender label, distinct voice profile, triggers & memory scope synced with UI switcher.
+        With `later` the connection is left alone for now."""
         try:
             from core.unit_modes import get_unit
             ch = get_unit(unit_id)
@@ -644,7 +710,8 @@ class HexvertLive:
                     _hold = float(load_suite_prefs().get("unit_override_sec", 120))
                 except Exception:
                     pass
-                self._manual_unit_until = time.monotonic() + _hold
+                # Hexvert is the all-rounder: whoever chooses it wants the others to come when they are needed
+                self._manual_unit_until = time.monotonic() + _hold if ch.unit_id != "hexvert" else 0.0
             try:
                 from core.suite_tab import load_suite_prefs
                 if load_suite_prefs().get("unit_chime_enabled", True):
@@ -671,10 +738,14 @@ class HexvertLive:
                 except Exception:
                     pass
                 _connected_voice = getattr(self, "_connected_live_voice_name", None)
+                # Also with the same voice: how the unit works and its tools are fixed for a connection
+                if self._restart is not None:
+                    if later:
+                        self._unit_due = True
+                    else:
+                        self.request_reconnect(new_voice=True, reason=ch.name)
                 if _use_tv and (_connected_voice != _new_prof.gemini_voice or _prev_voice != _new_prof.gemini_voice):
                     self._last_live_voice_name = _new_prof.gemini_voice
-                    if self._restart is not None:
-                        self.request_reconnect(new_voice=True, reason=f"unit voice: {ch.hud_name} ({_new_prof.gemini_voice})")
                     logging.getLogger("hexvert.unit_modes").info(
                         "unit Gemini Live voice switched: %s -> %s (%s)",
                         _connected_voice or _prev_voice, _new_prof.gemini_voice, ch.hud_name,
@@ -721,6 +792,7 @@ class HexvertLive:
         self._restart_keeps_talk = keep_context and (self._restart_keeps_talk or not waiting)
         self._restart_drops_handle = new_voice or not keep_context or (self._restart_drops_handle and waiting)
         self._restart_reason = reason
+        self._unit_due = False
         self._forget()
         if self._loop and self._restart:
             self._loop.call_soon_threadsafe(self._restart.set)
@@ -813,6 +885,7 @@ class HexvertLive:
         self._last_user_speech = time.monotonic()
         self._last_answer = ""
         self.tools.new_request(text)
+        self._unit_decided = False
         if text and not img_bytes and self._typed_answer(text):
             return
 
@@ -1041,6 +1114,9 @@ class HexvertLive:
         _comp_log.debug("Routed text=%r qa_ctx_len=%d", text, len(_qa_ctx))
 
         if self._loop and self.session:
+            change = self._fit_unit(text)
+            if change:
+                enriched_text = f"[YOUR UNIT HAS CHANGED]\n{change}\n\n[OWNER REQUEST]\n{enriched_text}"
             self._session_log.append(f"User: {text}")
             self._lately.append(f"User: {text}")
             if img_bytes:
@@ -1624,7 +1700,7 @@ class HexvertLive:
 
         if for_live:
             parts.append(_STT_CORRECTION_RULE)
-            _all_decls = tool_shelf.compact(_all_decls)
+            _all_decls = tool_shelf.compact(_all_decls, keep=unit.tools)
 
         return "\n".join(parts), _all_decls
 
@@ -1754,23 +1830,36 @@ class HexvertLive:
         closed = self.ui.muted or (self._ptt_enabled and not self._ptt_held)
 
         if self._is_speaking:
+            self._tail_kept.clear()
             if (barge_in.enabled() and not self.ui.muted and not self._ptt_enabled
                     and self._barge.feed(block, live_audio.MIC_RATE, loudness)):
                 threading.Thread(target=self.interrupt, daemon=True, name="hexvert-barge-in").start()
             return ()
+        self._tail_kept.extend((sound, loudness) for sound in self._barge.begun())
         beginning = self._barge.take()              # what they said while interrupting, or nothing
         if self.ui.muted or self._ptt_enabled:
             beginning = []
+            self._tail_kept.clear()
         if beginning:
             self._tail_until = 0.0
+            self._tail_kept.clear()
         if time.monotonic() >= self._tail_until:
             self._echo.reset()
+            if self._tail_kept and self._tail_kept[-1][1] < QUIET:      # nobody had begun
+                self._tail_kept.clear()
         elif self._echo.is_user_speech(block, live_audio.MIC_RATE, loudness):
             self._tail_until = 0.0
         else:
+            self._tail_kept.append((block.tobytes(), loudness))
             return ()
+        beginning = [*(sound for sound, _ in self._tail_kept), *beginning]
+        self._tail_kept.clear()
         if closed:
             return ()
+        if loudness >= QUIET:
+            self._voice_at = time.monotonic()
+        else:
+            self._quiet_at = time.monotonic()
         self.ui.set_audio_level(loudness)
         try:
             from core.mood_detector import record_audio_chunk
@@ -1780,8 +1869,29 @@ class HexvertLive:
         return (*beginning, block.tobytes())
 
     async def _listen(self) -> None:
-        async for sound in live_audio.microphone(get_input_device(), self._hear, self.ui.write_log):
-            await self.session.send_realtime_input(audio=types.Blob(data=sound, mime_type=f"audio/pcm;rate={live_audio.MIC_RATE}"))
+        if self._ear is None:
+            self._ear = live_audio.Ear(self._hear, self.ui.write_log)
+        await self._ear.open(get_input_device())
+        self._ear.connected = True
+        flowing, quiet_since = False, time.monotonic()
+        try:
+            while True:
+                sound = await self._ear.next(1.0)
+                now = time.monotonic()
+                if not sound:
+                    if flowing and (self.ui.muted or self._ptt_enabled):
+                        # Told that no more is coming, the service answers at once instead of waiting for silence
+                        flowing = False
+                        await self.session.send_realtime_input(audio_stream_end=True)
+                    if now - quiet_since < _KEEP_ALIVE:
+                        continue
+                    sound = bytes(live_audio.BLOCK * 2)     # pure silence, or the service hangs up after two minutes
+                else:
+                    flowing = True
+                quiet_since = now
+                await self.session.send_realtime_input(audio=types.Blob(data=sound, mime_type=f"audio/pcm;rate={live_audio.MIC_RATE}"))
+        finally:
+            self._ear.connected = False
 
     def _about_to_play(self, samples) -> None:
         """The eye moves with this sound when it is heard, and the echo guard has to know it."""
@@ -1844,13 +1954,16 @@ class HexvertLive:
         if answer:
             self._live_model.worked()
         if self._interrupted:                       # this was the rest of an answer nobody wanted
-            self._interrupted = False
+            self._interrupted = self._unit_decided = False
             return
         if said:
             self._last_answer = ""
             self.ui.write_log(f"You: {said}")
             self._session_log.append(f"User: {said}")
             self._lately.append(f"User: {said}")
+            if said != self.tools.request:
+                self.tools.new_request(said)
+            self._fit_unit(said)                    # when it was answered without a tool
             if stack is not None:
                 stack.handle_user_utterance(said)
             logging.getLogger("hexvert.comprehension").debug("STT final transcript=%r", said)
@@ -1864,15 +1977,29 @@ class HexvertLive:
                 self._speak_external_tts(answer)
             elif stack is not None and stack.interrupted:
                 stack.schedule_resume_after_reply()
+        self._unit_decided = False
         if self._camera_answer_due:
             self._camera_answer_due = self._vision_busy = False
             self._loop.call_later(2.0, self.ui.stop_camera_stream)
+
+    def _only_a_switch(self, names: list[str]) -> bool:
+        """"Switch to Prism" is no program to open or window to find, though the model may take it for one."""
+        from core.unit_modes import parse_unit_switch
+        return parse_unit_switch(self.tools.request) is not None and set(names) <= {"open_app", "window_control", "browser_control"}
 
     async def _use_tools(self, calls) -> None:
         asked = self._heard.text
         if asked and asked != self.tools.request:
             self.tools.new_request(asked)
-        answers = [await self._answer_call(call) for call in calls]
+        names = [str((call.args or {}).get("name")) if call.name == tool_shelf.NAME else call.name for call in calls]
+        # The unit follows the job even when the model does not think of it
+        if {"send_message", "confirm_message"} & set(names):
+            self._unit_decided = True               # the words of a message say nothing about the job
+        change = "" if "switch_unit" in names else await asyncio.to_thread(self._fit_unit, self.tools.request, names)
+        answers = [await self._answer_call(call) for call in calls] if not self._only_a_switch(names) else [
+            types.FunctionResponse(id=call.id, name=call.name, response=Outcome(DONE, "The unit was changed instead.").for_model()) for call in calls]
+        if change:
+            answers[0].response["unit"] = change
         self._live_turn_over, self._last_message = False, time.monotonic()
         await self.session.send_tool_response(function_responses=answers)
         if self._pending_vision:
@@ -2027,7 +2154,7 @@ class HexvertLive:
                 self._begin(session, bool(continued or self._lately))
                 await _until_one_ends(
                     self._restart.wait(), self._receive(), self._listen(), self._speaker.run(get_output_device(), self.ui.write_log),
-                    self._say_notes(), self._watch_computer(), self._watch_topics(), self._start_a_chat(), self._fall_asleep())
+                    self._say_notes(), self._settle_unit(), self._watch_computer(), self._watch_topics(), self._start_a_chat(), self._fall_asleep())
             self._apply_restart()
             self._backoff = 3.0
             return 0.0
@@ -2050,7 +2177,7 @@ class HexvertLive:
         self.session, self._talking_as = session, self._live_unit_name()
         self._speaker = live_audio.Speaker(self.set_speaking, self._about_to_play)
         self._heard.take(), self._answer.take()
-        self._live_turn_over, self._interrupted, self._vad_active = True, False, False
+        self._live_turn_over, self._interrupted, self._vad_active, self._unit_decided = True, False, False, False
         self._pending_vision, self._vision_busy, self._camera_answer_due = None, False, False
         self._health.set_status("ai_backend", "online", "Gemini Live Voice")
         if continued:
@@ -2127,6 +2254,8 @@ class HexvertLive:
         """Any provider without a live voice. Requests come from the window; here only the background work runs."""
         name, model = str(settings.get("provider") or "ollama").upper(), settings.get("model")
         self._router_active = True
+        if self._ear is not None:                   # nobody listens there
+            await self._ear.close()
         self._awake = not self._wake_enabled
         if is_configured():
             label = f"{name} ({model})" if model else name

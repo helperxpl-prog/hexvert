@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import main
 from core import barge_in, confirm, live_audio, live_link
 from core.tool_host import DONE, Outcome
+from core.unit_modes import UnitModeManager
 
 
 def words(heard=None, said=None, done=False, interrupted=False):
@@ -52,8 +53,8 @@ class Connection:
     async def send_tool_response(self, function_responses):
         self.results.append(function_responses)
 
-    async def send_realtime_input(self, audio):
-        self.sound.append(audio.data)
+    async def send_realtime_input(self, audio=None, audio_stream_end=None):
+        self.sound.append(audio.data if audio else "end")
 
 
 class LiveCase(unittest.TestCase):
@@ -241,6 +242,130 @@ class MicrophoneTests(LiveCase):
         self.app._is_speaking, self.app._tail_until = False, time.monotonic() + 5
         with mock.patch.object(self.app._barge, "take", return_value=[b"beginning"]):
             self.assertEqual(self.heard(), [b"beginning", self.block.tobytes()])
+
+
+    def test_the_first_word_right_after_an_answer_is_whole(self):
+        self.app._tail_until = time.monotonic() + 5
+        quiet = np.zeros((1024, 1), np.int16)
+        with mock.patch.object(self.app._echo, "is_user_speech", side_effect=[False, False, True]):
+            self.assertEqual(self.heard() + list(self.app._hear(quiet)), [])
+            self.assertEqual(self.heard(), [self.block.tobytes(), quiet.tobytes(), self.block.tobytes()])
+        self.assertEqual(self.heard(), [self.block.tobytes()])
+
+    def test_silence_after_an_answer_is_not_sent_later(self):
+        self.app._tail_until = time.monotonic() + 0.05
+        quiet = np.zeros((1024, 1), np.int16)
+        self.assertEqual(list(self.app._hear(quiet)), [])
+        time.sleep(0.06)
+        self.assertEqual(self.heard(), [self.block.tobytes()])
+
+    def listen(self, connection, seconds, ear):
+        async def go():
+            self.app.session, self.app._ear = connection, ear
+            await main._until_one_ends(self.app._listen(), asyncio.sleep(seconds))
+        return go()
+
+    def test_words_said_while_connecting_anew_are_kept(self):
+        async def device(_chosen, hear, _tell):
+            for n in range(1000):
+                await asyncio.sleep(0.01)
+                for sound in hear(n):
+                    yield sound
+
+        async def go():
+            ear = live_audio.Ear(lambda n: [b"%d" % n], print)
+            first, second = Connection(), Connection()
+            await self.listen(first, 0.1, ear)
+            await asyncio.sleep(0.1)                    # nobody is connected
+            await self.listen(second, 0.1, ear)
+            await ear.close()
+            return [int(n) for n in first.sound + second.sound]
+        with mock.patch.object(live_audio, "microphone", device):
+            numbers = asyncio.run(go())
+        self.assertGreater(len(numbers), 15)
+        self.assertEqual(numbers, list(range(len(numbers))))
+
+    def test_a_muted_microphone_does_not_end_the_connection(self):
+        self.ui.muted = True
+        connection = Connection()
+
+        async def go():
+            ear = live_audio.Ear(self.app._hear, print)
+            ear._sound.append(b"last word")
+            with mock.patch.object(ear, "open", mock.AsyncMock()), mock.patch.object(main, "_KEEP_ALIVE", 1.5):
+                await self.listen(connection, 2.3, ear)
+        asyncio.run(go())
+        self.assertEqual(connection.sound, [b"last word", "end", bytes(2048)])
+
+
+class UnitByItselfTests(LiveCase):
+    def setUp(self):
+        super().setUp()
+        self.manager = UnitModeManager(config_path=Path("/nonexistent/x.json"))
+        for patch in (mock.patch("core.unit_modes.get_unit_manager", return_value=self.manager),
+                      mock.patch("core.suite_tab.load_suite_prefs", return_value={"unit_chime_enabled": False})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.run_tool = mock.patch.object(self.app.tools, "run", return_value=Outcome(DONE, "ok")).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_the_job_brings_its_unit_and_the_model_hears_of_it(self):
+        sent = self.talk(words(heard="Open Arduino and do coding."), message(call="open_app"), words(said="Done."), words(done=True))
+        self.assertEqual(self.manager.active_id, "kiln")
+        self.assertIn("KILN", sent.results[0][0].response["unit"])
+        self.run_tool.assert_called_once()
+        self.assertTrue(self.app._unit_due)             # the voice follows when it is quiet
+        self.ui.apply_unit_theme.assert_called_with("kiln", notify=False)
+
+    def test_a_units_name_is_no_program(self):
+        sent = self.talk(words(heard="Switch to Prism."), message(call="window_control"), words(said="Prism here."), words(done=True))
+        self.assertEqual(self.manager.active_id, "prism")
+        self.run_tool.assert_not_called()
+        self.assertIn("Prism here", sent.results[0][0].response["unit"])
+
+    def test_without_any_tool(self):
+        self.talk(words(heard="Explain photosynthesis"), words(said="Plants eat light."), words(done=True))
+        self.assertEqual(self.manager.active_id, "quill")
+
+    def test_the_one_chosen_by_hand_stays_unless_the_words_are_clear(self):
+        self.app._on_unit_changed(self.manager.switch("loom").unit_id)
+        self.app.tools.new_request("Tell me about owls")
+        self.assertIn("Stay", self.app._switch_by_model({"unit": "quill"}).text)
+        self.talk(words(heard="Mujhe yaad dilana"), message(call="reminder"), words(said="Theek."), words(done=True))
+        self.assertEqual(self.manager.active_id, "loom")
+        self.talk(words(heard="Now write a Python script"), message(call="code_helper"), words(said="Done."), words(done=True))
+        self.assertEqual(self.manager.active_id, "kiln")
+        with mock.patch("core.suite_tab.load_suite_prefs", return_value={"auto_switch_unit": False, "unit_chime_enabled": False}):
+            self.talk(words(heard="Explain photosynthesis"), words(said="Light."), words(done=True))
+        self.assertEqual(self.manager.active_id, "kiln")
+
+    def test_the_words_of_a_message_change_nothing(self):
+        self.talk(words(heard="On WhatsApp let Sam know the exam is tomorrow"), message(call="send_message"), words(said="Send it?"), words(done=True))
+        self.assertEqual(self.manager.active_id, "hexvert")
+
+    def test_the_model_changes_it(self):
+        self.app.tools.new_request("I want to learn about owls")
+        told = self.app._switch_by_model({"unit": "Quill"})
+        self.assertIn("Do not mention the change", told.text)
+        self.assertEqual(self.manager.active_id, "quill")
+
+    def test_the_voice_waits_for_a_quiet_moment(self):
+        self.app._become("kiln", manual=False)
+        self.app._unit_due = True
+        restarts = []
+
+        async def go():
+            with mock.patch.object(self.app, "request_reconnect", side_effect=lambda **k: restarts.append(k) or setattr(self.app, "_unit_due", False)):
+                self.app._last_user_speech = time.monotonic()
+                await main._until_one_ends(self.app._settle_unit(), asyncio.sleep(0.7))
+                self.assertEqual(restarts, [])
+                self.app._last_user_speech, self.app._voice_at, self.app._quiet_at = 0.0, time.monotonic(), time.monotonic()      # talking, not yet transcribed
+                await main._until_one_ends(self.app._settle_unit(), asyncio.sleep(0.7))
+                self.assertEqual(restarts, [])
+                self.app._voice_at = 0.0
+                await main._until_one_ends(self.app._settle_unit(), asyncio.sleep(0.7))
+        asyncio.run(go())
+        self.assertEqual(len(restarts), 1)
 
 
 class SwitchTests(LiveCase):

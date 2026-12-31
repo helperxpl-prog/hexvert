@@ -6,11 +6,15 @@ Scheduler on Windows, launchd on macOS. Nothing of Hexvert has to run then.
 """
 from __future__ import annotations
 
+import json
+import logging
 import plistlib
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Sequence
@@ -19,6 +23,8 @@ from xml.sax.saxutils import escape
 
 from core.paths import get_reminders_dir
 from core.tool_host import ToolError
+
+log = logging.getLogger("hexvert.reminder")
 
 TITLE = "Hexvert Reminder"
 
@@ -132,6 +138,83 @@ def _on_mac(when: datetime, text: str, job: str) -> str:
     return problem
 
 
+# ── Which are set ────────────────────────────────────────────────────────────
+# The systems keep the appointment but cannot tell what it was about, so that is written down here.
+
+_writing = threading.Lock()
+
+
+def _ledger() -> Path:
+    return get_reminders_dir() / "reminders.json"
+
+
+def _waiting(now: datetime) -> list[dict]:
+    """The reminders that are still to come, the next one first."""
+    try:
+        kept = json.loads(_ledger().read_text(encoding="utf-8"))
+        return sorted((r for r in kept if datetime.fromisoformat(r["when"]) > now), key=lambda r: r["when"])
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError):
+        log.warning("The list of reminders cannot be read")
+        return []
+
+
+def _write(reminders: list[dict]) -> None:
+    file = _ledger()
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(reminders, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError as exc:              # the reminder itself is set all the same
+        log.warning("The list of reminders was not saved: %s", exc)
+
+
+def _said(r: dict) -> str:
+    return f"{r['text']} ({datetime.fromisoformat(r['when']):%A %d %B at %H:%M})"
+
+
+def _take_back(job: str) -> str:
+    """Remove it from the system; '' when that worked."""
+    if sys.platform == "win32":
+        (get_reminders_dir() / f"{job}.ps1").unlink(missing_ok=True)
+        return _command(["schtasks", "/Delete", "/TN", job, "/F"])
+    if sys.platform == "darwin":
+        label = f"com.hexvert.{job}"
+        (Path.home() / "Library/LaunchAgents" / f"{label}.plist").unlink(missing_ok=True)
+        return _command(["launchctl", "remove", label])
+    return _command(["systemctl", "--user", "stop", f"{job}.timer"])
+
+
+def _list(now: datetime) -> str:
+    waiting = _waiting(now)
+    return "Reminders set: " + "; ".join(map(_said, waiting)) + "." if waiting else "No reminders are set."
+
+
+def _cancel(which: str, now: datetime) -> str:
+    """The one that fits the words; without words the one that was set last; all with "all"."""
+    with _writing:
+        waiting = _waiting(now)
+        if not waiting:
+            raise ToolError("There is no reminder that is still to come.")
+        words = {w for w in re.findall(r"\w+", which.lower()) if len(w) > 2}
+        if which.strip().lower() in ("all", "everything", "all reminders"):
+            chosen = waiting
+        elif words:
+            fits = {r["job"]: len(words & set(re.findall(r"\w+", r["text"].lower()))) for r in waiting}
+            best = max(fits.values())
+            chosen = [r for r in waiting if best and fits[r["job"]] == best]
+            if len(chosen) != 1:
+                raise ToolError(("Several fit. " if chosen else f"None is about '{which}'. ") + "Set are: "
+                                + "; ".join(map(_said, waiting)) + ". Ask which one, or give its words as message.")
+        else:
+            chosen = [max(waiting, key=lambda r: r.get("made", ""))]
+        failed = {r["job"]: problem for r in chosen if (problem := _take_back(r["job"]))}
+        _write([r for r in waiting if r not in chosen or r["job"] in failed])
+    if failed:
+        raise ToolError(f"The system did not remove it: {next(iter(failed.values()))[:200]}")
+    return "Removed: " + "; ".join(map(_said, chosen)) + "."
+
+
 # ── The tool ─────────────────────────────────────────────────────────────────
 
 def _moment(day: str, clock: str) -> datetime:
@@ -158,8 +241,12 @@ def _when(parameters: dict, now: datetime) -> datetime:
 
 
 def reminder(parameters: dict, player=None) -> str:
+    now, action = datetime.now(), str(parameters.get("action") or "set").strip().lower()
+    if action == "list":
+        return _list(now)
+    if action == "cancel":
+        return _cancel(str(parameters.get("message") or ""), now)
     text = " ".join(str(parameters.get("message") or "Reminder").split())[:200]
-    now = datetime.now()
     when = _when(parameters, now)
     if when <= now:
         raise ToolError(f"{when:%d %B %Y %H:%M} is in the past; it is {now:%d %B %Y %H:%M} now. No reminder was set.")
@@ -169,6 +256,8 @@ def reminder(parameters: dict, player=None) -> str:
     if problem:
         raise ToolError(f"The system did not accept the reminder: {problem[:200]}. "
                         "add_task with a due time works too, as long as Hexvert is open then.")
+    with _writing:
+        _write([*_waiting(now), {"job": job, "when": f"{when:%Y-%m-%dT%H:%M:%S}", "text": text, "made": now.isoformat()}])
     if player:
         player.write_log(f"SYS: Reminder set for {when:%d %b %H:%M}: {text}")
     return f"Reminder set for {when:%A %d %B at %H:%M}: {text}"
@@ -176,16 +265,18 @@ def reminder(parameters: dict, player=None) -> str:
 
 TOOL = {
     "name": "reminder",
-    "description": "Reminders, alarms and timers: a notification at a time or after some minutes, even if Hexvert is closed then.",
+    "description": "Reminders, alarms and timers: a notification at a time or after some minutes, even if Hexvert is closed then. "
+                   "Also lists the ones that are set and cancels one.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "message": {"type": "STRING", "description": "What to remind the user of"},
+            "action": {"type": "STRING", "enum": ["set", "list", "cancel"], "description": "set if left out"},
+            "message": {"type": "STRING", "description": "What to remind the user of. To cancel: words of that reminder, "
+                                                         "all, or nothing for the one set last"},
             "in_minutes": {"type": "NUMBER", "description": "For 'in 20 minutes' or a timer; then no date and time"},
             "date": {"type": "STRING", "description": "Such as 2026-12-31; today if left out"},
             "time": {"type": "STRING", "description": "24 hours, such as 18:30"},
         },
-        "required": ["message"],
     },
     "handler": reminder,
 }

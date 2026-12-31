@@ -1,6 +1,8 @@
 """What the model is offered, how its calls are put right, and what Hexvert knows by itself."""
 import json
+import re
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -12,9 +14,11 @@ sys.path.insert(0, str(ROOT))
 from actions import reminder, web_search
 from core import confirm, handbook, live_link, tool_shelf
 from core.intent_router import MODE_DOCS, tools_for_request
-from core.tool_host import DONE, FAILED, WAITING, Outcome, ToolError
+from core.call_guard import CallGuard
+from core.tool_host import DONE, FAILED, WAITING, Outcome, ToolError, judge
 from core.tool_inputs import fit
 from core.tool_runner import ToolRunner
+from core.unit_modes import UNITS, handover, parse_unit_switch, unit_for_request
 
 
 def runner():
@@ -33,7 +37,7 @@ class ShelfTests(unittest.TestCase):
         self.assertEqual(special["name"], tool_shelf.NAME)
         direct = {d["name"] for d in self.short[:-1]}
         self.assertEqual(direct | set(special["parameters"]["properties"]["name"]["enum"]), {d["name"] for d in self.all})
-        self.assertLess(len(self.short), 42)
+        self.assertLess(len(self.short), 43)
         self.assertLess(len(json.dumps(self.short)), 0.75 * len(json.dumps(self.all)))
 
     def test_every_line_names_a_real_tool_and_the_inputs_it_needs(self):
@@ -148,6 +152,88 @@ class ReminderTimeTests(unittest.TestCase):
         for bad in ({}, {"in_minutes": "soon"}, {"time": "late"}):
             with self.assertRaises(ToolError):
                 self.when(**bad)
+
+
+class ReminderListTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.system = []
+        for patch in (mock.patch.object(reminder, "get_reminders_dir", return_value=Path(folder.name)),
+                      mock.patch.object(reminder, "_command", lambda args, text="": self.system.append(args) or ""),
+                      mock.patch.object(reminder.shutil, "which", return_value="/bin/x"), mock.patch.object(reminder.sys, "platform", "linux")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_list_and_cancel(self):
+        with self.assertRaisesRegex(ToolError, "no reminder"):
+            reminder.reminder({"action": "cancel"})
+        for text, minutes in (("Call the dentist", 30), ("Water the plants", 20), ("Call the bank", 10)):
+            reminder.reminder({"message": text, "in_minutes": minutes})
+        self.assertRegex(reminder.reminder({"action": "list"}), "bank.*plants.*dentist")
+        with self.assertRaisesRegex(ToolError, "Several"):
+            reminder.reminder({"action": "cancel", "message": "call"})
+        with self.assertRaisesRegex(ToolError, "None is about"):
+            reminder.reminder({"action": "cancel", "message": "football"})
+        self.assertIn("dentist", reminder.reminder({"action": "cancel", "message": "the dentist"}))
+        self.assertEqual(self.system[-1][:3], ["systemctl", "--user", "stop"])
+        self.assertIn("bank", reminder.reminder({"action": "cancel"}))          # the one set last
+        self.assertIn("plants", reminder.reminder({"action": "cancel", "message": "all"}))
+        self.assertEqual(reminder.reminder({"action": "list"}), "No reminders are set.")
+
+    def test_one_that_was_cancelled_can_be_set_again(self):
+        guard, args = CallGuard(), {"message": "x", "in_minutes": 5}
+        guard.after("reminder", args, Outcome(DONE, "set"))
+        self.assertIsNotNone(guard.before("reminder", args))
+        guard.after("reminder", {"action": "cancel"}, Outcome(DONE, "gone"))
+        self.assertIsNone(guard.before("reminder", args))
+
+
+class UnitTests(unittest.TestCase):
+    def test_a_unit_that_is_asked_for(self):
+        for text, unit in (("Switch to Prism.", "prism"), ("Can you switch to kiln, please?", "kiln"), ("change mode to dart", "dart"),
+                           ("Switch to coding mode", "kiln"), ("switch to prison", "prism"), ("switch back to Hexvert", "hexvert"),
+                           ("switch to dark mode", None), ("switch to Firefox", None), ("go to Loom", None), ("activate study mode", None)):
+            self.assertEqual(parse_unit_switch(text), unit, text)
+
+    def test_the_unit_that_fits_a_request(self):
+        for text, unit in (("Open Arduino and do coding.", "kiln"), ("Code something, anything.", "kiln"),
+                           ("Can you type a code for Arduino automatic garage inside Kate?", "kiln"), ("build me a website for my shop", "anvil"),
+                           ("explain photosynthesis", "quill"), ("remind me to study physics at 5", "tempo"), ("compare these two phones", "prism"),
+                           ("what do you know about me", "loom"), ("msg kuba that I have an exam", None), ("text Sam the code is 4432", None),
+                           ("play the history of rock", None), ("Open Kate with a new file.", None), ("Increase system volume.", None),
+                           ("scan the QR code", None), ("highest memory usage", None), ("open task manager", None), ("hello", None)):
+            self.assertEqual(unit_for_request(text, "hexvert"), unit, text)
+        self.assertIsNone(unit_for_request("fix this bug", "kiln"))
+        self.assertIsNone(unit_for_request("fix this bug", "anvil"))
+        self.assertEqual(unit_for_request("mujhe paanch baje yaad dilana", "hexvert", ["reminder"]), "tempo")
+
+    def test_every_unit_has_real_tools_at_hand_and_says_how_it_works(self):
+        for unit in UNITS.values():
+            self.assertTrue(set(unit.tools) <= set(tool_shelf.SHELF), unit.name)
+            self.assertIn(unit.name.upper(), handover(unit, False))
+        everything = runner().declarations()
+        self.assertIn("snooze_task", {d["name"] for d in tool_shelf.compact(everything, keep=UNITS["tempo"].tools)})
+        known = {d["name"] for d in everything}
+        for unit in UNITS.values():             # the names in the text exist
+            self.assertEqual({w for w in re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", unit.specialist_prompt)}
+                             - known - {"target_app", "code_safe_indent", "screen_debug"}, set(), unit.name)
+
+
+class RecordTests(unittest.TestCase):
+    def test_a_record_that_says_it_failed(self):
+        stopped = judge(json.dumps({"ok": False, "message": "Typing stopped (Esc x2)", "chars_typed": 40, "total_chars": 900, "target_app": "Kate"}))
+        self.assertEqual(stopped.status, FAILED)
+        self.assertIn("40 of 900 characters are in Kate", stopped.text)
+        self.assertEqual(judge(json.dumps({"ok": True, "message": "Typed"})).status, DONE)
+
+    def test_mute_and_unmute(self):
+        from plugins import media_control
+        with mock.patch.object(media_control, "get_platform_adapter") as adapter:
+            adapter.return_value.volume_control.return_value = mock.Mock(ok=True, message="ok")
+            for command, wanted in (("mute", "mute"), ("unmute", "unmute"), ("toggle-mute", "toggle")):
+                media_control.run({"command": command})
+                adapter.return_value.volume_control.assert_called_with(wanted)
 
 
 class PageTests(unittest.TestCase):

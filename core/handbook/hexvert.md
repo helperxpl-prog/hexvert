@@ -22,7 +22,7 @@ Settings, Camera and wake word. The first time it fetches a speech model of abou
 Esc stops Hexvert at once. "Interrupt by talking" in Settings, Camera and wake word, lets the user just speak; it works best with headphones.
 
 ## The eight units | unit switch quill prism kiln dart tempo anvil loom personality
-Hexvert, Prism, Kiln, Quill, Dart, Tempo, Anvil and Loom. Each has its own eye, voice and way of working; Quill is the one for studying. "Switch to Quill" or Ctrl+Shift+T changes the unit, and the conversation goes on. To start over on purpose, type "new conversation" or choose it with Ctrl+K. Hexvert can also switch by itself; that is in Settings, on the page with units, notes and smart home.
+Hexvert, Prism, Kiln, Quill, Dart, Tempo, Anvil and Loom. Each has its own eye, voice, way of working and tools at hand: Hexvert everyday things, Prism research and proof, Kiln code and repair, Quill studying, Dart speed, Tempo reminders and planning, Anvil big builds, Loom memory and habits. The right one takes over by itself when a request needs it ("write a Python script" brings Kiln); one quick action, such as opening a program, changes nothing. "Switch to Quill", "coding mode" or Ctrl+Shift+T changes it by hand, and the conversation goes on. The eye changes at once, the voice a moment later. A unit chosen by hand stays for two minutes when it is not clear that another job has begun. To start over on purpose, type "new conversation" or choose it with Ctrl+K. Switching by itself can be turned off, and the two minutes changed, in Settings, on the page with units, notes and smart home.
 
 ## Hand gestures | camera hand control mouse pinch
 "Turn on gestures" starts them, F8 or "turn off gestures" ends them. The camera follows one hand: it moves the pointer, and a pinch clicks and drags. Good light and one hand in view help. The camera is chosen in Settings, Camera and wake word.
@@ -34,7 +34,7 @@ Settings, Camera and wake word, lists every camera; choose the real one if a vir
 "Make a routine called movie night" saves one, "start movie night" runs it. They are edited in Settings, Routines. A step can open a program or a website, set a timer, silence notifications, set the volume, change the unit, switch lights or say something.
 
 ## Reminders, tasks and calendar | todo alarm timer schedule
-Reminders come even when Hexvert is closed. To-do items with a time are announced while Hexvert runs, and can repeat. The calendar is Hexvert's own, on this computer; it is not connected to Google or Outlook.
+Reminders come even when Hexvert is closed. "Which reminders are set" lists them and "remove the reminder" cancels one. To-do items with a time are announced while Hexvert runs, and can repeat. The calendar is Hexvert's own, on this computer; it is not connected to Google or Outlook.
 
 ## What Hexvert remembers | memory forget privacy delete facts
 Facts the user tells Hexvert are kept on this computer. Settings, What Hexvert remembers, shows every one and can delete or export them. "Remember that ..." adds one.

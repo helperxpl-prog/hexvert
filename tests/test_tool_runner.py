@@ -353,7 +353,7 @@ class Smaller(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "not a date"):
             r.reminder({"date": "tomorrow", "time": "10:00", "message": "x"})
         seen = []
-        with mock.patch.object(r, "_command", lambda args, text="": seen.append(args) or ""), \
+        with mock.patch.object(r, "_command", lambda args, text="": seen.append(args) or ""), mock.patch.object(r, "_write"), \
                 mock.patch.object(r.shutil, "which", return_value="/bin/x"), mock.patch.object(r.sys, "platform", "linux"):
             r.reminder({"date": "2099-01-02", "time": "18:30", "message": "Pay $5 & 10%"})
         self.assertIn("--on-calendar=2099-01-02 18:30:00", seen[0])
