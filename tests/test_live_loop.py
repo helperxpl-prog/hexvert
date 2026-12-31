@@ -1,6 +1,7 @@
 """The voice conversation, with a pretended connection and pretended devices."""
 import asyncio
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -33,6 +34,7 @@ class Connection:
 
     def __init__(self, *script):
         self.script, self.sent, self.results, self.sound = list(script), [], [], []
+        self.used_up = False
 
     async def receive(self):
         while self.script:
@@ -45,6 +47,7 @@ class Connection:
             yield item
             if item.server_content and item.server_content.turn_complete:
                 return
+        self.used_up = True             # and all of it has been dealt with
         await asyncio.sleep(60)
 
     async def send_client_content(self, turns, turn_complete):
@@ -76,10 +79,17 @@ class LiveCase(unittest.TestCase):
         """Run one connection for a moment, without its background work."""
         connection = Connection(*script)
 
+        async def enough():
+            await asyncio.sleep(seconds)
+            for _ in range(750):        # a slow computer needs longer
+                if connection.used_up:
+                    break
+                await asyncio.sleep(0.02)
+
         async def go():
             self.app._loop, self.app._restart = asyncio.get_running_loop(), asyncio.Event()
             self.app._begin(connection, False)
-            jobs = [self.app._receive(), self.app._say_notes(), self.app._speaker.run("", self.ui.write_log), asyncio.sleep(seconds)]
+            jobs = [self.app._receive(), self.app._say_notes(), self.app._speaker.run("", self.ui.write_log), enough()]
             if during:
                 jobs.append(asyncio.to_thread(lambda: (during(), time.sleep(seconds))))
             await main._until_one_ends(*jobs)
@@ -301,7 +311,9 @@ class MicrophoneTests(LiveCase):
 class UnitByItselfTests(LiveCase):
     def setUp(self):
         super().setUp()
-        self.manager = UnitModeManager(config_path=Path("/nonexistent/x.json"))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.manager = UnitModeManager(config_path=Path(folder.name) / "settings.json")
         for patch in (mock.patch("core.unit_modes.get_unit_manager", return_value=self.manager),
                       mock.patch("core.suite_tab.load_suite_prefs", return_value={"unit_chime_enabled": False})):
             patch.start()
