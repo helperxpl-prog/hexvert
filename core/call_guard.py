@@ -14,7 +14,7 @@ import time
 from collections import Counter
 from typing import Optional
 
-from core.tool_host import DONE, FAILED, WAITING, Outcome
+from core.tool_host import DONE, FAILED, PENDING, WAITING, Outcome
 
 REPEAT_SECONDS = 6.0
 TRIES = 3                       # of one failing call in one request
@@ -81,6 +81,8 @@ class CallGuard:
                 self._failures[call] += 1
                 return
             self._failures.pop(call, None)
+            if outcome.status == WAITING and (tool == "confirm_message" or PENDING not in outcome.text):
+                return                  # nothing was begun, so the next try has to be a real one
             if opens:
                 self._tabs += 1
                 if tool in _PLAYS:

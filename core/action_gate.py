@@ -3,7 +3,8 @@ core/action_gate.py — The one checkpoint every AI tool call passes through.
 
 main.py asks `check()` before it runs a tool the model requested:
 
-  - messages to other people, and switching WiFi off, wait for CONFIRM on the HUD;
+  - messages to other people are typed into the chat at once, but Enter is pressed only
+    after the user has said yes, aloud or with the button; switching WiFi off waits for the button;
   - while a confirmation or a typed terminal command is waiting for the user,
     the model may not move the mouse or press keys, or it could answer for them;
   - the model may not press Enter inside a terminal. `terminal_agent` types
@@ -18,7 +19,8 @@ import re
 from typing import Callable, Optional
 
 from core import confirm
-from core.tool_host import ToolError
+from core.message_draft import Draft
+from core.tool_host import WAITING, Outcome, ToolError
 from core.permissions import RiskLevel, classify_action_risk
 
 # Tools that simulate the user's mouse or keyboard.
@@ -104,21 +106,46 @@ def _terminal_waiting() -> bool:
         return False
 
 
-def check(name: str, args: dict, run: Callable[[], str]) -> Optional[str]:
+def _app_of(name: str, args: dict) -> str:
+    return {"send_message": _text(args, "platform") or "WhatsApp", "whatsapp_send_message": "WhatsApp"}.get(name, "Discord")
+
+
+def _type_and_ask(name: str, args: dict, title: str, text: str, draft: Callable[[bool], str]) -> str | Outcome:
+    """Type the message, leave Enter alone, and have the user asked aloud."""
+    before = confirm.current()
+    again = bool(before and before.spoken and before.title == title)      # the box may still hold the last version
+    if before and before.open:
+        if not before.spoken:
+            raise ToolError(f"Nothing was done: the user still has to answer '{before.title}' on screen.")
+        if not again:
+            return Outcome(WAITING, f"Nothing was typed yet: '{before.title}' still waits for the user's yes or no. Get that answer "
+                                    "first, pass it on with confirm_message, and then call this again.")
+        if before.detail == text:
+            return confirm.waiting_text(title, text)
+    if before:
+        confirm.withdraw()
+    draft(again)
+    person = _text(args, "receiver", "contact", "target", "recipient")
+    typed = Draft(_app_of(name, args), person, own_tool=name != "send_message")
+    return confirm.request(key=name, title=title, detail=text, run=typed.send, refuse=typed.discard, spoken=True)
+
+
+def check(name: str, args: dict, run: Callable[[], str], draft: Optional[Callable[[bool], str]] = None) -> str | Outcome | None:
     """None when the call may run now, else the text for the model while the user decides.
 
     Raises ToolError when the call is not allowed at this moment.
 
-    `run` performs the call; it is kept and used only if the user confirms."""
+    `run` performs the call; it is kept and used only if the user confirms.
+    `draft` does everything but send a message; with True it empties the message box first."""
     args = args or {}
     message = _message_request(name, args)
     is_input = (name in _INPUT_TOOLS
                 and _text(args, "action").lower() not in _PASSIVE_ACTIONS)
 
     if is_input or message:
-        if confirm.pending_title():
+        if is_input and confirm.pending_title():
             raise ToolError("A confirmation is waiting on screen and only the user can answer it. "
-                    "Ask them to press CONFIRM or CANCEL. Do not use the mouse or keyboard until then.")
+                    "Ask them for their answer. Do not use the mouse or keyboard until then.")
         if _terminal_waiting():
             raise ToolError("A typed command is waiting in the terminal and only the user can press Enter. "
                     "Ask them to approve or dismiss it first.")
@@ -128,8 +155,9 @@ def check(name: str, args: dict, run: Callable[[], str]) -> Optional[str]:
                 "Use terminal_agent to type the command and let them approve it.")
 
     if message:
-        title, detail = message
-        return confirm.request(key=name, title=title, detail=detail, run=run)
+        if draft is None:
+            raise ToolError("Messages cannot be sent from here. Use send_message.")
+        return _type_and_ask(name, args, *message, draft)
 
     if name == "arduino_compile_and_upload" and _truthy(args.get("upload")):
         return confirm.request(key=name, title=f"Upload to the board on {_text(args, 'port') or 'the serial port'}",

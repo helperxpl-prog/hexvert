@@ -76,6 +76,7 @@ def execute(action="send", contact="", message="", **kwargs) -> str:
     )
     message = str(message or kwargs.get("text") or kwargs.get("body") or "").strip()
     shortcut = str(kwargs.get("search_shortcut") or "ctrl+alt+slash")
+    draft = str(kwargs.get("draft") or "")          # typed but not sent; set by the app
 
     # Resolve self-referential contacts ('myself', 'me', 'self', 'you' -> 'You')
     contact, is_self = resolve_contact(contact)
@@ -93,8 +94,8 @@ def execute(action="send", contact="", message="", **kwargs) -> str:
             if not message:
                 raise ToolError("WhatsApp: no message specified to reply with.")
             if contact:
-                return comms.send_message(contact, message, search_shortcut=shortcut)
-            return comms.reply_message(message)
+                return comms.send_message(contact, message, search_shortcut=shortcut, draft=draft)
+            return comms.reply_message(message, draft=draft)
 
         if action in _SEARCH_ACTIONS:
             if not contact:
@@ -106,7 +107,7 @@ def execute(action="send", contact="", message="", **kwargs) -> str:
                 raise ToolError("WhatsApp: no contact specified to send message to.")
             if not message:
                 raise ToolError("WhatsApp: no message specified to send.")
-            return comms.send_message(contact, message, search_shortcut=shortcut)
+            return comms.send_message(contact, message, search_shortcut=shortcut, draft=draft)
 
         raise ToolError(f"WhatsApp plugin: unsupported action '{action}'.")
 

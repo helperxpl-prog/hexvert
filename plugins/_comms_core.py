@@ -267,16 +267,10 @@ class CommsEngine:
             if self._abort.is_set():
                 raise AbortedError("Typing aborted.")
             if line:
-                if sys.platform == "linux" and self.ydotool_bin and self.socket_path:
-                    clean = "".join(ch for ch in line if ch.isascii() and ch.isprintable())
-                    if clean:
-                        self._ydotool("type", "-d", "1", "-H", "1", "--", clean)
-                        typed += len(clean)
-                else:
-                    res = self._adapter.type_text(line)
-                    if not res.ok:
-                        raise CommsError(res.message)
-                    typed += len(line)
+                res = self._adapter.type_text(line)     # knows every script, and lets go of each key at once
+                if not res.ok:
+                    raise CommsError(res.message)
+                typed += len(line)
 
             if i < len(lines) - 1:
                 self.press_shift_enter()

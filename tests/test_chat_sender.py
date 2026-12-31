@@ -35,6 +35,10 @@ class ChatSenderTests(unittest.TestCase):
         self.assertIn("was sent in Telegram", self.send())
         self.assertEqual(self.log, ["esc", "esc", "ctrl+f", "ctrl+a", ("type", "Aman"), "enter", ("type", "late"), "enter"])
 
+    def test_a_draft_stops_before_enter(self):
+        self.assertIn("not sent", self.send(draft="again"))
+        self.assertEqual(self.log[-4:], ["enter", "ctrl+a", "backspace", ("type", "late")])
+
     def test_wrong_chat_wrong_window_or_no_answer(self):
         for answer, reason in (("no: Amanda", "Amanda"), ("", "could not be checked")):
             with self.assertRaisesRegex(ToolError, reason):

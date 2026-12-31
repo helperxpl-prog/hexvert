@@ -161,8 +161,17 @@ class Runner(unittest.TestCase):
         confirm.bind(lambda *a: None, lambda: None)
         self.addCleanup(confirm.bind, None, None)
         self.addCleanup(confirm.resolve, False)
-        out = self.runner.run("send_message", {"receiver": "Ana", "message_text": "hi", "platform": "WhatsApp"})
-        self.assertEqual(out.for_model()["status"], WAITING)
+        # Never the real tool here: it would type into the chats of whoever runs the tests.
+        with mock.patch.object(self.runner, "_perform", return_value=Outcome(DONE, "typed")) as did, \
+                mock.patch("core.action_gate.Draft") as typed:
+            out = self.runner.run("send_message", {"receiver": "Ana", "message_text": "hi", "platform": "WhatsApp"})
+            self.assertEqual(out.for_model()["status"], WAITING)
+            did.assert_called_once_with("whatsapp_send_message", {"action": "send", "contact": "Ana", "message": "hi", "draft": "new"})
+            typed.return_value.send.assert_not_called()
+        self.assertEqual(self.runner.run("confirm_message", {"answer": "yes"}).status, WAITING)
+        confirm.hear("yes", typed=True)
+        typed.return_value.send.return_value = "The message to Ana was sent."
+        self.assertEqual(self.runner.run("confirm_message", {"answer": "yes"}).status, DONE)
 
     def test_thanks_does_not_close_the_app(self):
         for text, quits in (("thanks, that is all for now", False), ("ok thank you", False), ("shut down hexvert", True),

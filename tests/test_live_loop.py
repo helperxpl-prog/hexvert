@@ -13,7 +13,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import main
-from core import barge_in, live_audio, live_link
+from core import barge_in, confirm, live_audio, live_link
 from core.tool_host import DONE, Outcome
 
 
@@ -129,6 +129,39 @@ class ConversationTests(LiveCase):
         self.assertTrue(self.app._between_turns())
         self.app._vad_active, self.app._last_user_speech = True, time.monotonic() - 10
         self.assertTrue(self.app._between_turns())
+
+
+class SpokenYesTests(LiveCase):
+    """A message that is typed and waits: only what the user says after the question can send it."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        confirm.bind(show=lambda *a: None, hide=lambda: None)
+        self.addCleanup(confirm.bind, None, None)
+        self.addCleanup(confirm.withdraw)
+        confirm.request("send_message", "Send this to Ana", "late", lambda: self.sent.append("yes") or "sent",
+                        refuse=lambda: self.sent.append("no") or "taken out", spoken=True)
+
+    def test_a_yes_after_the_question_sends_it(self):
+        call = message(call="confirm_message")
+        call.tool_call.function_calls[0].args = {"answer": "yes"}
+        talk = self.talk(words(said="Send it to Ana?"), words(done=True), words(heard="Yes"), words(heard=" please."), call)
+        self.assertEqual(self.sent, ["yes"])
+        self.assertEqual(talk.results[0][0].response["status"], DONE)
+
+    def test_the_end_of_the_request_is_no_answer(self):
+        call = message(call="confirm_message")
+        call.tool_call.function_calls[0].args = {"answer": "yes"}
+        self.talk(words(heard="tell Ana yes I am late"), words(said="Done"), call)
+        self.assertEqual(self.sent, [])
+
+    def test_a_typed_yes_or_no_needs_no_model(self):
+        for text, does in (("hmm", []), ("no", ["no"])):
+            with mock.patch.object(self.app, "_post"), mock.patch.object(self.app, "_handle_router_request"):
+                self.app._typed_answer(text)
+            time.sleep(0.05)
+            self.assertEqual(self.sent, does)
 
 
 class TypedRequestTests(LiveCase):

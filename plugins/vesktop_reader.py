@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 
 from plugins._comms_core import AbortedError, CommsError, CommsEngine, get_engine
+from core.message_draft import must_be_in_front
 from core.tool_host import ToolError
 
 log = logging.getLogger("hexvert.vesktop")
@@ -67,9 +68,10 @@ _READ_ACTIONS = {"read", "fetch", "check", "get"}
 
 
 def _send(engine: CommsEngine, target: str, message: str,
-          shortcut: str, search_only: bool = False) -> None:
+          shortcut: str, search_only: bool = False, draft: str = "") -> None:
     with engine.session():
         engine.focus_window(WINDOW_NAMES, WINDOW_CLASSES, settle=FOCUS_SETTLE)
+        must_be_in_front("discord")
         engine.pause(0.15, 0.30)
 
         if target:
@@ -87,7 +89,11 @@ def _send(engine: CommsEngine, target: str, message: str,
             engine.press_enter()
             engine.pause(*AFTER_SWITCH)
 
+        if draft == "again":
+            engine.clear_field()
         engine.human_type(message)
+        if draft:
+            return                                     # typed; Enter waits for the user's yes
         engine.pause(0.25, 0.55)
         engine.press_enter()
 
@@ -109,6 +115,7 @@ def execute(action="send", target="", message="", **kwargs) -> str:
     )
     message = str(message or kwargs.get("text") or kwargs.get("body") or "").strip()
     shortcut = str(kwargs.get("search_shortcut") or SEARCH_SHORTCUT)
+    draft = str(kwargs.get("draft") or "")
 
     if search_only and not target:
         raise ToolError("Vesktop: no target specified to search for.")
@@ -116,11 +123,11 @@ def execute(action="send", target="", message="", **kwargs) -> str:
         raise ToolError("Vesktop: no message specified to send.")
 
     try:
-        _send(get_engine(), target, message, shortcut, search_only)
+        _send(get_engine(), target, message, shortcut, search_only, draft)
         if search_only:
             return f"Typed '{target}' into the Vesktop Quick Switcher."
         where = target if target else "the currently open chat"
-        return f"Message dispatched to {where} on Vesktop."
+        return f"The message to {where} is typed, not sent." if draft else f"Message dispatched to {where} on Vesktop."
     except AbortedError:
         raise ToolError("Sending on Vesktop was stopped.")
     except CommsError as exc:

@@ -60,9 +60,13 @@ class ShelfTests(unittest.TestCase):
         self.addCleanup(confirm.bind, None, None)
         for name, inputs in (("vesktop_send_message", {"target": "Sam", "message": "hi"}), ("desktop_suite", {"action": "WiFi", "target": "off"}),
                              ("whatsapp_send_message", {"contact": "Sam", "message": "hi"})):
-            with mock.patch.object(self.runner, "_perform") as did:
+            with mock.patch.object(self.runner, "_perform", return_value=Outcome(DONE, "typed")) as did, \
+                    mock.patch("core.action_gate.Draft") as typed:
+                typed.return_value.discard.return_value = ""
                 self.assertEqual(self.runner.run("special_tool", {"name": name, "inputs": json.dumps(inputs)}).status, WAITING, name)
-                did.assert_not_called()
+                for call in did.call_args_list:                 # typed at most, never sent
+                    self.assertEqual(call.args[1]["draft"], "new", name)
+                typed.return_value.send.assert_not_called()
             confirm.resolve(False)
 
     def test_a_message_goes_to_the_plugin_of_its_app(self):

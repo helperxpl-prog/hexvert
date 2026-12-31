@@ -104,7 +104,7 @@ MODE_TOOL_ALLOWLIST: dict[str, set[str]] = {
     },
     MODE_GENERAL: {
         "open_app", "web_search", "look_up", "weather_report", "reminder", "youtube_video",
-        "send_message", "browser_control", "protocol_control", "system_status",
+        "send_message", "confirm_message", "browser_control", "protocol_control", "system_status",
         "type_into_active_app", "open_in_default_app", "code_helper",
         "computer_settings", "screen_process", "save_memory", "recall_memory",
         "snooze_task", "delete_task", "calendar_list", "calendar_add", "vault_note",

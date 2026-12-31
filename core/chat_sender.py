@@ -2,7 +2,7 @@
 core/chat_sender.py — Sending a message through a chat program, the way a person would.
 
 Open the program, look up the person, check that the right chat is open, type,
-press Enter. The check matters: nothing is sent when another window came to the
+press Enter once the user has said yes (`core/message_draft.py`). The check matters: nothing is sent when another window came to the
 front or when a different chat is open.
 """
 from __future__ import annotations
@@ -129,8 +129,8 @@ def _through_site(name: str, address: str, person: str) -> None:
     _click("the box for writing a message")
 
 
-def send(platform: str, person: str, message: str) -> str:
-    """Send it, or raise ToolError with the reason. Runs only after the user has agreed."""
+def send(platform: str, person: str, message: str, draft: str = "") -> str:
+    """Type it, and send it unless it is a `draft` ("again": instead of what is in the box). ToolError says why it did not work."""
     key = which(platform)
     if key in SITES:
         name, address = SITES[key]
@@ -143,9 +143,14 @@ def send(platform: str, person: str, message: str) -> str:
     _is_open(person, name)
     if not _in_front(words):
         raise ToolError(f"Another window came in front of {name}. Nothing was sent.")
+    if draft == "again":
+        from core.message_draft import empty_box
+        empty_box()
     keyboard.type_text(" ".join(message.split("\n")) if "\n" in message else message)
     time.sleep(0.2)
     if not _in_front(words):
         raise ToolError(f"Another window came in front of {name} while typing. The message was not sent.")
+    if draft:
+        return f"The message to {person} is typed in {name}, not sent."
     keyboard.press("enter")
     return f"The message to {person} was sent in {name}."

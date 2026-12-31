@@ -32,7 +32,7 @@ log = logging.getLogger("hexvert.tools")
 DONE, FAILED, WAITING = "done", "failed", "waiting_for_user"
 
 _IDENTIFIER = re.compile(r"[A-Za-z_]\w{0,63}", re.ASCII)
-_PENDING = "[CONFIRMATION_PENDING]"
+PENDING = "[CONFIRMATION_PENDING]"
 # Older plugins return their errors as ordinary text.
 _SOUNDS_FAILED = re.compile(
     r"^\W*(?:ERR(?:OR)?\b|failed\b|could ?n[o']t\b|cannot\b|can't\b|unable to\b|unknown (?:action|tool|command)\b"
@@ -49,7 +49,7 @@ class ToolError(Exception):
 _NEXT = {
     FAILED: "This has not happened. If the reason may have passed, call the tool again now, before you answer. If "
             "something else can do it, use that. Otherwise tell the user what did not work.",
-    WAITING: "This has not happened yet. Say out loud now, in one sentence, what the user needs to confirm on screen.",
+    WAITING: "This has not happened yet. Say out loud now, in one sentence, what the user needs to answer or confirm, as the result says.",
 }
 
 
@@ -77,7 +77,7 @@ class Outcome:
 def judge(text: Any) -> Outcome:
     """Work out from a tool's plain answer whether the job got done."""
     said = "" if text is None else str(text)
-    if _PENDING in said:
+    if PENDING in said:
         return Outcome(WAITING, said)
     first_line = said.strip().split("\n", 1)[0][:300]
     return Outcome(FAILED if _SOUNDS_FAILED.search(first_line) else DONE, said or "Done.")

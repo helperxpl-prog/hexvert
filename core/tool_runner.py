@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from core import action_gate, tool_shelf, undo
+from core import action_gate, confirm, tool_shelf, undo
 from core.call_guard import CallGuard
 from core.tool_host import DONE, FAILED, Outcome, ToolError, clean_schema, judge, load_actions, load_plugins
 from core.tool_inputs import fit
@@ -71,6 +71,10 @@ OWN_TOOLS = [
             "Takes back the last thing you changed: a file you moved, made or wrote, or a setting such as volume or "
             "brightness. For the undo of the program on screen use computer_settings.",
             action={"type": "STRING", "enum": ["undo", "list"]}),
+    _schema("confirm_message",
+            "Passes on the user's answer after you asked aloud whether the message that send_message typed should be sent: "
+            "yes sends it, no takes it out again. Only after the user has answered; the app checks their words itself.",
+            ("answer",), answer={"type": "STRING", "enum": ["yes", "no"]}),
 ]
 
 
@@ -87,6 +91,7 @@ class ToolRunner:
             "close_camera": self._close_camera, "system_status": self._system_status,
             "manage_monitor": self._monitor, "manage_news": self._news,
             "save_memory": self._remember, "recall_memory": self._recall, "undo": self._undo,
+            "confirm_message": self._confirm_message,
         }
         names = {t["name"] for t in OWN_TOOLS}
         self.actions = load_actions(actions_dir, names)
@@ -165,7 +170,8 @@ class ToolRunner:
 
     def _attempt(self, name: str, args: dict) -> Outcome:
         try:
-            held = action_gate.check(name, args, lambda: self._confirmed(name, args))
+            held = action_gate.check(name, args, lambda: self._confirmed(name, args),
+                                     lambda again: self._confirmed(name, {**args, "draft": "again" if again else "new"}))
             if held is not None:
                 return held if isinstance(held, Outcome) else judge(held)
             return self._perform(name, args)
@@ -250,6 +256,9 @@ class ToolRunner:
     def _recall(self, args: dict) -> str:
         from memory.memory_manager import search_memory
         return search_memory(str(args.get("query") or ""))
+
+    def _confirm_message(self, args: dict) -> str:
+        return confirm.answer(str(args.get("answer") or "").strip().lower() == "yes")
 
     def _undo(self, args: dict) -> str:
         if str(args.get("action") or "").strip().lower() != "list":

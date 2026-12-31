@@ -62,6 +62,7 @@ from actions.screen_processor import camera_picture, screen_picture
 from actions.system_monitor import SystemMonitor
 from core import audio_devices, barge_in, live_audio, live_link, tool_shelf
 from core import confirm as confirm_gate
+from core.spoken_answer import yes_or_no
 from core.ai_router import get_ai_router
 from core.briefing import build_startup_briefing
 from core.echo import EchoGuard
@@ -812,6 +813,8 @@ class HexvertLive:
         self._last_user_speech = time.monotonic()
         self._last_answer = ""
         self.tools.new_request(text)
+        if text and not img_bytes and self._typed_answer(text):
+            return
 
         if not text and img_bytes:
             text = "Analyze what is shown in this capture."
@@ -1482,6 +1485,18 @@ class HexvertLive:
 
     # ── Saying something to the model ────────────────────────────────────────
 
+    def _typed_answer(self, text: str) -> bool:
+        """A short yes or no to a message that waits for it. Anything longer goes to the model."""
+        question = confirm_gate.current()
+        if not question or not question.open or not question.spoken:
+            return False
+        confirm_gate.hear(text, typed=True)
+        verdict = yes_or_no(text)
+        if verdict is None or len(text.split()) > 3:
+            return False
+        confirm_gate.resolve(verdict)
+        return True
+
     async def _ask(self, *parts: Any) -> None:
         """A turn for the model, of text and (bytes, mime) pictures. It will answer."""
         content = [{"text": part} if isinstance(part, str) else {"inline_data": {"data": part[0], "mime_type": part[1]}} for part in parts]
@@ -1786,6 +1801,7 @@ class HexvertLive:
                     self._resume_handle = handle.new_handle
                 if message.data:
                     self._live_turn_over = False
+                    confirm_gate.asked_aloud()
                     if not self._interrupted and not self._outside_voice():
                         self._speaker.add(message.data)
                 if message.server_content:
@@ -1803,8 +1819,10 @@ class HexvertLive:
     def _on_words(self, sc) -> None:
         if sc.output_transcription:
             self._answer.add(sc.output_transcription.text)
+            confirm_gate.asked_aloud()
         if sc.input_transcription and self._heard.add(sc.input_transcription.text):
             _STT_LOG.debug("Raw input_transcription: %r", sc.input_transcription.text)
+            confirm_gate.hear(sc.input_transcription.text)
             self._live_turn_over, self._last_user_speech, self._vad_active = False, time.monotonic(), True
             if self._speech_stack is not None:
                 self._speech_stack.note_user_speech_start()
@@ -1817,6 +1835,7 @@ class HexvertLive:
 
     def _on_turn_complete(self) -> None:
         self._live_turn_over, self._vad_active = True, False
+        confirm_gate.turn_over()
         self._speaker.complete()
         stack = self._speech_stack
         if stack is not None:
