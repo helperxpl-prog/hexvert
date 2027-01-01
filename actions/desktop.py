@@ -176,7 +176,7 @@ def _use(name: str, args: dict) -> str:
     from core import action_gate
     tools = {"file_controller": file_controller, "computer_control": computer_control, "computer_settings": computer_settings,
              "wallpaper": _wallpaper}
-    waiting = action_gate.check(name, args, lambda: "")
+    waiting = action_gate.check(name, args, lambda: "", messages=False)
     if waiting:
         raise ToolError(waiting)
     return tools[name](args)

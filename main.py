@@ -62,7 +62,6 @@ from actions.screen_processor import camera_picture, screen_picture
 from actions.system_monitor import SystemMonitor
 from core import audio_devices, barge_in, live_audio, live_link, tool_shelf
 from core import confirm as confirm_gate
-from core.spoken_answer import yes_or_no
 from core.ai_router import get_ai_router
 from core.briefing import build_startup_briefing
 from core.echo import QUIET, EchoGuard
@@ -670,8 +669,7 @@ class HexvertLive:
     def _fit_unit(self, request: str, tools: Iterable[str] = ()) -> str:
         """Change to the unit this request belongs to. Gives what the model has to know then, else ""."""
         from core.unit_modes import get_unit_manager, handover, parse_unit_switch, unit_for_request
-        question = confirm_gate.current()
-        if not request or self._unit_decided or (question and question.open):       # then it is the answer to that
+        if not request or self._unit_decided or confirm_gate.pending_title():       # then it is the answer to that
             return ""
         asked = parse_unit_switch(request)
         active = get_unit_manager().active_id
@@ -688,10 +686,10 @@ class HexvertLive:
         """Connect as the new unit, with its voice, when nobody is speaking and nothing waits for an answer."""
         while True:
             await asyncio.sleep(0.3)
-            now, question = time.monotonic(), confirm_gate.current()
+            now = time.monotonic()
             if now - self._voice_at < 2.0 and now - self._quiet_at < 20:
                 continue        # someone is talking, and the transcript of it comes late. (A noisy room is never quiet.)
-            if (self._unit_due and self._between_turns() and not (question and question.open)
+            if (self._unit_due and self._between_turns() and not confirm_gate.pending_title()
                     and time.monotonic() - max(self._last_user_speech, self._tail_until) > 2.0):
                 self.request_reconnect(new_voice=True, reason=f"{self._live_unit_name().title()}'s voice")
 
@@ -886,8 +884,6 @@ class HexvertLive:
         self._last_answer = ""
         self.tools.new_request(text)
         self._unit_decided = False
-        if text and not img_bytes and self._typed_answer(text):
-            return
 
         if not text and img_bytes:
             text = "Analyze what is shown in this capture."
@@ -1561,18 +1557,6 @@ class HexvertLive:
 
     # ── Saying something to the model ────────────────────────────────────────
 
-    def _typed_answer(self, text: str) -> bool:
-        """A short yes or no to a message that waits for it. Anything longer goes to the model."""
-        question = confirm_gate.current()
-        if not question or not question.open or not question.spoken:
-            return False
-        confirm_gate.hear(text, typed=True)
-        verdict = yes_or_no(text)
-        if verdict is None or len(text.split()) > 3:
-            return False
-        confirm_gate.resolve(verdict)
-        return True
-
     async def _ask(self, *parts: Any) -> None:
         """A turn for the model, of text and (bytes, mime) pictures. It will answer."""
         content = [{"text": part} if isinstance(part, str) else {"inline_data": {"data": part[0], "mime_type": part[1]}} for part in parts]
@@ -1911,7 +1895,6 @@ class HexvertLive:
                     self._resume_handle = handle.new_handle
                 if message.data:
                     self._live_turn_over = False
-                    confirm_gate.asked_aloud()
                     if not self._interrupted and not self._outside_voice():
                         self._speaker.add(message.data)
                 if message.server_content:
@@ -1929,10 +1912,8 @@ class HexvertLive:
     def _on_words(self, sc) -> None:
         if sc.output_transcription:
             self._answer.add(sc.output_transcription.text)
-            confirm_gate.asked_aloud()
         if sc.input_transcription and self._heard.add(sc.input_transcription.text):
             _STT_LOG.debug("Raw input_transcription: %r", sc.input_transcription.text)
-            confirm_gate.hear(sc.input_transcription.text)
             self._live_turn_over, self._last_user_speech, self._vad_active = False, time.monotonic(), True
             if self._speech_stack is not None:
                 self._speech_stack.note_user_speech_start()
@@ -1945,7 +1926,6 @@ class HexvertLive:
 
     def _on_turn_complete(self) -> None:
         self._live_turn_over, self._vad_active = True, False
-        confirm_gate.turn_over()
         self._speaker.complete()
         stack = self._speech_stack
         if stack is not None:
@@ -1993,7 +1973,7 @@ class HexvertLive:
             self.tools.new_request(asked)
         names = [str((call.args or {}).get("name")) if call.name == tool_shelf.NAME else call.name for call in calls]
         # The unit follows the job even when the model does not think of it
-        if {"send_message", "confirm_message"} & set(names):
+        if "send_message" in names:
             self._unit_decided = True               # the words of a message say nothing about the job
         change = "" if "switch_unit" in names else await asyncio.to_thread(self._fit_unit, self.tools.request, names)
         answers = [await self._answer_call(call) for call in calls] if not self._only_a_switch(names) else [

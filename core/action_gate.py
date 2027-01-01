@@ -3,8 +3,8 @@ core/action_gate.py — The one checkpoint every AI tool call passes through.
 
 main.py asks `check()` before it runs a tool the model requested:
 
-  - messages to other people are typed into the chat at once, but Enter is pressed only
-    after the user has said yes, aloud or with the button; switching WiFi off waits for the button;
+  - messages go out at once, because the user asked for that; only the steps of a
+    desktop job may not send any. Switching WiFi off waits for the button;
   - while a confirmation or a typed terminal command is waiting for the user,
     the model may not move the mouse or press keys, or it could answer for them;
   - the model may not press Enter inside a terminal. `terminal_agent` types
@@ -19,8 +19,7 @@ import re
 from typing import Callable, Optional
 
 from core import confirm
-from core.message_draft import Draft
-from core.tool_host import WAITING, Outcome, ToolError
+from core.tool_host import ToolError
 from core.permissions import RiskLevel, classify_action_risk
 
 # Tools that simulate the user's mouse or keyboard.
@@ -46,28 +45,16 @@ def _truthy(value) -> bool:
     return str(value).strip().lower() in ("true", "1", "yes")
 
 
-def _message_request(name: str, args: dict) -> Optional[tuple[str, str]]:
-    """(title, detail) when this call would send a message, else None."""
+def sends_message(name: str, args: dict) -> bool:
+    """Would this call send something to another person?"""
     action = _text(args, "action").lower()
-    if name == "send_message":
-        app, who, body = _text(args, "platform") or "WhatsApp", _text(args, "receiver"), _text(args, "message_text")
-    elif name == "whatsapp_send_message":
-        if action in ("open", "launch", "locate", "find", "search"):
-            return None
-        app, who, body = "WhatsApp", _text(args, "contact"), _text(args, "message")
-    elif name == "vesktop_send_message":
-        if action == "search":
-            return None
-        app, who, body = "Discord", _text(args, "target"), _text(args, "message")
-    elif name == "vesktop_messenger":
-        if "auto_send" in args and not args["auto_send"]:
-            return None
-        app, who, body = "Discord", _text(args, "recipient"), _text(args, "message")
-    else:
-        return None
-    if not body:
-        return None          # the tool itself asks for the missing text
-    return f"Send this {app} message to {who or 'the open chat'}", body
+    if name == "whatsapp_send_message":
+        return action not in ("open", "launch", "locate", "find", "search")
+    if name == "vesktop_send_message":
+        return action != "search"
+    if name == "vesktop_messenger":
+        return bool(args.get("auto_send", True))
+    return name == "send_message"
 
 
 def _presses_enter(name: str, args: dict) -> bool:
@@ -106,39 +93,15 @@ def _terminal_waiting() -> bool:
         return False
 
 
-def _app_of(name: str, args: dict) -> str:
-    return {"send_message": _text(args, "platform") or "WhatsApp", "whatsapp_send_message": "WhatsApp"}.get(name, "Discord")
-
-
-def _type_and_ask(name: str, args: dict, title: str, text: str, draft: Callable[[bool], str]) -> str | Outcome:
-    """Type the message, leave Enter alone, and have the user asked aloud."""
-    before = confirm.current()
-    again = bool(before and before.spoken and before.title == title)      # the box may still hold the last version
-    if before and before.open:
-        if not before.spoken:
-            raise ToolError(f"Nothing was done: the user still has to answer '{before.title}' on screen.")
-        if not again:
-            return Outcome(WAITING, f"Nothing was typed yet: '{before.title}' still waits for the user's yes or no. Get that answer "
-                                    "first, pass it on with confirm_message, and then call this again.")
-        if before.detail == text:
-            return confirm.waiting_text(title, text)
-    if before:
-        confirm.withdraw()
-    draft(again)
-    person = _text(args, "receiver", "contact", "target", "recipient")
-    typed = Draft(_app_of(name, args), person, own_tool=name != "send_message")
-    return confirm.request(key=name, title=title, detail=text, run=typed.send, refuse=typed.discard, spoken=True)
-
-
-def check(name: str, args: dict, run: Callable[[], str], draft: Optional[Callable[[bool], str]] = None) -> str | Outcome | None:
+def check(name: str, args: dict, run: Callable[[], str], *, messages: bool = True) -> Optional[str]:
     """None when the call may run now, else the text for the model while the user decides.
 
     Raises ToolError when the call is not allowed at this moment.
 
     `run` performs the call; it is kept and used only if the user confirms.
-    `draft` does everything but send a message; with True it empties the message box first."""
+    Without `messages`, none may be sent from here."""
     args = args or {}
-    message = _message_request(name, args)
+    message = sends_message(name, args)
     is_input = (name in _INPUT_TOOLS
                 and _text(args, "action").lower() not in _PASSIVE_ACTIONS)
 
@@ -155,9 +118,9 @@ def check(name: str, args: dict, run: Callable[[], str], draft: Optional[Callabl
                 "Use terminal_agent to type the command and let them approve it.")
 
     if message:
-        if draft is None:
+        if not messages:
             raise ToolError("Messages cannot be sent from here. Use send_message.")
-        return _type_and_ask(name, args, *message, draft)
+        return None
 
     if name == "arduino_compile_and_upload" and _truthy(args.get("upload")):
         return confirm.request(key=name, title=f"Upload to the board on {_text(args, 'port') or 'the serial port'}",

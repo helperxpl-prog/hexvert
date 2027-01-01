@@ -429,9 +429,8 @@ class WhatsAppWindowController:
         search_shortcut: str = "ctrl+alt+slash",
         search_only: bool = False,
         auto_open: bool = True,
-        draft: str = "",
     ) -> Tuple[bool, str]:
-        """Search for a contact and send a message (or just search). A `draft` is typed but not sent."""
+        """Search for a contact and send a message (or just search)."""
         resolved_contact, is_self = resolve_contact(contact)
         message = (message or "").strip()
 
@@ -452,7 +451,7 @@ class WhatsAppWindowController:
             else:
                 return False, "WhatsApp window not found. Please say 'Open WhatsApp' or open WhatsApp Web in your browser."
 
-        from core.message_draft import must_be_in_front
+        from core.chat_sender import must_be_in_front
         from plugins._comms_core import AbortedError, CommsError, get_engine
         try:
             engine = get_engine()
@@ -491,15 +490,11 @@ class WhatsAppWindowController:
 
                 # Type message
                 must_be_in_front("whatsapp")
-                if draft == "again":
-                    engine.clear_field()
-                    engine.pause(0.05, 0.10)
                 engine.human_type(message, pace=1.0)
                 engine.pause(0.25, 0.45)
 
                 # Send message
-                if draft:
-                    return True, f"The message to {resolved_contact} is typed in WhatsApp, not sent."
+                must_be_in_front("whatsapp")
                 engine.press_enter()
 
             destination = "yourself (Notes to Self)" if is_self else resolved_contact
@@ -511,7 +506,7 @@ class WhatsAppWindowController:
         except Exception as e:
             return False, f"WhatsApp comms error: {e}"
 
-    def reply_to_active(self, message: str, auto_open: bool = True, draft: str = "") -> Tuple[bool, str]:
+    def reply_to_active(self, message: str, auto_open: bool = True) -> Tuple[bool, str]:
         """Type and send into the currently active WhatsApp chat composer."""
         message = (message or "").strip()
         if not message:
@@ -525,7 +520,7 @@ class WhatsAppWindowController:
                 return False, "WhatsApp Web has been opened in your browser. Please select the chat you wish to reply to."
             return False, "WhatsApp window not found. Say 'Open WhatsApp' to launch WhatsApp Web."
 
-        from core.message_draft import must_be_in_front
+        from core.chat_sender import must_be_in_front
         from plugins._comms_core import AbortedError, CommsError, get_engine
         try:
             engine = get_engine()
@@ -533,13 +528,9 @@ class WhatsAppWindowController:
                 engine.focus_window(self.WINDOW_NAMES, self.WINDOW_CLASSES, settle=0.20)
                 must_be_in_front("whatsapp")
                 engine.pause(0.15, 0.25)
-                if draft == "again":
-                    engine.clear_field()
-                    engine.pause(0.05, 0.10)
                 engine.human_type(message, pace=1.0)
                 engine.pause(0.20, 0.35)
-                if draft:
-                    return True, "The reply is typed in the open WhatsApp chat, not sent."
+                must_be_in_front("whatsapp")
                 engine.press_enter()
             return True, "Reply transmitted to active WhatsApp chat."
         except AbortedError:
@@ -579,14 +570,14 @@ class WhatsAppCommLink:
         """Chat reading is disabled per user directives."""
         return "WhatsApp chat reading is disabled for privacy and operational security. I am only authorized to send transmissions or reply."
 
-    def send_message(self, contact: str, message: str, search_shortcut: str = "ctrl+alt+slash", draft: str = "") -> str:
-        return _said(self.window.send_message(contact, message, search_shortcut=search_shortcut, search_only=False, draft=draft))
+    def send_message(self, contact: str, message: str, search_shortcut: str = "ctrl+alt+slash") -> str:
+        return _said(self.window.send_message(contact, message, search_shortcut=search_shortcut, search_only=False))
 
     def search_contact(self, contact: str, search_shortcut: str = "ctrl+alt+slash") -> str:
         return _said(self.window.send_message(contact, "", search_shortcut=search_shortcut, search_only=True))
 
-    def reply_message(self, message: str, draft: str = "") -> str:
-        return _said(self.window.reply_to_active(message, draft=draft))
+    def reply_message(self, message: str) -> str:
+        return _said(self.window.reply_to_active(message))
 
 
 def get_whatsapp_comms() -> WhatsAppCommLink:

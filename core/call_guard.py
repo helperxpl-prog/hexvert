@@ -14,6 +14,7 @@ import time
 from collections import Counter
 from typing import Optional
 
+from core.action_gate import sends_message
 from core.tool_host import DONE, FAILED, PENDING, WAITING, Outcome
 
 REPEAT_SECONDS = 6.0
@@ -53,6 +54,7 @@ class CallGuard:
             self._failures: Counter[str] = Counter()
             self._tabs = 0
             self._playing = ""
+            self._sent: set[str] = set()
 
     def before(self, tool: str, args: dict) -> Optional[Outcome]:
         """None if the call may run, else the answer to give instead."""
@@ -63,6 +65,8 @@ class CallGuard:
             if call in self._done:
                 earlier = self._done[call][1]
                 return Outcome(earlier.status, f"This was already done a moment ago and was not repeated. {earlier.text}")
+            if call in self._sent:              # nobody is asked first, so twice would really arrive twice
+                return Outcome(DONE, "This message was already sent for this request and was not sent again.")
             if self._failures[call] >= TRIES:
                 return Outcome(FAILED, f"This failed {TRIES} times in a row. Stop trying it and tell the user what went wrong.")
             if self._calls[call] >= SAME_CALLS:
@@ -81,11 +85,13 @@ class CallGuard:
                 self._failures[call] += 1
                 return
             self._failures.pop(call, None)
+            if outcome.status == DONE and sends_message(tool, args):
+                self._sent.add(call)
             if tool == "reminder" and args.get("action") in ("cancel", "list"):
                 # A cancelled one may be set again, and a list is out of date after every change
                 self._done = {k: v for k, v in self._done.items() if not k.startswith("reminder ")}
                 return
-            if outcome.status == WAITING and (tool == "confirm_message" or PENDING not in outcome.text):
+            if outcome.status == WAITING and PENDING not in outcome.text:
                 return                  # nothing was begun, so the next try has to be a real one
             if opens:
                 self._tabs += 1

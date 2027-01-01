@@ -1,4 +1,4 @@
-"""actions/send_message.py — A text message through WhatsApp, Telegram, Signal and others. It is typed at once and sent after the user's yes."""
+"""actions/send_message.py — A text message through WhatsApp, Telegram, Signal and others."""
 from __future__ import annotations
 
 import sys
@@ -13,19 +13,18 @@ def send_message(parameters: dict, player=None) -> str:
     platform = str(parameters.get("platform") or "WhatsApp").strip()
     if not person or not message:
         raise ToolError("Say who the message is for." if not person else "Say what the message should be.")
-    draft = str(parameters.get("draft") or "")          # set by the app, never by the model
     if player:
         player.write_log(f"[message] {platform} to {person}")
     if chat_sender.which(platform) == "whatsapp" and sys.platform.startswith("linux"):
         from core.whatsapp_comms import get_whatsapp_comms
-        return get_whatsapp_comms().send_message(person, message, draft=draft)
-    return chat_sender.send(platform, person, message, draft)
+        return get_whatsapp_comms().send_message(person, message)
+    return chat_sender.send(platform, person, message)
 
 
 TOOL = {
     "name": "send_message",
-    "description": "Writes a text message to a person or group. Call it at once, without asking or announcing anything first: it opens "
-                   "the chat and types the text. Then you ask the user aloud, and confirm_message sends it.",
+    "description": "Sends a text message to a person or group. When the user asks for one, call it at once, without asking whether to send it. "
+                   "Ask first only if it is not clear who it is for or what it should say: it cannot be taken back.",
     "parameters": {
         "type": "OBJECT",
         "properties": {

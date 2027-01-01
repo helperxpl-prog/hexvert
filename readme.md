@@ -27,7 +27,7 @@ If you used an earlier version, your settings, keys, memory and history move ove
 | 🔔 Missed notifications | *"What did I miss?"* (Linux, off until you switch it on) |
 | ▶️ Routines | *"Start study mode"*: one phrase opens apps, starts a timer and silences notifications |
 | ✋ Interrupt by talking | Talk over Hexvert and it stops to listen. Optional, for headphones |
-| 🛡️ Risky steps wait for you | Hexvert types a message into the chat and sends it only after you say *"yes"*. Code and other risky actions run only after you click |
+| 🛡️ Risky steps wait for you | Code, restarting and other risky actions run only after you click. Messages go out as soon as you ask for them |
 
 ### Talking
 - **By voice**, in any language, through Gemini Live. Hexvert keeps the language you speak. If the connection drops, or you switch to another unit, voice or microphone, the conversation goes on. Type *"new conversation"* to start over.

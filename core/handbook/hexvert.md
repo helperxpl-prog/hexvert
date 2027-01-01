@@ -43,7 +43,7 @@ Facts the user tells Hexvert are kept on this computer. Settings, What Hexvert r
 Hexvert has no server, account or tracking. What is said while it listens, what is typed, and any picture or file it needs for an answer go to the chosen AI service, with Gemini that is Google, under the user's own key. The wake word, document search and memory work on this computer. With Ollama the text stays here too.
 
 ## Steps that wait for a click | confirm safety permission risky
-A message is typed into its chat at once. Hexvert then asks aloud and presses Enter only after the user says yes; "no" takes the text out again, and the CONFIRM and CANCEL buttons work too. Running code, restarting, shutting down and switching Wi-Fi off wait for the CONFIRM button. Commands typed into a terminal wait until the user presses Enter. Pressing Esc twice quickly stops typing. "Undo that" takes back many changes to files and settings.
+A message goes out as soon as the user asks for it, without another question. Hexvert asks only when it did not catch who it is for or what it should say. Running code, restarting, shutting down and switching Wi-Fi off wait for the CONFIRM button. Commands typed into a terminal wait until the user presses Enter. Pressing Esc twice quickly stops typing. "Undo that" takes back many changes to files and settings.
 
 ## Document search | find in my notes pdf folders
 Settings, on the page with units, notes and smart home, under Folders Hexvert may search: add folders there, then ask "find where my notes talk about ...".

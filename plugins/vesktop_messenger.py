@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import time
 
-from core.message_draft import must_be_in_front
+from core.chat_sender import must_be_in_front
 from core.paths import get_user_config_dir
 from core.platform import get_platform_adapter
 from core.tool_host import ToolError, worked
@@ -69,8 +69,7 @@ def run(parameters: dict, **kwargs) -> str:
     params = parameters or {}
     raw_recipient = str(params.get("recipient", "")).strip()
     message = str(params.get("message", "")).strip()
-    draft = str(params.get("draft") or "")          # typed but not sent; set by the app
-    auto_send = bool(params.get("auto_send", True)) and not draft
+    auto_send = bool(params.get("auto_send", True))
 
     if not message:
         raise ToolError("No message content provided.")
@@ -102,12 +101,10 @@ def run(parameters: dict, **kwargs) -> str:
             time.sleep(0.35)
 
         must_be_in_front("discord")
-        if draft == "again":
-            worked(adapter.send_keys("ctrl", "a"))
-            worked(adapter.send_keys("backspace"))
         worked(adapter.type_text(message))
         if auto_send:
             time.sleep(0.10)
+            must_be_in_front("discord")
             worked(adapter.send_keys("enter"))
             return f"Sent to {raw_recipient or 'active chat'} on Discord/Vesktop."
         return f"Staged message for {raw_recipient or 'active chat'} in Discord/Vesktop."

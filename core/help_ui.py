@@ -76,7 +76,7 @@ class HelpOverlay(QWidget):
         col.addWidget(self._text("Talk to Hexvert, or type. Things you can say:", "#00e5ff", 10, True))
         col.addWidget(self._table(SAY))
         col.addWidget(self._text(
-            "Hexvert types a message and asks you aloud before sending it. Code and other risky steps wait for your click.",
+            "Hexvert sends a message as soon as you ask for it. Code and other risky steps wait for your click.",
             "#ffaa00", 9))
         col.addWidget(self._text("Shortcuts", "#00e5ff", 10, True))
         col.addWidget(self._table(shortcuts(summon), keys=True))

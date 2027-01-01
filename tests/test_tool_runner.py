@@ -11,7 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import confirm, tool_host
+from core import call_guard, tool_host
 from core.call_guard import CallGuard
 from core.tool_host import DONE, FAILED, WAITING, Outcome, ToolError, judge, load_actions, load_plugins
 from core.tool_runner import OWN_TOOLS, ToolRunner
@@ -157,21 +157,26 @@ class Runner(unittest.TestCase):
             self.assertEqual(p.call_count, 1)
         self.assertEqual(self.runner.running, 0)
 
-    def test_messages_wait_for_the_user(self):
-        confirm.bind(lambda *a: None, lambda: None)
-        self.addCleanup(confirm.bind, None, None)
-        self.addCleanup(confirm.resolve, False)
+    def test_a_message_goes_out_at_once_and_once(self):
+        hi = {"receiver": "Ana", "message_text": "hi", "platform": "WhatsApp"}
         # Never the real tool here: it would type into the chats of whoever runs the tests.
-        with mock.patch.object(self.runner, "_perform", return_value=Outcome(DONE, "typed")) as did, \
-                mock.patch("core.action_gate.Draft") as typed:
-            out = self.runner.run("send_message", {"receiver": "Ana", "message_text": "hi", "platform": "WhatsApp"})
-            self.assertEqual(out.for_model()["status"], WAITING)
-            did.assert_called_once_with("whatsapp_send_message", {"action": "send", "contact": "Ana", "message": "hi", "draft": "new"})
-            typed.return_value.send.assert_not_called()
-        self.assertEqual(self.runner.run("confirm_message", {"answer": "yes"}).status, WAITING)
-        confirm.hear("yes", typed=True)
-        typed.return_value.send.return_value = "The message to Ana was sent."
-        self.assertEqual(self.runner.run("confirm_message", {"answer": "yes"}).status, DONE)
+        with mock.patch.object(self.runner, "_perform", return_value=Outcome(DONE, "sent")) as did, mock.patch.object(call_guard, "REPEAT_SECONDS", 0):
+            self.runner.new_request("text Ana hi")
+            self.assertEqual(self.runner.run("send_message", hi).status, DONE)
+            did.assert_called_once_with("whatsapp_send_message", {"action": "send", "contact": "Ana", "message": "hi"})
+            self.assertIn("not sent again", self.runner.run("send_message", hi).text)
+            self.assertEqual(did.call_count, 1)
+            self.runner.run("send_message", {**hi, "receiver": "Bob"})
+            self.runner.new_request("send it to Ana again")
+            self.runner.run("send_message", hi)
+            self.assertEqual(did.call_count, 3)
+
+    def test_a_message_without_a_name_or_text_asks_for_it(self):
+        for missing in ("receiver", "message_text"):
+            inputs = {"receiver": "Ana", "message_text": "hi", "platform": "WhatsApp", missing: ""}
+            out = self.runner.run("send_message", inputs)
+            self.assertEqual(out.status, FAILED)
+            self.assertIn(f"needs {missing}", out.text)
 
     def test_thanks_does_not_close_the_app(self):
         for text, quits in (("thanks, that is all for now", False), ("ok thank you", False), ("shut down hexvert", True),

@@ -2,8 +2,8 @@
 core/chat_sender.py — Sending a message through a chat program, the way a person would.
 
 Open the program, look up the person, check that the right chat is open, type,
-press Enter once the user has said yes (`core/message_draft.py`). The check matters: nothing is sent when another window came to the
-front or when a different chat is open.
+press Enter. The check matters, because nobody is asked before it goes out: nothing
+is sent when another window came to the front or when a different chat is open.
 """
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ CHATS = {
 _SHORT = {"wa": "whatsapp", "wp": "whatsapp", "wapp": "whatsapp", "tg": "telegram", "ig": "instagram", "insta": "instagram",
           "fb": "messenger", "facebook": "messenger", "facebook messenger": "messenger", "microsoft teams": "teams",
           "vesktop": "discord", "dc": "discord"}
+_WINDOWS = {"whatsapp": ("whatsapp", "zapzap", "whatsie"), "discord": ("discord", "vesktop")}
 # In the browser: where a new message starts.
 SITES = {"instagram": ("Instagram", "https://www.instagram.com/direct/new/"),
          "messenger": ("Messenger", "https://www.messenger.com/new")}
@@ -51,6 +52,14 @@ def _in_front(words: tuple[str, ...]) -> bool:
     window = get_platform_adapter().get_active_window()
     about = f"{window.title} {window.app_name} {window.class_name}".lower()
     return any(word in about for word in words)
+
+
+def must_be_in_front(app: str) -> None:
+    """For the WhatsApp and Discord tools: ToolError if keys would go into another program now, such as a game."""
+    window = get_platform_adapter().get_active_window()
+    about = f"{window.title} {window.app_name} {window.class_name}".strip().lower()
+    if about and not any(word in about for word in _WINDOWS[app]):
+        raise ToolError(f"{app.title()} is not in front, so the message was not sent.")
 
 
 def _bring_up(chat: Chat) -> None:
@@ -129,8 +138,8 @@ def _through_site(name: str, address: str, person: str) -> None:
     _click("the box for writing a message")
 
 
-def send(platform: str, person: str, message: str, draft: str = "") -> str:
-    """Type it, and send it unless it is a `draft` ("again": instead of what is in the box). ToolError says why it did not work."""
+def send(platform: str, person: str, message: str) -> str:
+    """Send it, or raise ToolError with the reason."""
     key = which(platform)
     if key in SITES:
         name, address = SITES[key]
@@ -143,14 +152,9 @@ def send(platform: str, person: str, message: str, draft: str = "") -> str:
     _is_open(person, name)
     if not _in_front(words):
         raise ToolError(f"Another window came in front of {name}. Nothing was sent.")
-    if draft == "again":
-        from core.message_draft import empty_box
-        empty_box()
     keyboard.type_text(" ".join(message.split("\n")) if "\n" in message else message)
     time.sleep(0.2)
     if not _in_front(words):
         raise ToolError(f"Another window came in front of {name} while typing. The message was not sent.")
-    if draft:
-        return f"The message to {person} is typed in {name}, not sent."
     keyboard.press("enter")
     return f"The message to {person} was sent in {name}."
