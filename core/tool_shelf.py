@@ -18,6 +18,8 @@ NAME = "special_tool"
 SHELF: dict[str, str] = {
     "arduino_compile_and_upload": "write an Arduino sketch and compile it: sketch_name, code, upload?, fqbn?, port?",
     "arduino_list_boards": "connected Arduino boards and their ports",
+    "class_notes": "listen to a class or meeting and write notes with summary and things to do: action (start, stop, status, retry), title?",
+    "close_camera": "close the live camera view",
     "convert_file": "Word, PowerPoint, Excel to PDF, PDF to Word, Markdown to Word or PDF, CSV to Excel and back: "
                     "source_path, target (pdf, docx, xlsx, csv)",
     "create_pptx": "make a PowerPoint: title, slides [{layout: title|section|bullets|two_column|cards|table|chart, title, "
@@ -37,18 +39,29 @@ SHELF: dict[str, str] = {
                  "slide_number, title, bullets} | {op: delete_slide, slide_number} | {op: reorder_slides}]",
     "edit_xlsx": "change an Excel file: path, operations [{op: set_cell, sheet, cell, value} | {op: append_rows, sheet, rows} "
                  "| {op: add_sheet, name, headers, rows} | {op: rename_sheet, sheet, new_name}]",
+    "expiry_dates": "when bills are due and warranties, documents, food or subscriptions run out, with reminders before: action (add, list, "
+                    "remove), what?, date? (2027-01-31), kind? (bill, warranty, document, food, subscription, other), days_before?",
     "flight_finder": "flights with times and prices: origin, destination, date, return_date?, passengers?, cabin? (economy, "
                      "premium, business, first)",
     "game_updater": "Steam and Epic: action (update, install, list, download_status, schedule, cancel_schedule), "
                     "platform? (steam, epic, both), game_name?, hour?, minute?, shutdown_when_done?",
     "habitat_control": "smart home lights, plugs, fans and scenes: command, such as 'turn on desk lamp'",
+    "hand_gestures": "control by hand in front of the camera: action (on, off, toggle, status)",
     "list_available_skills": "the skills that can be loaded",
+    "load_skill": "load the instructions of a skill: skill_name",
     "manage_monitor": "daily news about a topic: action (add, remove, list), topic?",
     "manage_news": "the news cards on screen: action (close_all, open_fullscreen), index?",
+    "morning_rundown": "the day at a glance: weather, calendar, tasks, bills, headlines; for 'good morning' too",
     "notification_digest": "desktop notifications the user missed",
-    "organize_files": "sort a folder, after the user confirms: folder, mode? (by_type, by_date), custom_operations? [{src, dst}]",
+    "organize_files": "sort a folder such as Downloads into School, Bills, Photos and so on, after one yes: folder, mode? (smart, by_type, "
+                      "by_date), custom_operations? [{src, dst}] for the user's own way of sorting or to rename many files",
+    "pc_doctor": "why the computer is slow, hot or full",
     "protocol_control": "focus mode and pomodoro timer: action (focus, normal, start_pomodoro, pause_pomodoro, stop_pomodoro, status)",
     "snooze_task": "remind later of a to-do item: task_id_or_title, minutes",
+    "spending": "what the user spends: action (add, total, list, remove), amount?, what?, category? (food, groceries, transport, shopping, bills, "
+                "study, health, fun, gifts, other), currency?, date?, period? (today, week, month, year, all), since?",
+    "study_cards": "flashcards and quizzes: action (make, quiz, answer, decks, daily, delete), deck?, file? (the PDF to make them from), count?, "
+                   "cards? [{q, a}], card? (number), knew? (true, false), daily_at? (18:30)",
     "toggle_cpu_boost": "CPU or turbo boost: state (on, off, toggle, status)",
     "vault_note": "the user's daily note: action (daily, search), text",
     "vesktop_messenger": "only type into a Discord chat, without sending (to send, use send_message): recipient, message, auto_send false",

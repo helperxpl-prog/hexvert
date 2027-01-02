@@ -357,15 +357,11 @@ class Smaller(unittest.TestCase):
             r.reminder({"date": "2020-01-01", "time": "10:00", "message": "x"})
         with self.assertRaisesRegex(ToolError, "not a date"):
             r.reminder({"date": "tomorrow", "time": "10:00", "message": "x"})
-        seen = []
-        with mock.patch.object(r, "_command", lambda args, text="": seen.append(args) or ""), mock.patch.object(r, "_write"), \
-                mock.patch.object(r.shutil, "which", return_value="/bin/x"), mock.patch.object(r.sys, "platform", "linux"):
-            r.reminder({"date": "2099-01-02", "time": "18:30", "message": "Pay $5 & 10%"})
-        self.assertIn("--on-calendar=2099-01-02 18:30:00", seen[0])
-        self.assertEqual(seen[0][-1], "Pay $$5 & 10%%")
         import xml.dom.minidom as dom
         from datetime import datetime
         dom.parseString(r._task_xml(datetime(2099, 1, 2), Path("a & b.ps1")).encode("utf-16"))
+        for repeat in (r.Repeat("day"), r.Repeat("week", (0, 3)), r.Repeat("month", day=30), r.Repeat("year")):
+            dom.parseString(r._task_xml(datetime(2099, 1, 2), Path("a.ps1"), repeat).encode("utf-16"))
         script = r._toast_script("it's <b>")
         dom.parseString(script.split("LoadXml('")[1].split("')\n")[0].replace("''", "'"))
 

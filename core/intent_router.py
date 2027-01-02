@@ -89,7 +89,7 @@ MODE_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "screen_process", "dev_agent", "save_memory", "recall_memory",
     },
     MODE_STUDY: {
-        "web_search", "read_document", "file_processor", "create_docx", "search_documents", "vault_note",
+        "web_search", "read_document", "file_processor", "create_docx", "search_documents", "vault_note", "study_cards", "class_notes", "file_controller", "selected_text",
         "screen_process", "type_into_active_app", "save_memory", "recall_memory",
     },
     MODE_TERMINAL: {
@@ -97,18 +97,19 @@ MODE_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "code_helper", "type_into_active_app", "web_search", "look_up", "save_memory", "recall_memory",
     },
     MODE_DOCS: {
-        "create_docx", "edit_docx", "create_pptx", "edit_pptx",
+        "do_steps", "answer_plan", "create_docx", "edit_docx", "create_pptx", "edit_pptx",
         "create_xlsx", "edit_xlsx", "convert_file", "read_document",
         "organize_files", "open_in_default_app", "file_controller", "file_processor",
         "type_into_active_app", "save_memory", "recall_memory",
     },
     MODE_GENERAL: {
-        "open_app", "web_search", "look_up", "weather_report", "reminder", "youtube_video",
+        "do_steps", "answer_plan", "open_app", "web_search", "look_up", "weather_report", "reminder", "youtube_video",
         "send_message", "browser_control", "protocol_control", "system_status",
         "type_into_active_app", "open_in_default_app", "code_helper",
         "computer_settings", "screen_process", "save_memory", "recall_memory",
         "snooze_task", "delete_task", "calendar_list", "calendar_add", "vault_note",
         "search_documents", "habitat_control", "notification_digest",
+        "where_is", "spending", "expiry_dates", "morning_rundown", "pc_doctor", "selected_text", "file_controller", "organize_files",
     },
 }
 

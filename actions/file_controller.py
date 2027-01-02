@@ -155,26 +155,67 @@ class _Walk:
                         continue
 
 
+READ_SECONDS = 12.0
+_READABLE = {".pdf", ".docx", ".txt", ".md", ".csv", ".pptx", ".rtf"}
+
+
+def _words_in(file: Path) -> str:
+    """The beginning of what a document says, in small letters."""
+    try:
+        if file.suffix.lower() == ".pdf":
+            import pypdf
+            pages = pypdf.PdfReader(str(file)).pages
+            return " ".join((pages[n].extract_text() or "") for n in range(min(4, len(pages)))).lower()
+        if file.suffix.lower() in (".docx", ".pptx"):
+            from core.workspace_engine import read_document
+            return str(read_document(str(file), max_chars=12_000).get("content") or "").lower()
+        with open(file, encoding="utf-8", errors="replace") as f:
+            return f.read(40_000).lower()
+    except Exception:                   # damaged, locked, or not what its name says
+        return ""
+
+
+def _about(wanted: str, files: list[tuple]) -> tuple[list[tuple], bool]:
+    """Those whose name or contents have to do with it, the best first. The newest are read first, until time is up."""
+    from core.everyday import closeness
+    stop, scored = time.monotonic() + READ_SECONDS, []
+    ran_out = False
+    for entry in files:
+        file = entry[2]
+        score = 2 * closeness(wanted, re.sub(r"[_\-.]+", " ", file.stem))
+        if score < 2 and file.suffix.lower() in _READABLE:
+            if time.monotonic() < stop:
+                score += closeness(wanted, _words_in(file))
+            else:
+                ran_out = True
+        if score >= 0.5:
+            scored.append((score, entry))
+    return [entry for _, entry in sorted(scored, key=lambda s: -s[0])], ran_out
+
+
 def _find(p: dict) -> str:
     top = allowed(find_path(p.get("path") or "home"))
     if not top.is_dir():
         raise ToolError(f"There is no folder {top}.")
-    wanted = str(p.get("name") or "").strip().lower()
-    ending = str(p.get("extension") or "").strip().lower()
-    ending = f".{ending.lstrip('.*')}" if ending else ""
-    if not wanted and not ending:
-        raise ToolError("Say what to look for: a name, an extension, or both.")
-    walk = _Walk(top)
-    hits = [(s.st_mtime, s.st_size, f) for f, s in walk
-            if (not ending or f.name.lower().endswith(ending)) and all(w in f.name.lower() for w in wanted.split())]
-    most = max(1, min(50, int(p.get("max_results") or p.get("count") or 20)))
+    wanted, about = (str(p.get(k) or "").strip().lower() for k in ("name", "about"))
+    endings = tuple(f".{e.strip().lstrip('.*')}" for e in re.split(r"[,\s]+", str(p.get("extension") or "").lower()) if e.strip(" .*"))
+    days = float(p.get("days") or 0)
+    if not (wanted or endings or about or days):
+        raise ToolError("Say what to look for: a name, what it is about, an extension, or how old it is.")
+    walk, oldest = _Walk(top), time.time() - days * 86400 if days else 0
+    hits = sorted(((s.st_mtime, s.st_size, f) for f, s in walk
+                   if (not endings or f.name.lower().endswith(endings)) and all(w in f.name.lower() for w in wanted.split())
+                   and (not oldest or max(s.st_mtime, s.st_ctime) >= oldest)), key=lambda h: -h[0])
     unsure = " The search ran out of time before it saw every folder; try a smaller folder." if walk.ran_out else ""
-    what = " ".join(x for x in (wanted, ending) if x)
+    if about:
+        hits, ran_out = _about(about, hits)
+        unsure += " There were too many documents to look into all of them; a folder or a number of days helps." if ran_out else ""
+    most = max(1, min(50, int(p.get("max_results") or p.get("count") or 20)))
+    what = " ".join(x for x in (wanted, f"about {about}" if about else "", " ".join(endings), f"from the last {days:g} days" if days else "") if x)
     if not hits:
         return f"No file matching {what} in {top}.{unsure}"
-    rows = [f"{f} ({readable_size(size)}, {datetime.fromtimestamp(when):%d %b %Y %H:%M})"
-            for when, size, f in heapq.nlargest(most, hits, key=lambda h: h[0])]
-    return f"{len(hits)} match {what}, newest first:\n" + "\n".join(rows) + unsure
+    rows = [f"{f} ({readable_size(size)}, {datetime.fromtimestamp(when):%d %b %Y %H:%M})" for when, size, f in hits[:most]]
+    return f"{len(hits)} match {what}, {'best' if about else 'newest'} first:\n" + "\n".join(rows) + unsure
 
 
 def _largest(p: dict) -> str:
@@ -420,7 +461,7 @@ def file_controller(parameters: dict, player=None) -> str:
 
 TOOL = {
     "name": "file_controller",
-    "description": "Works with the user's files and folders: list, find (the newest first, so also for 'my latest pdf'), read, create, write, "
+    "description": "Works with the user's files and folders: list, find (by name, by what it is about, by age; the newest first, so also for 'my latest pdf'), read, create, write, "
                    "copy, move, rename, delete (to the trash), the largest files and free disk space.",
     "parameters": {
         "type": "OBJECT",
@@ -434,6 +475,8 @@ TOOL = {
             "content": {"type": "STRING", "description": "Text for create_file and write"},
             "append": {"type": "BOOLEAN", "description": "For write: add to the end instead of replacing"},
             "extension": {"type": "STRING", "description": "For find, such as pdf"},
+            "about": {"type": "STRING", "description": "For find: what the file is about, such as physics waves; looks into documents too"},
+            "days": {"type": "NUMBER", "description": "For find: only files of the last so many days; 'last week' is 14"},
             "count": {"type": "INTEGER", "description": "How many results for find and largest"},
         },
         "required": ["action"],

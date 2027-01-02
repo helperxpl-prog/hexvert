@@ -30,7 +30,7 @@ _OPENS_TAB = {
 _PLAYS = {"youtube_video"}      # one at a time, or two would talk over each other
 _ONCE = {"open_app", "reminder", "add_task", "calendar_add", "send_message", "whatsapp_send_message",
          "vesktop_send_message", "vesktop_messenger", "weather_report", "flight_finder", "dev_agent", "code_helper",
-         "terminal_agent", "create_docx", "create_pptx", "create_xlsx"}
+         "terminal_agent", "class_notes", "create_docx", "create_pptx", "create_xlsx"}
 
 
 def _name_of(tool: str, args: dict) -> str:

@@ -16,9 +16,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from core import action_gate, tool_shelf, undo
+from core import action_gate, confirm, tool_shelf, undo
 from core.call_guard import CallGuard
 from core.tool_host import DONE, FAILED, Outcome, ToolError, clean_schema, judge, load_actions, load_plugins
+from core.steps import Steps
 from core.tool_inputs import fit
 from core.unit_modes import UNITS
 
@@ -72,6 +73,22 @@ OWN_TOOLS = [
             "Takes back the last thing you changed: a file you moved, made or wrote, or a setting such as volume or "
             "brightness. For the undo of the program on screen use computer_settings.",
             action={"type": "STRING", "enum": ["undo", "list"]}),
+    _schema("do_steps",
+            "Does a whole job of three or more steps that change something, such as setting up a project folder with its files. Look first "
+            "(list, find, read), then give all the steps at once. The user sees the plan and says yes once; the app then runs every step in "
+            "order and checks each. Not for one or two quick things, which you do directly, nor for sorting a folder, which organize_files does.",
+            (), title="The job in a few words",
+            steps={"type": "ARRAY", "description": "In order", "items": {"type": "OBJECT", "required": ["about", "tool", "inputs"], "properties": {
+                "about": {"type": "STRING", "description": "What this step does, in the user's language"},
+                "tool": {"type": "STRING", "description": "Name of one of your tools, also one behind special_tool"},
+                "inputs": {"type": "STRING", "description": "Its inputs as a JSON object. {{1}} in a text stands for the result of step 1"}}}},
+            action={"type": "STRING", "enum": ["start", "stop", "status"], "description": "start if left out; stop ends a running job"}),
+    _schema("class_notes",
+            "Listens to a class, lecture or meeting through the microphone and writes notes: summary, key points, things to do.", ("action",),
+            action={"type": "STRING", "enum": ["start", "stop", "status", "retry"]}, title="For start, such as Physics, waves"),
+    _schema("answer_plan",
+            "Passes on the user's answer to a plan you asked about: yes begins it, no drops it. Only after the user has answered; "
+            "the app checks their words itself.", ("answer",), answer={"type": "STRING", "enum": ["yes", "no"]}),
     _schema("switch_unit",
             "Changes which of your eight units you are: your way of working, voice and eye. These names are you, never programs or "
             "windows. Call it when the user asks for one, and by yourself, first, when a request belongs to another unit than "
@@ -94,7 +111,10 @@ class ToolRunner:
             "close_camera": self._close_camera, "system_status": self._system_status,
             "manage_monitor": self._monitor, "manage_news": self._news,
             "save_memory": self._remember, "recall_memory": self._recall, "undo": self._undo,
+            "do_steps": lambda args: self.steps.plan(args),
+            "answer_plan": lambda args: confirm.answer(str(args.get("answer") or "").strip().lower() == "yes"),
         }
+        self.steps = Steps(self._check_step, self.run, ui.write_log)
         names = {t["name"] for t in OWN_TOOLS}
         self.actions = load_actions(actions_dir, names)
         self.plugins = load_plugins(plugins_dir, names | self.actions.names(),
@@ -128,6 +148,18 @@ class ToolRunner:
         args = fit(self._inputs_of(name), args)
         if name == "send_message":
             name, args = self._messenger(args)
+        return name, args
+
+    def _check_step(self, name: str, args: dict) -> tuple[str, dict]:
+        """For a plan: the call as it will be made. Says what is wrong before the user is asked."""
+        known = {d["name"]: d.get("parameters") or {} for d in self.declarations()}
+        if name not in known:
+            near = difflib.get_close_matches(name, known, 3, 0.5)
+            raise ToolError(f"there is no tool called {name or '(no name)'}" + (f", perhaps {' or '.join(near)}" if near else ""))
+        args = fit(known[name], args)
+        lacking = [k for k in known[name].get("required") or [] if args.get(k) in (None, "", [])]
+        if lacking:
+            raise ToolError(f"{name} also needs {', '.join(lacking)}")
         return name, args
 
     def _messenger(self, args: dict) -> tuple[str, dict]:

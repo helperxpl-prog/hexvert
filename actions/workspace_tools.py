@@ -11,6 +11,7 @@ Exposes structured tools auto-discovered by `core.tool_host`:
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from core import confirm as confirm_gate
@@ -20,8 +21,9 @@ from core.cross_app_bridge import (
     show_in_folder as _bridge_reveal,
     type_into_active_app as _bridge_type,
 )
+from core.tool_host import ToolError
 from core.workspace_engine import (
-    apply_organize_plan,
+    FileActionEvent,
     convert_file as _eng_convert,
     create_docx as _eng_create_docx,
     create_project_files as _eng_create_project,
@@ -30,9 +32,9 @@ from core.workspace_engine import (
     edit_docx as _eng_edit_docx,
     edit_pptx as _eng_edit_pptx,
     edit_xlsx as _eng_edit_xlsx,
+    emit_file_event,
     gather_folder_documents,
     merge_pdfs,
-    plan_organize_files,
     read_document as _eng_read_doc,
     split_pdf,
 )
@@ -175,28 +177,24 @@ def handle_read_document(parameters: dict, player=None, speak=None) -> str:
 
 
 def handle_organize_files(parameters: dict, player=None, speak=None) -> str:
+    """Show what would go where, and do it after one yes."""
+    from core import organizer
     p = parameters or {}
-    folder = str(p.get("folder") or p.get("path") or "").strip()
-    if not folder:
-        return "Specify `folder` path to organize."
-    mode = str(p.get("mode") or "by_type").strip().lower()
-    custom = p.get("custom_operations")
-    plan = plan_organize_files(folder, mode=mode, custom_operations=custom)
-    if int(plan.get("count", 0)) == 0:
-        return f"Nothing to reorganize in {plan['folder']}."
+    made = organizer.plan(str(p.get("folder") or p.get("path") or "downloads"), str(p.get("mode") or "smart"), p.get("custom_operations"))
+    name = Path(made["folder"]).name
+    if not made["count"]:
+        return f"Nothing has to be moved in {name}. {made['preview']}"
+    if p.get("dry_run"):
+        return f"{name}: {made['count']} files would be moved. Nothing was moved yet.\n{made['preview']}"
 
-    preview_detail = f"Dry-run preview ({plan['count']} file move(s) in {plan['folder']}):\n\n{plan['preview']}"
+    def go() -> str:
+        result = organizer.apply(made)
+        if not result["ok"]:
+            raise ToolError(result["summary"])
+        emit_file_event(FileActionEvent(file_path=made["folder"], filename=name, action_kind="organized", summary=f"{result['moved_count']} files moved"))
+        return result["summary"]
 
-    if bool(p.get("dry_run", False)):
-        return _json_out(plan)
-
-    # Park batch moves behind user confirmation banner in HUD with full dry-run diff
-    return confirm_gate.request(
-        key="organize_files",
-        title=f"Organize {plan['count']} file(s) in '{plan['folder']}'",
-        detail=preview_detail[:1800],
-        run=lambda pl=plan: apply_organize_plan(pl).get("summary", "Organized files."),
-    )
+    return confirm_gate.request("organize_files", f"Sort {made['count']} files in {name}", made["preview"], go, spoken=True)
 
 
 def handle_open_in_default_app(parameters: dict, player=None, speak=None) -> str:
@@ -378,17 +376,16 @@ TOOLS = [
     },
     {
         "name": "organize_files",
-        "description": (
-            "Smart file organizer & batch renamer (`by_type`, `by_date`, or custom move/rename plan). "
-            "Always generates a dry-run diff preview and requires explicit HUD confirmation before moving files."
-        ),
+        "description": "Sorts the files of a folder, such as Downloads, into folders: School, Bills, Photos, Installers and so on. It shows the plan, "
+                       "asks the user once, leaves unfinished downloads alone and can be undone as a whole.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "folder": {"type": "STRING", "description": "Target directory to organize (e.g. downloads, desktop, or full path)."},
-                "mode": {"type": "STRING", "description": "by_type | by_date."},
-                "custom_operations": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Optional explicit [{src, dst}] rename/move pairs."},
-                "dry_run": {"type": "BOOLEAN", "description": "Return preview JSON only without requesting apply confirmation."},
+                "folder": {"type": "STRING", "description": "Such as downloads, desktop or a full path"},
+                "mode": {"type": "STRING", "enum": ["smart", "by_type", "by_date"], "description": "smart if left out: by what the files are about"},
+                "custom_operations": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"src": {"type": "STRING"}, "dst": {"type": "STRING"}}},
+                                      "description": "Only for the user's own way of sorting or for renaming many files: [{src: 'a.pdf', dst: 'Physics/a.pdf'}]"},
+                "dry_run": {"type": "BOOLEAN", "description": "Only look what would be moved"},
             },
             "required": ["folder"],
         },

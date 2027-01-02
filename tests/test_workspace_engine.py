@@ -168,18 +168,15 @@ class TestDocumentEngines(unittest.TestCase):
             self.assertEqual(ws["C2"].value, "=AVERAGE(B2:B3)")
             self.assertGreaterEqual(len(ws._charts), 1)
 
-    def test_pdf_and_format_conversions_plus_organize_undo(self):
+    def test_pdf_and_format_conversions_(self):
         from core.workspace_engine import (
-            apply_organize_plan,
             convert_file,
             create_project_files,
             gather_folder_documents,
             merge_pdfs,
-            plan_organize_files,
             read_document,
             split_pdf,
         )
-        from core.undo import undo_last
 
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch("core.workspace_safety.get_backups_dir", return_value=Path(tmp) / "_backups"):
@@ -216,7 +213,7 @@ class TestDocumentEngines(unittest.TestCase):
             csv_r = convert_file(xlsx_r["path"], str(Path(tmp) / "roundtrip.csv"))
             self.assertIn("Hexvert", Path(csv_r["path"]).read_text(encoding="utf-8"))
 
-            # Multi-file synthesis & safe folder organization + Undo
+            # Several files at once
             proj = create_project_files(str(Path(tmp) / "inbox"), [
                 {"path": "a.txt", "content": "alpha text"},
                 {"path": "b.py", "content": "print(1)"},
@@ -224,15 +221,6 @@ class TestDocumentEngines(unittest.TestCase):
             self.assertEqual(len(proj["files"]), 2)
             gathered = gather_folder_documents(str(Path(tmp) / "inbox"))
             self.assertEqual(gathered["file_count"], 2)
-
-            plan = plan_organize_files(str(Path(tmp) / "inbox"), mode="by_type")
-            self.assertEqual(plan["count"], 2)
-            self.assertIn("Documents/a.txt", plan["preview"])
-            apply_organize_plan(plan)
-            self.assertTrue((Path(tmp) / "inbox" / "Documents" / "a.txt").exists())
-            undo_res = undo_last()
-            self.assertIn("Undone", undo_res)
-            self.assertTrue((Path(tmp) / "inbox" / "a.txt").exists())
 
 
 class TestCrossAppBridgeToolsAndHUD(unittest.TestCase):

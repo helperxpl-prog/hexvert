@@ -489,7 +489,7 @@ class RunTests(LiveCase):
             self.app._notes.clear()
             self.app.session = object()
             with mock.patch.object(main, "get_brief_enabled", return_value=on), mock.patch.object(main, "get_last_brief", return_value=last), \
-                    mock.patch.object(main, "save_last_brief") as saved, mock.patch.object(main, "build_startup_briefing", return_value="2 task(s) today."):
+                    mock.patch.object(main, "save_last_brief") as saved, mock.patch.object(main.rundown, "gather", return_value="2 task(s) today."):
                 asyncio.run(self.app._morning_briefing())
             self.assertEqual((len(self.app._notes), saved.call_count), (given, given))
             if given:

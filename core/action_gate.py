@@ -23,7 +23,7 @@ from core.tool_host import ToolError
 from core.permissions import RiskLevel, classify_action_risk
 
 # Tools that simulate the user's mouse or keyboard.
-_INPUT_TOOLS = {"computer_control", "computer_settings", "type_into_active_app"}
+_INPUT_TOOLS = {"computer_control", "computer_settings", "type_into_active_app", "selected_text"}
 
 _MESSAGE_TOOLS = {"send_message", "whatsapp_send_message", "vesktop_send_message", "vesktop_messenger"}
 

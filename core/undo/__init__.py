@@ -43,6 +43,10 @@ def undo_last() -> str:
     try:
         label, take_back = _steps.pop()
     except IndexError:
+        from core import organizer
+        sorting = organizer.unfinished_undo()           # a whole folder is worth more than a volume, so it is kept on disk
+        if sorting:
+            return f"Undone: the sorting of {sorting['folder']} on {sorting['when'][:10]}. {organizer.put_back(sorting)}"
         return "There is nothing to undo. Only my own changes can be undone, such as moved files and changed settings."
     try:
         more = take_back()

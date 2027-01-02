@@ -289,4 +289,10 @@ def handle_local_command(text: str, ui=None, app=None) -> Optional[Tuple[str, st
         res = toggle_cpu_boost("status")
         return res["message"], ("SYS: " if res["ok"] else "ERR: ") + res["message"]
 
+    # ── 11. Timers, reminders and programs, which need no AI ─────────────────
+    from core import plain_requests
+    said = plain_requests.answer(_POLITE.sub("", raw).strip(" .!?,"), ui)
+    if said is not None:
+        return said, f"SYS: {said}"
+
     return None

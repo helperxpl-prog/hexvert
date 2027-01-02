@@ -154,6 +154,7 @@ class ReminderListTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.system = []
         for patch in (mock.patch.object(reminder, "get_reminders_dir", return_value=Path(folder.name)),
+                      mock.patch.object(reminder, "_units_dir", return_value=Path(folder.name) / "units"),
                       mock.patch.object(reminder, "_command", lambda args, text="": self.system.append(args) or ""),
                       mock.patch.object(reminder.shutil, "which", return_value="/bin/x"), mock.patch.object(reminder.sys, "platform", "linux")):
             patch.start()
@@ -170,7 +171,7 @@ class ReminderListTests(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "None is about"):
             reminder.reminder({"action": "cancel", "message": "football"})
         self.assertIn("dentist", reminder.reminder({"action": "cancel", "message": "the dentist"}))
-        self.assertEqual(self.system[-1][:3], ["systemctl", "--user", "stop"])
+        self.assertEqual(self.system[-2][:3], ["systemctl", "--user", "disable"])
         self.assertIn("bank", reminder.reminder({"action": "cancel"}))          # the one set last
         self.assertIn("plants", reminder.reminder({"action": "cancel", "message": "all"}))
         self.assertEqual(reminder.reminder({"action": "list"}), "No reminders are set.")
