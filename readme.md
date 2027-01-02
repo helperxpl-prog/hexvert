@@ -25,6 +25,14 @@ If you used an earlier version, your settings, keys, memory and history move ove
 | 🔎 Document search | *"Find where my notes talk about entropy"*, in the folders you choose |
 | 🏠 Smart home | Lights, plugs, fans and scenes through your own Home Assistant |
 | 🔔 Missed notifications | *"What did I miss?"* (Linux, off until you switch it on) |
+| 🧩 Several steps, one yes | *"Sort my downloads, then open the folder"*: Hexvert shows the plan, asks once, and checks every step |
+| 📦 Sorting folders | Files go where they belong. Nothing is overwritten, and *"undo that"* puts everything back |
+| ☀️ Good morning | Weather, calendar, tasks, bills that are due and headlines in a few sentences |
+| 🔑 Where did I put it? | *"My passport is in the blue drawer"*, and months later *"where is my passport?"* |
+| 💸 Spending and bills | *"I spent 200 on lunch"*, *"how much this week?"*, and a reminder before a bill is due or a warranty ends |
+| ✍️ Marked text | Mark text in any program: *"make this polite"*, *"translate this"*, *"explain this"* |
+| 🎓 Studying | Flashcards from a PDF, a short quiz every day, and notes of a class or meeting |
+| 🩺 Slow computer? | *"Why is my laptop slow?"* finds the cause and says what helps |
 | ▶️ Routines | *"Start study mode"*: one phrase opens apps, starts a timer and silences notifications |
 | ✋ Interrupt by talking | Talk over Hexvert and it stops to listen. Optional, for headphones |
 | 🛡️ Risky steps wait for you | Code, restarting and other risky actions run only after you click. Messages go out as soon as you ask for them |
@@ -45,13 +53,13 @@ If you used an earlier version, your settings, keys, memory and history move ove
 | What is on the screen or in front of the camera | *"What does this error mean?"* |
 | The web | news, prices, comparisons, research, weather, flights |
 | A browser | opening pages, reading them, filling things in |
-| Files | finding, moving, renaming, sorting, summing up, converting |
+| Files | finding by name, age or what they are about, moving, renaming, sorting, summing up, converting |
 | Documents | writing and changing Word, PowerPoint and Excel files |
 | Code | writing, explaining, repairing and running it, or a small project |
 | Media | YouTube, and whatever is playing |
 | Messages | WhatsApp, Telegram, Discord |
 | Games | Steam and Epic updates |
-| Time | reminders that also come when Hexvert is closed, tasks, calendar |
+| Time | reminders that also come when Hexvert is closed and can repeat, tasks, calendar |
 
 You can take back many of these with *"undo that"*: files that were moved, renamed, created or written, and changed settings.
 

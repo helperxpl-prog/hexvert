@@ -27,7 +27,7 @@ SHELF: dict[str, str] = {
     "create_skill": "save a new skill: name, display_name, description, triggers [..], instructions",
     "delete_task": "remove a to-do item: task_id_or_title",
     "desktop_control": "the desktop: action (wallpaper, wallpaper_url, organize, clean, list, task), path?, url?, mode? "
-                       "(by_type, by_date), task? (in words)",
+                       "(smart, by_type, by_date), only?, except?, task? (in words)",
     "desktop_suite": "action (bluetooth, mic, dnd, power_profile, sleep, preset, note_add, note_read, clipboard_get, "
                      "clipboard_set, workout_status, workout_log), target? (on, off, toggle, performance, balanced, "
                      "power-saver, study, gaming, coding, or the text)",
@@ -53,8 +53,9 @@ SHELF: dict[str, str] = {
     "manage_news": "the news cards on screen: action (close_all, open_fullscreen), index?",
     "morning_rundown": "the day at a glance: weather, calendar, tasks, bills, headlines; for 'good morning' too",
     "notification_digest": "desktop notifications the user missed",
-    "organize_files": "sort a folder such as Downloads into School, Bills, Photos and so on, after one yes: folder, mode? (smart, by_type, "
-                      "by_date), custom_operations? [{src, dst}] for the user's own way of sorting or to rename many files",
+    "organize_files": "sort the files of a folder such as Downloads into School, Bills, Photos and so on, after one yes: folder, "
+                      "only? [endings, kinds or words, such as zip, images, screenshots, invoice], except? [the same], newer_than_days?, older_than_days?, "
+                      "into? (one folder for all of them), mode? (smart, by_type, by_date), custom_operations? [{src, dst}] for the user's own way of sorting or to rename many files. Without only or except it sorts ALL files, so pass on every limit the user names",
     "pc_doctor": "why the computer is slow, hot or full",
     "protocol_control": "focus mode and pomodoro timer: action (focus, normal, start_pomodoro, pause_pomodoro, stop_pomodoro, status)",
     "snooze_task": "remind later of a to-do item: task_id_or_title, minutes",

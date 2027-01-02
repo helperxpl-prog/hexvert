@@ -137,7 +137,7 @@ def _put(question: _Question, detail: str) -> None:
     if window is None:
         raise ToolError(f"'{title}' needs the user's OK in the Hexvert window, which is not open. Nothing was done.")
     with _guard:
-        if _question and _question.open:
+        if _question and _question.open and not (question.spoken and _question.key == question.key):
             raise ToolError(f"Nothing was done: the user still has to answer '{_question.title}' on screen.")
         _question, _asked = question, False
         _said.clear()
@@ -156,7 +156,7 @@ def waiting_text(title: str, plan: str = "") -> str:
         return (f"[CONFIRMATION_PENDING] Not done yet. The plan is on screen. {title}:\n{plan[:1500]}\n"
                 "Now say in one or two short sentences what you will do, ask whether to go ahead, and stop there. Do not read the list aloud. "
                 "When the user has answered, call answer_plan with their answer. Never call it before they have answered. "
-                "If they want it different, make the plan again with their change after you have called answer_plan with no.")
+                "If they want it different, such as only some of the files, call the tool again with their change; the new plan takes the place of this one.")
     return (f"[CONFIRMATION_PENDING] Not done yet. '{title}' is on screen with a CONFIRM button. "
             "Ask the user, in one short sentence, to press it if they want this.")
 
@@ -208,7 +208,7 @@ def answer(yes: bool) -> str:
         elif yes and yes_or_no("".join(_said)) is not True:
             _said.clear()
             return ("[CONFIRMATION_PENDING] Not begun: the app did not hear a clear yes from the user. Ask them once more to say yes "
-                    "or no. The CONFIRM button in the window works too. If they want something changed, answer no and plan again.")
+                    "or no. The CONFIRM button in the window works too. If they want something changed, call the tool again with the change.")
         else:
             _question = None
     window = _window or _Window(_nothing, _nothing, _nothing, _nothing)

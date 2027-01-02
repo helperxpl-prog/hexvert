@@ -357,7 +357,7 @@ def test_provider_connection(
                 or "401" in err
                 or "403" in err
             ):
-                diag = f"Gemini authentication rejected ({err[:180]}). Ensure the key is active cleanly with no HTTP referer restriction."
+                diag = "Google did not accept this key. Copy the whole key again. A new key can need a minute before it works."
             elif "429" in err or "resource_exhausted" in low:
                 diag = "Gemini quota exhausted (429). Try again shortly or pick another backend."
             elif "timed out" in low or "timeout" in low or "getaddrinfo" in low:

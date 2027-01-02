@@ -176,16 +176,28 @@ def handle_read_document(parameters: dict, player=None, speak=None) -> str:
     return _json_out(_eng_read_doc(path, max_chars=int(p.get("max_chars", 24000) or 24000)))
 
 
+_ORGANIZE_INPUTS = ("folder", "path", "only", "except", "newer_than_days", "older_than_days", "into", "mode", "custom_operations", "dry_run")
+
+
 def handle_organize_files(parameters: dict, player=None, speak=None) -> str:
     """Show what would go where, and do it after one yes."""
     from core import organizer
     p = parameters or {}
-    made = organizer.plan(str(p.get("folder") or p.get("path") or "downloads"), str(p.get("mode") or "smart"), p.get("custom_operations"))
+    strange = [n for n in p if n not in _ORGANIZE_INPUTS]
+    if strange:                 # a limit that is not understood must not end in sorting everything
+        raise ToolError(f"Nothing was planned: organize_files has no {', '.join(strange)}. It knows {', '.join(_ORGANIZE_INPUTS)}. To limit the files use only or except.")
+    try:
+        days, older = (float(p.get(k) or 0) for k in ("newer_than_days", "older_than_days"))
+    except (TypeError, ValueError) as exc:
+        raise ToolError("newer_than_days and older_than_days must be numbers.") from exc
+    made = organizer.plan(str(p.get("folder") or p.get("path") or "downloads"), str(p.get("mode") or "smart"), p.get("custom_operations"),
+                          only=p.get("only"), without=p.get("except"), days=days, older=older, into=str(p.get("into") or "").strip())
     name = Path(made["folder"]).name
+    which = f" ({made['limits']})" if made["limits"] else ""
     if not made["count"]:
-        return f"Nothing has to be moved in {name}. {made['preview']}"
+        return f"Nothing has to be moved in {name}{which}. {made['preview']}"
     if p.get("dry_run"):
-        return f"{name}: {made['count']} files would be moved. Nothing was moved yet.\n{made['preview']}"
+        return f"{name}{which}: {made['count']} files would be moved. Nothing was moved yet.\n{made['preview']}"
 
     def go() -> str:
         result = organizer.apply(made)
@@ -194,7 +206,7 @@ def handle_organize_files(parameters: dict, player=None, speak=None) -> str:
         emit_file_event(FileActionEvent(file_path=made["folder"], filename=name, action_kind="organized", summary=f"{result['moved_count']} files moved"))
         return result["summary"]
 
-    return confirm_gate.request("organize_files", f"Sort {made['count']} files in {name}", made["preview"], go, spoken=True)
+    return confirm_gate.request("organize_files", f"Sort {made['count']} {'file' if made['count'] == 1 else 'files'} in {name}{which}", made["preview"], go, spoken=True)
 
 
 def handle_open_in_default_app(parameters: dict, player=None, speak=None) -> str:
@@ -377,11 +389,18 @@ TOOLS = [
     {
         "name": "organize_files",
         "description": "Sorts the files of a folder, such as Downloads, into folders: School, Bills, Photos, Installers and so on. It shows the plan, "
-                       "asks the user once, leaves unfinished downloads alone and can be undone as a whole.",
+                       "asks the user once, leaves unfinished downloads alone and can be undone as a whole. Without only, except or a number of days it "
+                       "sorts every file, so pass on each limit the user names.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "folder": {"type": "STRING", "description": "Such as downloads, desktop or a full path"},
+                "only": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Only these files: endings (zip), kinds (images, screenshots, "
+                         "music, installers, school) or words in the name (invoice)"},
+                "except": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "All but these, named the same way"},
+                "newer_than_days": {"type": "NUMBER", "description": "Only files of the last so many days"},
+                "older_than_days": {"type": "NUMBER", "description": "Only files older than that"},
+                "into": {"type": "STRING", "description": "One folder for all of them, if the user names it, such as Zips"},
                 "mode": {"type": "STRING", "enum": ["smart", "by_type", "by_date"], "description": "smart if left out: by what the files are about"},
                 "custom_operations": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"src": {"type": "STRING"}, "dst": {"type": "STRING"}}},
                                       "description": "Only for the user's own way of sorting or for renaming many files: [{src: 'a.pdf', dst: 'Physics/a.pdf'}]"},

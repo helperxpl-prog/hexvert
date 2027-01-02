@@ -267,11 +267,24 @@ class Files(unittest.TestCase):
         self.assertIn("note.pdf", self.do("find", extension="PDF"))
         self.assertIn("No file", self.do("find", name="nothing"))
         self.assertTrue(self.do("largest", path="desktop").split("\n")[1].endswith("note.pdf"))
-        self.do("organize_desktop")
+        from actions import desktop
+        from core import confirm
+        shown = []
+        confirm._question = None
+        confirm.bind(lambda t, d: shown.append(t), lambda: None)
+        self.addCleanup(confirm.bind, None, None)
+        self.addCleanup(setattr, confirm, "_question", None)
+        before = sorted(f.name for f in desk.iterdir())
+        self.assertIn("Sort 1 file in Desktop (pdf)", desktop.desktop_control({"action": "organize", "only": ["pdf"]}))
+        self.assertEqual(sorted(f.name for f in desk.iterdir()), before)        # nothing moves before the yes
+        desktop.desktop_control({"action": "organize"})
+        self.assertEqual(shown[-1], "Sort 3 files in Desktop")
+        confirm.hear("yes", typed=True)
+        confirm.answer(True)
         self.assertEqual(sorted(f.relative_to(desk).as_posix() for f in desk.rglob("*.*")),
-                         ["Documents/note.pdf", "Images/pic.PNG", "Others/odd.xyz", "app.desktop"])
+                         ["Documents/note.pdf", "Images/pic.PNG", "Other/odd.xyz", "app.desktop"])
         self.undo()
-        self.assertEqual(sorted(f.name for f in desk.iterdir()), ["app.desktop", "note.pdf", "odd.xyz", "pic.PNG"])
+        self.assertEqual(sorted(f.name for f in desk.iterdir()), before)
 
 
 class Memory(unittest.TestCase):

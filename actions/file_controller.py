@@ -19,16 +19,6 @@ KEEP_FOR_UNDO = 1_000_000       # bytes of an overwritten file kept in memory
 SEARCH_SECONDS = 8.0
 _NOT_WORTH_SEARCHING = {"node_modules", "__pycache__", "site-packages", "venv"}
 
-_SORTED_INTO = {
-    "Images": "jpg jpeg png gif bmp webp svg ico heic avif",
-    "Documents": "pdf doc docx txt md xls xlsx ppt pptx csv odt ods odp",
-    "Videos": "mp4 avi mkv mov wmv flv webm m4v",
-    "Music": "mp3 wav flac aac ogg wma m4a opus",
-    "Archives": "zip rar 7z tar gz bz2 xz",
-    "Code": "py js ts html css json xml cpp java cs go rs sh",
-}
-_FOLDER_FOR = {f".{ext}": name for name, exts in _SORTED_INTO.items() for ext in exts.split()}
-
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -391,59 +381,10 @@ def _copy(p: dict) -> str:
     return f"Copied {source.name} to {goal}."
 
 
-def organize_desktop(p: Optional[dict] = None) -> str:
-    """Sort the loose files on the desktop into folders: by kind, by month, or all into one archive folder."""
-    mode = str((p or {}).get("mode") or "by_type")
-    today = f"Desktop Archive {datetime.now():%Y-%m-%d}"
-
-    def home_of(file: Path) -> str:
-        if mode == "archive":
-            return today
-        if mode == "by_date":
-            return f"{datetime.fromtimestamp(file.stat().st_mtime):%Y-%m}"
-        return _FOLDER_FOR.get(file.suffix.lower(), "Others")
-
-    desk = folder("desktop")
-    if not desk.is_dir():
-        raise ToolError(f"There is no desktop folder at {desk}.")
-    moves: list[tuple[Path, Path]] = []
-    stayed: list[str] = []
-    for file in sorted(desk.iterdir()):
-        if not file.is_file() or file.name.startswith(".") or file.suffix.lower() in (".desktop", ".lnk", ".url"):
-            continue                    # launchers belong on the desktop
-        goal = desk / home_of(file) / file.name
-        if goal.exists():
-            stayed.append(file.name)
-            continue
-        goal.parent.mkdir(exist_ok=True)
-        shutil.move(str(file), str(goal))
-        moves.append((file, goal))
-    if moves:
-        def undo() -> str:
-            back = 0
-            for before, now in moves:
-                if now.exists() and not before.exists():
-                    shutil.move(str(now), str(before))
-                    back += 1
-            for used in {now.parent for _, now in moves}:
-                if used.is_dir() and not any(used.iterdir()):
-                    used.rmdir()
-            return f"{back} files are back on the desktop."
-        push_undo(f"sorted {len(moves)} files on the desktop", undo)
-    if not moves and not stayed:
-        return "The desktop has no loose files to sort."
-    lines = [f"Sorted {len(moves)} files on the desktop."] + [f"{a.name} to {b.parent.name}" for a, b in moves[:8]]
-    if len(moves) > 8:
-        lines.append(f"and {len(moves) - 8} more")
-    if stayed:
-        lines.append(f"Left alone because the folder already has one: {', '.join(stayed[:8])}")
-    return "\n".join(lines)
-
-
 _DO: dict[str, Callable[[dict], str]] = {
     "list": _list, "create_file": _create_file, "create_folder": _create_folder, "delete": _delete,
     "move": _move, "copy": _copy, "rename": _rename, "read": _read, "write": _write, "find": _find,
-    "largest": _largest, "disk_usage": _disk_usage, "organize_desktop": organize_desktop, "info": _info,
+    "largest": _largest, "disk_usage": _disk_usage, "info": _info,
 }
 
 
@@ -462,7 +403,7 @@ def file_controller(parameters: dict, player=None) -> str:
 TOOL = {
     "name": "file_controller",
     "description": "Works with the user's files and folders: list, find (by name, by what it is about, by age; the newest first, so also for 'my latest pdf'), read, create, write, "
-                   "copy, move, rename, delete (to the trash), the largest files and free disk space.",
+                   "copy, move, rename, delete (to the trash), the largest files and free disk space. Sorting a folder or the desktop is organize_files.",
     "parameters": {
         "type": "OBJECT",
         "properties": {

@@ -3197,6 +3197,13 @@ class WebcamPIPOverlay(QWidget):
             pass
 
 
+_KEY_STEPS = (
+    "<b style='color:{strong}'>a</b>&nbsp; Your browser opens Google AI Studio. Sign in with a Google account and accept the terms.<br>"
+    "<b style='color:{strong}'>b</b>&nbsp; Google usually makes the first key by itself. If the list is empty, press <b>Create API key</b>.<br>"
+    "<b style='color:{strong}'>c</b>&nbsp; Open the key in the list, copy it, and come back to this window. Hexvert puts it in for you.")
+_GEMINI_KEY = re.compile(r"(?:AIza[\w-]{30,60}|AQ\.[\w-]{20,200})")
+
+
 class SetupOverlay(QWidget):
     """Zero-friction first-launch onboarding wizard with local server discovery & connection test."""
 
@@ -3255,9 +3262,14 @@ class SetupOverlay(QWidget):
             QPushButton {{ background: rgba(0, 229, 255, 0.12); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 4px; }}
             QPushButton:hover {{ background: rgba(0, 229, 255, 0.25); }}
         """)
-        self._get_key_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl("https://aistudio.google.com/app/apikey")))
+        self._get_key_btn.clicked.connect(self._open_key_page)
         layout.addWidget(self._get_key_btn)
+        self._steps_lbl = QLabel(_KEY_STEPS.format(strong=C.PRI))
+        self._steps_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self._steps_lbl.setWordWrap(True)
+        self._steps_lbl.setFont(QFont("Segoe UI", 9))
+        self._steps_lbl.setStyleSheet(f"QLabel {{ color: {C.TEXT}; background: #010e1a; border: 1px solid {C.BORDER}; border-radius: 4px; padding: 6px 10px; }}")
+        layout.addWidget(self._steps_lbl)
 
         # ── Step 2: paste it ──
         self._key_title_lbl = _lbl("", 9, True, C.TEXT, _left)
@@ -3272,6 +3284,14 @@ class SetupOverlay(QWidget):
             QLineEdit:focus {{ border: 1px solid {C.PRI}; }}
         """)
         self._key_input.returnPressed.connect(self._submit)
+        self._waits_for_key = False         # the key page was opened, so a copied key belongs here
+        self._checked: dict[str, bool] = {}     # key -> whether it worked
+        self._start_after_check = False
+        self._check_soon = QTimer(self)
+        self._check_soon.setSingleShot(True)
+        self._check_soon.setInterval(600)
+        self._check_soon.timeout.connect(self._check_by_itself)
+        self._key_input.textEdited.connect(lambda _t: self._check_soon.start())
         key_row.addWidget(self._key_input, 1)
 
         self._test_btn = QPushButton("TEST")
@@ -3399,6 +3419,25 @@ class SetupOverlay(QWidget):
         self._set_more((self._provider_combo.currentData() or "gemini") != "gemini")
         self._start_scan()
 
+    def _open_key_page(self) -> None:
+        self._waits_for_key = True
+        QDesktopServices.openUrl(QUrl("https://aistudio.google.com/app/apikey"))
+
+    def take_copied_key(self) -> None:
+        """Back from the browser: put in the key that was copied there. Nothing else from the clipboard is used."""
+        if not self._waits_for_key or self._key_input.text().strip():
+            return
+        copied = (QApplication.clipboard().text() or "").strip()
+        if _GEMINI_KEY.fullmatch(copied):
+            self._waits_for_key = False
+            self._key_input.setText(copied)
+            self._check_by_itself()
+
+    def _check_by_itself(self) -> None:
+        from memory.config_manager import clean_key
+        if self._provider_combo.currentData() == "gemini" and _GEMINI_KEY.fullmatch(clean_key(self._key_input.text())) and self._test_btn.isEnabled():
+            self._run_test_connection()
+
     def _set_more(self, show: bool) -> None:
         self._more_box.setVisible(bool(show))
         self._more_btn.setText(("▾  " if show else "▸  ") +
@@ -3433,7 +3472,7 @@ class SetupOverlay(QWidget):
         needs_key = meta.get("needs_key", True)
         gem = p == "gemini"
         self._intro_lbl.setText(
-            "Hexvert needs a key before it can hear or answer you. A Gemini key is free and takes about a minute."
+            "Hexvert needs a key before it can hear or answer you. A Gemini key is free and takes about two minutes."
             if gem else
             ("Paste the key for this provider to start." if needs_key else
              "This AI runs on your own computer, so no key is needed."))
@@ -3441,6 +3480,7 @@ class SetupOverlay(QWidget):
             "2.  PASTE YOUR KEY" if gem else ("PASTE YOUR KEY" if needs_key else "KEY (OPTIONAL)"))
         self._start_btn.setText("3.  START Hexvert" if gem else "START Hexvert")
         self._get_key_btn.setVisible(gem)
+        self._steps_lbl.setVisible(gem)
         self._live_voice_chk.setVisible(p == "gemini")
         saved_key = get_provider_api_key(p)
         if saved_key:
@@ -3514,27 +3554,38 @@ class SetupOverlay(QWidget):
         else:
             self._key_input.setText(key)
         self._test_btn.setEnabled(False)
-        self._diag_lbl.setText("Testing connection...")
+        self._diag_lbl.setText("Checking the key..." if p == "gemini" else "Testing connection...")
         self._diag_lbl.setStyleSheet("color: #ffaa00; background: transparent;")
+        self._testing = key
 
         def _worker():
             from core.ai_router import test_provider_connection
             res = test_provider_connection(p, base_url=url, model=model, api_key=key, timeout=8.0)
-            self._test_done_sig.emit(res)
+            try:
+                self._test_done_sig.emit(res)
+            except RuntimeError:
+                pass                    # the window was closed meanwhile
         threading.Thread(target=_worker, daemon=True, name="hexvert-test-conn").start()
 
     def _on_test_finished(self, res):
         self._test_btn.setEnabled(True)
+        self._checked[self._testing] = bool(getattr(res, "ok", False))
+        start, self._start_after_check = self._start_after_check, False
+        if start and self._checked[self._testing]:
+            self._submit()
+            return
         if getattr(res, "ok", False):
-            self._diag_lbl.setText(f"● {res.message}")
+            gem = getattr(res, "provider", "") == "gemini"
+            self._diag_lbl.setText("● The key works. Press START." if gem else f"● {res.message}")
             self._diag_lbl.setStyleSheet("color: #00ff88; background: transparent;")
             for m in getattr(res, "models", [])[:15]:
                 if self._model_combo.findText(m) < 0:
                     self._model_combo.addItem(m)
         else:
             msg = getattr(res, "diagnostic", "") or getattr(res, "message", "Connection failed.")
-            self._diag_lbl.setText(f"✕ {msg}")
+            self._diag_lbl.setText(f"✕ {msg}" + (" Press START again to go on anyway." if start else ""))
             self._diag_lbl.setStyleSheet("color: #ff4d6d; background: transparent;")
+        self.size_changed.emit()
 
     def _submit(self):
         from memory.config_manager import PROVIDER_DEFAULTS, clean_key, get_provider_api_key
@@ -3549,6 +3600,11 @@ class SetupOverlay(QWidget):
             self._diag_lbl.setStyleSheet("color: #ff4d6d; background: transparent;")
             self._key_input.setFocus()
             return
+        if p == "gemini" and key not in self._checked:      # a wrong key is told here, not by silence later
+            self._start_after_check = True
+            if self._test_btn.isEnabled():
+                self._run_test_connection()
+            return
 
         self.done.emit({
             "provider": p,
@@ -3558,6 +3614,45 @@ class SetupOverlay(QWidget):
             "os_system": self._sel_os,
             "live_voice": bool(self._live_voice_chk.isChecked()),
         })
+
+
+class FirstTries(QFrame):
+    """After the first start: three things to try, each one click."""
+
+    chosen = Signal(str)
+    TRIES = ("What can you see on my screen?", "Remind me to drink water in 10 minutes", "Tell me the news in two sentences")
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setStyleSheet(f"FirstTries {{ background: rgba(1, 10, 18, 248); border: 1.5px solid {C.BORDER_A}; border-radius: 8px; }}")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 14, 20, 14)
+        layout.setSpacing(8)
+        title = words("HEXVERT IS READY. SAY ONE OF THESE, OR CLICK IT", colour=C.PRI)
+        title.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        layout.addWidget(title)
+        for text in self.TRIES:
+            layout.addWidget(self._button(f"“{text}”", lambda _=False, t=text: self._take(t)))
+        hint = words("F1 shows many more examples.", colour=C.TEXT_DIM)
+        hint.setFont(QFont("Segoe UI", 8))
+        layout.addWidget(hint)
+        layout.addWidget(self._button("CLOSE", self.hide))
+
+    def _button(self, text: str, run) -> QPushButton:
+        made = QPushButton(text)
+        made.setFixedHeight(32)
+        made.setFont(QFont("Segoe UI", 9))
+        made.setCursor(Qt.CursorShape.PointingHandCursor)
+        made.setStyleSheet(f"""
+            QPushButton {{ background: rgba(0, 229, 255, 0.10); color: {C.TEXT}; border: 1px solid {C.BORDER_B}; border-radius: 4px; padding: 0 12px; }}
+            QPushButton:hover {{ border-color: {C.PRI}; }}
+        """)
+        made.clicked.connect(run)
+        return made
+
+    def _take(self, text: str) -> None:
+        self.hide()
+        self.chosen.emit(text)
 
 
 class CustomizeOverlay(QWidget):
@@ -6682,6 +6777,8 @@ class MainWindow(WindowControls, NewsDeck, QMainWindow):
 
     def changeEvent(self, event):
         super().changeEvent(event)
+        if event.type() == event.Type.ActivationChange and self.isActiveWindow() and getattr(self, "_overlay", None) is not None:
+            QTimer.singleShot(200, self, lambda: self._overlay is not None and self._overlay.take_copied_key())     # Wayland gives the clipboard only now
         if event.type() == event.Type.WindowStateChange:
             self._sync_pip_opacity()
             if hasattr(self, "media_player"):
@@ -9366,8 +9463,20 @@ class MainWindow(WindowControls, NewsDeck, QMainWindow):
             self._mute_btn.setEnabled(ready)
             self._style_mute_btn()
 
+    def _show_first_tries(self) -> None:
+        box = self._tries = FirstTries(self.centralWidget())
+        box.chosen.connect(lambda text: self.on_text_command and threading.Thread(
+            target=self.on_text_command, args=(text,), daemon=True, name="hexvert-first-try").start())
+        area = self.centralWidget()
+        box.setFixedWidth(min(460, area.width() - 24))
+        box.adjustSize()
+        box.move((area.width() - box.width()) // 2, max(8, area.height() - box.height() - 90))
+        box.show()
+        box.raise_()
+
     def _on_setup_done(self, chosen: dict) -> None:
         from memory.config_manager import save_ai_config
+        first = not self._ready
         provider, model = str(chosen.get("provider") or "gemini"), str(chosen.get("model") or "")
         save_ai_config(provider=provider, model=model, base_url=str(chosen.get("base_url") or ""), api_key=chosen.get("api_key"),
                        live_voice_enabled=bool(chosen.get("live_voice", provider == "gemini")))
@@ -9380,6 +9489,8 @@ class MainWindow(WindowControls, NewsDeck, QMainWindow):
         self._say(f"Hexvert ONLINE — Backend={provider.upper()} ({model or 'default'}), OS={str(chosen.get('os_system') or _OS).upper()}.")
         if self.on_backend_changed:
             self.on_backend_changed()
+        if first:
+            self._show_first_tries()
 
 
 def _dark_palette() -> QPalette:

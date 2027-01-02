@@ -8,10 +8,11 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from actions.file_controller import file_controller, organize_desktop
+from actions.file_controller import file_controller
 from core import confirm
 from core.tool_host import ToolError
 from core.user_folders import find_path, folder, own_folders, readable_size
@@ -242,9 +243,15 @@ def _job(p: dict) -> str:
     return confirm.request("desktop_task", f"Do this: {task[:80]}", detail, lambda: _carry_out(steps))
 
 
+def _sort(p: dict) -> str:
+    """The same plan, the same one yes and the same limits as for any other folder."""
+    from actions.workspace_tools import handle_organize_files
+    return handle_organize_files({**{k: v for k, v in p.items() if k not in ("action", "path", "url", "task")}, "folder": "desktop"})
+
+
 _DO = {
     "wallpaper": _wallpaper, "wallpaper_url": _wallpaper_from_web, "current_wallpaper": _current_wallpaper,
-    "organize": organize_desktop, "clean": lambda _p: organize_desktop({"mode": "archive"}), "list": _list, "stats": _stats,
+    "organize": _sort, "clean": lambda p: _sort({**p, "into": f"Desktop Archive {datetime.now():%Y-%m-%d}"}), "list": _list, "stats": _stats,
     "task": _job,
 }
 
@@ -271,7 +278,9 @@ TOOL = {
             "action": {"type": "STRING", "enum": list(_DO)},
             "path": {"type": "STRING", "description": "Picture for wallpaper"},
             "url": {"type": "STRING", "description": "Address of the picture for wallpaper_url"},
-            "mode": {"type": "STRING", "enum": ["by_type", "by_date"], "description": "For organize"},
+            "mode": {"type": "STRING", "enum": ["smart", "by_type", "by_date"], "description": "For organize"},
+            "only": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "For organize and clean: only these files, such as zip, images or invoice"},
+            "except": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "For organize and clean: all but these"},
             "task": {"type": "STRING", "description": "For task: what to do, in plain words"},
         },
         "required": ["action"],

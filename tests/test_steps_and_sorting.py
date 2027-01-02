@@ -117,6 +117,33 @@ class SortingTests(Here):
             organizer.plan(self.box, operations=[{"src": "a.pdf", "dst": "../../elsewhere/a.pdf"}])
 
 
+    def picked(self, **limits):
+        return {Path(m["src"]).name for m in organizer.plan(self.box, **limits)["moves"]}
+
+    def test_only_the_files_that_were_asked_for(self):
+        self.files("a.zip", "B.ZIP", "c.rar", "Maths notes.pdf", "invoice 7.pdf", "cat.jpeg", "song.mp3", "zip codes.txt", "new.zip.crdownload")
+        zips = {"a.zip", "B.ZIP"}
+        for said in (["zip"], "zip files", ".zip", "*.zip", "Zips", ["the zip files"]):
+            self.assertEqual(self.picked(only=said), zips, said)
+        self.assertEqual(self.picked(only="archives"), zips | {"c.rar"})
+        self.assertEqual(self.picked(only="pictures and music"), {"cat.jpeg", "song.mp3"})
+        self.assertEqual(self.picked(only=["jpg"]), {"cat.jpeg"})
+        self.assertEqual(self.picked(only="school files"), {"Maths notes.pdf"})
+        self.assertEqual(self.picked(only="invoice"), {"invoice 7.pdf"})
+        self.assertEqual(self.picked(only=["pdf"], without=["invoice"]), {"Maths notes.pdf"})
+        self.assertEqual(self.picked(without="zip, pdf"), {"c.rar", "cat.jpeg", "song.mp3", "zip codes.txt"})
+        old = time.time() - 40 * 86400
+        os.utime(self.box / "a.zip", (old, old))
+        self.assertEqual(self.picked(only="zip", days=7), {"B.ZIP"})
+        self.assertEqual(self.picked(older=30), {"a.zip"})
+        with self.assertRaisesRegex(ToolError, "no file there fits 'dmg'"):
+            self.picked(only=["dmg"])
+        made = organizer.plan(self.box, only="zip", into="Zips")
+        self.assertNotIn("rar", made["preview"])
+        organizer.apply(made)
+        self.assertLessEqual({"Zips/a.zip", "Zips/B.ZIP", "c.rar", "song.mp3"}, self.places())
+
+
 class Asked(Here):
     def setUp(self):
         super().setUp()
@@ -170,6 +197,32 @@ class OneYesTests(Asked):
         self.assertFalse(confirm.heard_yes())
         with self.assertRaises(ToolError):
             confirm.answer(True)
+
+
+class OnlySomeTests(Asked):
+    def test_a_limit_is_never_lost(self):
+        from actions.workspace_tools import handle_organize_files as sort
+        self.files("a.zip", "b.txt")
+        with self.assertRaisesRegex(ToolError, "has no filter"):
+            sort({"folder": str(self.box), "filter": "zip"})
+        self.assertIn("Sort 2 files", sort({"folder": str(self.box)}))
+        confirm.asked_aloud()
+        confirm.hear("yes only the zip files")
+        self.assertFalse(confirm.heard_yes())
+        said = sort({"folder": str(self.box), "only": ["zip"]})         # the new plan takes the place of the first
+        self.assertIn("Sort 1 file in Downloads (zip)", said)
+        self.assertNotIn("b.txt", said)
+        confirm.asked_aloud()
+        confirm.hear("yes")
+        confirm.answer(True)
+        self.assertEqual(self.places(), {"Archives/a.zip", "b.txt"})
+
+    def test_a_yes_with_a_change_is_no_yes(self):
+        from core.spoken_answer import yes_or_no
+        for said in ("yes only zip files", "no only the zips", "ok but not the photos", "yes except pdfs", "haan sirf zip"):
+            self.assertIsNone(yes_or_no(said), said)
+        for said in ("yes", "just do it", "yes just go ahead", "haan kar do"):
+            self.assertTrue(yes_or_no(said), said)
 
 
 class StepsTests(Asked):

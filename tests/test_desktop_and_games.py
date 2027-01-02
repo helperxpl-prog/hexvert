@@ -20,9 +20,10 @@ class HomeCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.asked = []
-        for p in (mock.patch.object(Path, "home", return_value=self.home), mock.patch.object(user_folders, "_windows_setting", return_value=None),
+        for p in (mock.patch("core.paths.get_user_data_dir", return_value=self.home / "data"),
+                  mock.patch.object(Path, "home", return_value=self.home), mock.patch.object(user_folders, "_windows_setting", return_value=None),
                   mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_CURRENT_DESKTOP": "KDE"}),
-                  mock.patch.object(confirm, "request", side_effect=lambda key, title, detail, run: self.asked.append(detail) or run())):
+                  mock.patch.object(confirm, "request", side_effect=lambda key, title, detail, run, **_: self.asked.append(detail) or run())):
             p.start()
             self.addCleanup(p.stop)
         self.desk = self.home / "Desktop"

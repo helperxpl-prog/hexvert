@@ -13,7 +13,7 @@ Look at the microphone button first: F4 switches it. If push to talk is on, Ctrl
 Check the speaker in Settings, Voice and sound, under Audio devices, and the volume of the computer. Another voice engine can be chosen on the same page; Piper and the system voice work without the internet. The answer is always in the chat as well.
 
 ## Gemini key and free limits | api key quota limit exceeded 429 billing free cost
-Hexvert uses the user's own Gemini key from aistudio.google.com/app/apikey, entered in Settings, Provider and key. A free key has limits per minute and per day, which Google sets and changes. When a limit is reached Hexvert tries another model by itself; otherwise waiting a minute helps, and daily limits start again at midnight Pacific time. How much is used is shown at aistudio.google.com. With Ollama or LM Studio the AI runs on the computer itself, without limits.
+Hexvert uses the user's own Gemini key from aistudio.google.com/app/apikey, entered in Settings, Provider and key. On the key page Google usually makes the first key by itself; otherwise press Create API key, then copy it. A free key has limits per minute and per day, which Google sets and changes. When a limit is reached Hexvert tries another model by itself; otherwise waiting a minute helps, and daily limits start again at midnight Pacific time. How much is used is shown at aistudio.google.com. With Ollama or LM Studio the AI runs on the computer itself, without limits.
 
 ## Wake word | hey hexvert wake phrase always listening
 Settings, Camera and wake word. The first time it fetches a speech model of about 40 MB, then it works without the internet. The phrase is "Hey Hexvert". Until it is heard, no sound leaves the computer. After about two quiet minutes Hexvert sleeps again.
@@ -34,7 +34,22 @@ Settings, Camera and wake word, lists every camera; choose the real one if a vir
 "Make a routine called movie night" saves one, "start movie night" runs it. They are edited in Settings, Routines. A step can open a program or a website, set a timer, silence notifications, set the volume, change the unit, switch lights or say something.
 
 ## Reminders, tasks and calendar | todo alarm timer schedule
-Reminders come even when Hexvert is closed. "Which reminders are set" lists them and "remove the reminder" cancels one. To-do items with a time are announced while Hexvert runs, and can repeat. The calendar is Hexvert's own, on this computer; it is not connected to Google or Outlook.
+Reminders come even when Hexvert is closed. They can repeat every day, on weekdays, on chosen days, every month or every year, and they stay after a restart. "Which reminders are set" lists them and "remove the reminder" cancels one. To-do items with a time are announced while Hexvert runs, and can repeat. The calendar is Hexvert's own, on this computer; it is not connected to Google or Outlook.
+
+## Several steps and sorting folders | organize downloads plan multi step yes
+For a job of several steps Hexvert shows the plan and asks once; a spoken yes, a typed yes or the CONFIRM button starts all of it. Every step is checked, and when one fails it stops and says what was done and what was not. Pressing Esc twice stops a running plan. "Organize my downloads" sorts every file; "only the zip files", "everything except the PDFs", "only from this week" or "into a folder called Zips" limit it. It sorts files into folders by what they are, by type or by month. Nothing is overwritten or deleted, unfinished downloads stay, and "undo that" puts everything back, even after a restart.
+
+## Everyday help | passport keys spending money bill warranty expiry morning
+"My passport is in the blue drawer" is kept until asked "where is my passport?". "I spent 200 on lunch" and "how much this week?" keep track of spending. "The electricity bill is due on the 12th", or a bill held in front of the camera, gives reminders some days before and on the day. "Good morning" gives the weather, the calendar, tasks, reminders, what runs out soon and headlines; for the weather Hexvert must know the city. All of this is kept on this computer.
+
+## Marked text | selected text polite translate rewrite explain
+Mark text in any program and say "make this polite", "translate this to Hindi" or "explain this". Hexvert puts the new text in place of the old while that program is in front; otherwise it is on the clipboard. Ctrl+Z in the program brings the old text back. It does not work in a terminal on Windows and Mac.
+
+## Studying and class notes | flashcards quiz lecture meeting recording
+"Make flashcards from this PDF" makes them, "quiz me" asks the ones that are due; what was known comes back later, what was not comes back tomorrow. A daily reminder for the quiz can be set. "Take notes of this class" records the microphone, sends the sound to Gemini to be written down, and saves a summary, key points and to-dos in the notes folder under Class notes. Hexvert is on standby meanwhile: click the eye or type, then say "stop the notes". The sound is deleted once it is written down; without internet it is kept, and "retry the notes" finishes it. Ask the others before recording them.
+
+## Without AI | offline timer plain commands
+Timers and reminders such as "timer 10 minutes" or "remind me every day at 8 am to take my medicine" work when typed even without internet or a key, and so do volume, brightness and battery.
 
 ## What Hexvert remembers | memory forget privacy delete facts
 Facts the user tells Hexvert are kept on this computer. Settings, What Hexvert remembers, shows every one and can delete or export them. "Remember that ..." adds one.

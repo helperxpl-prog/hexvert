@@ -10,6 +10,7 @@ Nothing is ever deleted or overwritten.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import logging
 import os
@@ -69,6 +70,18 @@ _CAMERA = re.compile(r"^(?:img|dsc|pxl|dcim|photo|whatsapp image|signal)[ _-]?\d
 
 _UNFINISHED = {".part", ".crdownload", ".download", ".partial", ".opdownload", ".aria2", ".ytdl", ".filepart", ".!qb", ".!ut", ".bc!", ".tmp"}
 _SYSTEM = {"desktop.ini", "thumbs.db"}
+_LAUNCHERS = {".desktop", ".lnk", ".url", ".webloc"}        # they belong where the user clicks them
+
+
+# What people call kinds of files, besides the names of the folders and the endings themselves.
+_CALLED = {
+    "Images": "image picture pic photo wallpaper", "Audio": "audio music song sound", "Video": "video movie film clip",
+    "Archives": "archive compressed", "Installers": "installer app program setup software", "Code": "code script source",
+    "Spreadsheets": "spreadsheet sheet table", "Presentations": "presentation slide slideshow", "Documents": "document doc",
+}
+_KIND_CALLED = {word: kind for kind, called in _CALLED.items() for word in called.split()}
+_ENDINGS_CALLED = {"word": {".doc", ".docx"}, "excel": {".xls", ".xlsx"}, "powerpoint": {".ppt", ".pptx"}, "text": {".txt"}, "jpg": {".jpg", ".jpeg"},
+                   "jpeg": {".jpg", ".jpeg"}, "python": {".py"}, "zip": {".zip"}}
 
 
 # ── Looking ──────────────────────────────────────────────────────────────────
@@ -104,6 +117,49 @@ def group_of(file: Path, *, may_read: bool = False) -> str:
     return kind
 
 
+def _terms(given: Any) -> list[str]:
+    """"zip files, *.PDF" and ["zip", ".pdf"] mean the same."""
+    parts = given if isinstance(given, (list, tuple)) else re.split(r"[,;]|\band\b|\bor\b", str(given or ""))
+    found = (re.sub(r"^(?:the|all|my)\s+|\s+(?:files?|folders?)$", "", str(p).strip().strip("\"'").lower()).strip() for p in parts)
+    return [t for t in dict.fromkeys(found) if t and t not in ("file", "files", "everything", "all", "*", "*.*")]
+
+
+def _fits(file: Path, term: str, until: float = 0) -> bool:
+    """Is this one of the "zip", "photos", "School" or "invoice 2026" files?"""
+    ending, name = file.suffix.lower(), file.name.lower()
+    bare = re.sub(r"^\*?\.", "", term)
+    one = bare[:-1] if len(bare) > 3 and bare.endswith("s") else bare
+    if bare != term:                                    # ".zip" or "*.zip"
+        return name.endswith(f".{bare}") or ("*" in bare and fnmatch.fnmatch(name, term))
+    if "*" in term or "?" in term:
+        return fnmatch.fnmatch(name, term)
+    for word in (bare, one):
+        if word in _ENDINGS_CALLED:
+            return ending in _ENDINGS_CALLED[word]
+        if f".{word}" in _TYPE_OF:
+            return ending == f".{word}"
+        if word in _KIND_CALLED:
+            return _TYPE_OF.get(ending) == _KIND_CALLED[word]
+    group = next((g for g in (*_ABOUT, "Screenshots", "Other") if g.lower().rstrip("s") == one or g.lower() == bare), "")
+    if group:
+        return group_of(file, may_read=time.monotonic() < until) == group
+    said = f" {_plain_name(file).lower()} {name} "
+    return all(word in said for word in term.split())
+
+
+def _chosen(files: list[Path], only: list[str], without: list[str], days: float, older: float) -> list[Path]:
+    """The files that the user meant. A word that fits no file is told, and never widens the choice."""
+    until = time.monotonic() + READING_SECONDS
+    fitting = {term: {f for f in files if _fits(f, term, until)} for term in (*only, *without)}
+    for words, label in ((only, "only"), (without, "except")):
+        for term in words:
+            if not fitting[term]:
+                raise ToolError(f"Nothing was planned: no file there fits '{term}' ({label}). Look with file_controller what there is, or ask the user.")
+    now = time.time()
+    return [f for f in files if (not only or any(f in fitting[t] for t in only)) and not any(f in fitting[t] for t in without)
+            and (not days or now - f.lstat().st_mtime <= days * 86400) and (not older or now - f.lstat().st_mtime >= older * 86400)]
+
+
 def _why_left(file: Path, names: set[str]) -> str:
     """Why a file must stay where it is, or ''."""
     low = file.name.lower()
@@ -134,8 +190,9 @@ def _sortable(root: Path) -> None:
         raise ToolError(f"{root} holds files that programs need in their place, so Hexvert does not sort it. Choose a folder in it, such as Downloads.")
 
 
-def plan(folder: str | Path, mode: str = "smart", operations: Optional[Iterable[dict]] = None) -> dict[str, Any]:
-    """What would be moved where. Changes nothing."""
+def plan(folder: str | Path, mode: str = "smart", operations: Optional[Iterable[dict]] = None, *, only: Any = None, without: Any = None,
+         days: float = 0, older: float = 0, into: str = "") -> dict[str, Any]:
+    """What would be moved where. Changes nothing. `only`, `without`, `days` and `older` limit it; `into` is one folder for all of them."""
     root = (folder if isinstance(folder, Path) else find_path(folder)).resolve()
     if not root.is_dir():
         raise ToolError(f"There is no folder {root}.")
@@ -174,13 +231,21 @@ def plan(folder: str | Path, mode: str = "smart", operations: Optional[Iterable[
     else:
         files = sorted((f for f in root.iterdir() if f.is_file() or f.is_symlink()), key=lambda f: f.name.lower())
         names = {f.name.lower() for f in files}
+        files = [f for f in files if not f.name.startswith((".", "~$")) and f.name.lower() not in _SYSTEM and f.suffix.lower() not in _LAUNCHERS]
+        only, without = _terms(only), _terms(without)
+        files = _chosen(files, only, without, days, older)
+        one_place = Path(os.path.normpath(root / Path(into).expanduser())) if into else None
+        if one_place and one_place != root and root not in one_place.parents:
+            allowed(one_place)
         stop = time.monotonic() + READING_SECONDS
         for file in files:
-            if file.name.startswith((".", "~$")) or file.name.lower() in _SYSTEM:
-                continue
             why = _why_left(file, names)
             if why:
                 left.append({"name": file.name, "why": why})
+                continue
+            if one_place:
+                if one_place != root:
+                    add(file, (root / _same_folder(root, one_place.name) if one_place.parent == root else one_place) / file.name)
                 continue
             try:
                 if mode == "by_date":
@@ -193,7 +258,9 @@ def plan(folder: str | Path, mode: str = "smart", operations: Optional[Iterable[
                 left.append({"name": file.name, "why": exc.strerror or "it cannot be read"})
                 continue
             add(file, root / _same_folder(root, group) / file.name)
-    made = {"ok": True, "folder": str(root), "mode": mode, "count": len(moves), "moves": moves, "left": left}
+    limits = [] if operations else [text for text in (", ".join(only), without and f"without {', '.join(without)}", days and f"from the last {days:g} days",
+                                                     older and f"older than {older:g} days") if text]
+    made = {"ok": True, "folder": str(root), "mode": mode, "limits": "; ".join(limits), "count": len(moves), "moves": moves, "left": left}
     return {**made, "preview": describe(made)}
 
 

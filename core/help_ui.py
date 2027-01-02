@@ -19,6 +19,12 @@ SAY = (
     ("Plan the day", "“What's on my calendar tomorrow?”  “Add gym on Friday at 7.”"),
     ("Control the computer", "“Open Spotify.”  “Turn the volume down.”  “Take a note: buy milk.”"),
     ("Work with files", "Drop a file on the window, or: “Find where my notes talk about entropy.”"),
+    ("Several steps", "“Sort my downloads folder, then open it and set a timer for 10 minutes.” One yes is enough for the whole plan."),
+    ("Every day", "“Good morning.”  “Remind me every day at 8 am to take my medicine.”  “I spent 200 on lunch.”  “The bill is due on the 12th.”"),
+    ("Find things", "“My passport is in the blue drawer.”  “Where is my passport?”  “Find the PDF about physics from last week.”"),
+    ("Marked text", "Mark text in any program: “Make this polite.”  “Translate this to Hindi.”  “Explain this.”"),
+    ("Learn", "“Make flashcards from this PDF.”  “Quiz me.”  “Take notes of this class.”"),
+    ("Slow computer", "“Why is my laptop slow?”"),
     ("Routines", "“Start study mode.”  “Make a routine called movie night.”"),
     ("Change unit", "“Switch to Quill.” It also changes by itself when a job needs another unit."),
 )
